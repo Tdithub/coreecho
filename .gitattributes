@@ -1,0 +1,80 @@
+# 行尾与二进制策略（2026-11-26 落地，根因见 docs/cases/2026-11-26-eol-policy-gitattributes.md）
+#
+# 背景：本仓库此前没有任何 .gitattributes，行尾行为完全由**系统级** `core.autocrlf=true`
+# （MinGit 的 etc/gitconfig）决定。后果：
+#   1. 每一次 `git clone` / `git worktree add` 都把文本文件检出成 CRLF，而索引里存的是 LF。
+#      跨工作树做字节级比对（同步、镜像、备份）时会出现成片的「假 diff」——2026-11-26
+#      QQ/B站 拆分实装时踩到 82 个假 changed + 6 个假 new，靠逐文件归一化比对才排掉。
+#   2. git 的文本/二进制启发式是「内容里出现孤立 CR（CR 后面不是 LF）就整文件判二进制
+#      (-text)」，一旦判成二进制就**不再做行尾规范化**，还会让 `git diff` 静默显示
+#      "Binary files differ"。本仓库曾有 6 个真文本文件因为一个多余的 CR 被判二进制
+#      （lib/align.js 与 client-src/tabs/*.js），其中 align.js 的 CRCRLF 还带进过注释里。
+#   3. 发布清单的 sha256 必须等于 git blob（LF）。一旦某些文件因误判二进制而以 CRLF
+#      入库，清单就会与用户下载到的字节不一致 → 更新包永远校验失败（见 PITFALLS
+#      「清单哈希取自工作目录」那条）。
+#
+# 所以这里**显式**声明策略，不再依赖任何机器的 core.autocrlf：
+#   - 文本：以 LF 入库、以 LF 检出（所有平台、所有工作树字节一致，可做字节级比对）；
+#   - Windows 批处理：以 LF 入库、以 CRLF 检出（cmd.exe 对 LF-only 的 .bat 解析不可靠）；
+#   - 二进制：显式 `binary`（= -text -diff），永不做行尾转换。
+# 改完用 `node scripts/test-eol-policy.mjs` 验收（已挂进 npm run test:audit）。
+
+# ── 兜底：未列出的文件按文本处理，统一 LF ──────────────────────────────────
+* text=auto eol=lf
+
+# ── 源码 / 文档 / 配置：显式 text，防止 lone CR 之类的内容再次触发二进制误判 ──
+*.js    text eol=lf
+*.mjs   text eol=lf
+*.cjs   text eol=lf
+*.ts    text eol=lf
+*.md    text eol=lf
+*.json  text eol=lf
+*.jsonl text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+*.txt   text eol=lf
+*.html  text eol=lf
+*.css   text eol=lf
+*.svg   text eol=lf
+*.py    text eol=lf
+*.ps1   text eol=lf
+
+# ── Windows 批处理：工作区必须 CRLF（cmd.exe / 双击运行）─────────────────────
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
+
+# ── 二进制：显式声明，不做行尾转换、不做文本 diff ────────────────────────────
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.webp  binary
+*.ico   binary
+*.bmp   binary
+*.woff  binary
+*.woff2 binary
+*.ttf   binary
+*.otf   binary
+*.eot   binary
+*.mp3   binary
+*.wav   binary
+*.ogg   binary
+*.mp4   binary
+*.webm  binary
+*.mov   binary
+*.zip   binary
+*.gz    binary
+*.7z    binary
+*.rar   binary
+*.exe   binary
+*.dll   binary
+*.so    binary
+*.dylib binary
+*.pdf   binary
+*.pptx  binary
+*.docx  binary
+*.xlsx  binary
+*.pyc   binary
+*.db    binary
+*.sqlite binary
+*.sqlite3 binary

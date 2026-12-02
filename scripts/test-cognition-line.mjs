@@ -1,0 +1,158 @@
+// 独立单测：src/bridge/cognition-line.js（依赖注入工厂，设计稿 v40 三支柱接线）
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createCognitionLine, cognitionPromptBlock, COGNITION_LINE_VERSION } from '../src/bridge/cognition-line.js';
+
+function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'cognition-line-')); }
+
+function makeDeps(overrides = {}) {
+  const calls = { cognize: [], logs: [], bridgeLogs: [] };
+  let settings = { memoryCard: { cognition: { shadow: true } } };
+  const deps = {
+    fs, path, coreDir: tmpdir(),
+    log: (...a) => calls.logs.push(a.join(' ')),
+    appendBridgeLog: (s) => calls.bridgeLogs.push(s),
+    readUnifiedMemorySettings: () => settings,
+    readMemoryCardForRecall: () => ({ records: [{ id: 'm1', text: '上次一起吃饭', gist: '一起吃饭', importance: 80, eValencePos: 0.7, eValenceNeg: 0.1, tags: ['owner'] }] }),
+    readCurrentCharacterStance: () => ({ characterId: 'echo', stance: { values: { care: 0.8 }, riskAversion: 0.5, favorOwner: 0 }, source: 'explicit' }),
+    currentMoodValence: () => ({ V: 0.2, Vcp: 0.2, Vcn: 0.1, emotion: 'calm' }),
+    inferPurpose: (text) => ({ purpose: /难过/.test(String(text)) ? 'regulate' : 'answer', reason: 'test' }),
+    cognize: (query, purpose, memories, V_cur, target, opts) => {
+      calls.cognize.push({ query, purpose, memories, V_cur, target, opts });
+      return {
+        stanceSource: 'explicit',
+        recalled: ['一起吃饭'],
+        mood: target ? { dominant: '开心', vp: 0.7, vn: 0.1, net: 0.6, dims: { 开心: 0.7 } } : undefined,
+        knowledge: target ? { 是一种: ['朋友'], 可以: ['聊天'] } : undefined,
+        lean: purpose === 'decide' ? '趋近' : undefined,
+      };
+    },
+    getOwnerQQ: () => '10001',
+    ...overrides,
+  };
+  return { deps, calls, setSettings: (s) => { settings = s; } };
+}
+
+test('常量 + 返回值冻结', () => {
+  assert.equal(COGNITION_LINE_VERSION, 1);
+  const api = createCognitionLine(makeDeps().deps);
+  assert.ok(Object.isFrozen(api));
+  assert.equal(typeof api.cognitionPromptLine, 'function');
+  assert.equal(typeof api.appendCognitionShadow, 'function');
+});
+
+test('默认 shadow：算 cognize、写影子、不注入 prompt', () => {
+  const { deps, calls } = makeDeps();
+  const { cognitionPromptLine } = createCognitionLine(deps);
+  const out = cognitionPromptLine('private:10001', '你还记得吗', { userId: '10001', isOwner: true });
+  assert.equal(out, '');
+  assert.equal(calls.cognize.length, 1);
+  assert.equal(calls.cognize[0].purpose, 'answer');
+  assert.equal(calls.cognize[0].target, 'owner');
+  assert.deepEqual(calls.cognize[0].V_cur, [0.2, 0.1]);
+  const file = path.join(deps.coreDir, 'cognition-shadow.jsonl');
+  assert.ok(fs.existsSync(file));
+  const line = JSON.parse(fs.readFileSync(file, 'utf8').trim());
+  assert.equal(line.v, 1);
+  assert.equal(line.purpose, 'answer');
+  assert.equal(line.target, 'owner');
+  assert.equal(line.dominant, '开心');
+});
+
+test('都不开（shadow:false 且 enabled 不是 true）→ 零成本，cognize 不被调用', () => {
+  const { deps, calls, setSettings } = makeDeps();
+  setSettings({ memoryCard: { cognition: { shadow: false, enabled: false } } });
+  const { cognitionPromptLine } = createCognitionLine(deps);
+  assert.equal(cognitionPromptLine('group:1', '在吗', null), '');
+  assert.equal(calls.cognize.length, 0);
+});
+
+test('enabled 且非 shadow：注入引导块、不写影子', () => {
+  const { deps, calls, setSettings } = makeDeps();
+  setSettings({ memoryCard: { cognition: { shadow: false, enabled: true, maxChars: 200 } } });
+  const { cognitionPromptLine } = createCognitionLine(deps);
+  const out = cognitionPromptLine('group:9', '我好难过', { userId: '42', isOwner: false });
+  assert.match(out, /^【认知】/);
+  assert.match(out, /regulate|想起/);
+  assert.equal(calls.cognize[0].purpose, 'regulate');
+  assert.equal(calls.cognize[0].target, 'qq:42');
+  assert.equal(fs.existsSync(path.join(deps.coreDir, 'cognition-shadow.jsonl')), false);
+});
+
+test('cognize 抛错：返回空、60 秒内只记一条桥接日志', () => {
+  const { deps, calls, setSettings } = makeDeps({
+    cognize: () => { throw new Error('boom'); },
+  });
+  setSettings({ memoryCard: { cognition: { shadow: true } } });
+  const { cognitionPromptLine } = createCognitionLine(deps);
+  assert.equal(cognitionPromptLine('private:1', 'hi', null), '');
+  assert.equal(cognitionPromptLine('private:1', 'hi', null), '');
+  assert.equal(calls.bridgeLogs.length, 1);
+  assert.match(calls.bridgeLogs[0], /boom/);
+});
+
+test('cognitionPromptBlock：空结果不造句，超长截断', () => {
+  assert.equal(cognitionPromptBlock(null), '');
+  assert.equal(cognitionPromptBlock({}), '');
+  const text = cognitionPromptBlock({
+    purpose: 'decide',
+    knowledge: { 是一种: ['朋友'], 可以: ['聊天'] },
+    recalled: ['一起吃饭'],
+    mood: { dominant: '开心' },
+    lean: '趋近',
+  }, { maxChars: 40 });
+  assert.ok(text.startsWith('【认知】'));
+  assert.ok(text.length <= 40);
+});
+
+test('[kg-persist] 注入 kgFromCard → 图进 cognize，影子记录里 knowledge 非空', () => {
+  const fakeKg = { relations: { isA: '是一种', can: '可以', trait: '有属性' }, triples: [['小明', '是一种', '朋友']] };
+  const { deps, calls } = makeDeps({ kgFromCard: () => fakeKg });
+  const { cognitionPromptLine } = createCognitionLine(deps);
+  cognitionPromptLine('private:10001', '你还记得吗', { userId: '10001', isOwner: true });
+  assert.equal(calls.cognize[0].opts.kg, fakeKg);
+  const line = JSON.parse(fs.readFileSync(path.join(deps.coreDir, 'cognition-shadow.jsonl'), 'utf8').trim().split('\n').pop());
+  assert.deepEqual(line.knowledge, { isA: ['朋友'], can: ['聊天'] });
+});
+
+test('[kg-persist] 卡里没有 knowledgeGraph（kgFromCard 返回 null）→ opts.kg 为 null，行为与旧版一致', () => {
+  const { deps, calls } = makeDeps({ kgFromCard: () => null });
+  createCognitionLine(deps).cognitionPromptLine('private:1', 'hi', { userId: '10001', isOwner: true });
+  assert.equal(calls.cognize[0].opts.kg, null);
+});
+
+test('[kg-persist] kgFromCard 抛错 → 不影响这一轮，kg 退化成 null', () => {
+  const { deps, calls } = makeDeps({ kgFromCard: () => { throw new Error('bad kg'); } });
+  const out = createCognitionLine(deps).cognitionPromptLine('private:2', 'hi', null);
+  assert.equal(out, '');
+  assert.equal(calls.cognize[0].opts.kg, null);
+  assert.equal(calls.bridgeLogs.length, 0);
+});
+
+test('[persona-stance] 人格卡「价值立场」小节作为 personaText 兜底传进 cognize', () => {
+  const stanceCalls = [];
+  const { deps, calls } = makeDeps({
+    readCurrentCharacterStance: () => null,
+    personaStanceText: () => { stanceCalls.push(1); return '## 价值立场\n- 独立: 0.8'; },
+  });
+  createCognitionLine(deps).cognitionPromptLine('private:3', 'hi', null);
+  assert.equal(calls.cognize[0].opts.personaText, '## 价值立场\n- 独立: 0.8');
+  assert.equal(stanceCalls.length, 1);
+  assert.equal(calls.cognize[0].opts.stance, undefined);
+});
+
+test('[persona-stance] 显式 stance 在场时既不丢它、也不丢小节文本（优先级在 core 里）', () => {
+  const { deps, calls } = makeDeps({ personaStanceText: () => '## 价值立场\n- 关怀: 0.9' });
+  createCognitionLine(deps).cognitionPromptLine('private:4', 'hi', null);
+  assert.deepEqual(calls.cognize[0].opts.stance, { values: { care: 0.8 }, riskAversion: 0.5, favorOwner: 0 });
+  assert.equal(calls.cognize[0].opts.personaText, '## 价值立场\n- 关怀: 0.9');
+});
+
+test('[persona-stance] personaStanceText 抛错/返回空 → personaText 退成空串，不造噪音', () => {
+  const { deps, calls } = makeDeps({ personaStanceText: () => { throw new Error('no persona'); } });
+  createCognitionLine(deps).cognitionPromptLine('private:5', 'hi', null);
+  assert.equal(calls.cognize[0].opts.personaText, '');
+});

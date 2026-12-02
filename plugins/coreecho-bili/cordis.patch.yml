@@ -1,0 +1,16 @@
+# ============================================================================
+# coreecho-bili —— B站 渠道独立插件（拆分 P3-B）
+# ============================================================================
+# 一个 bundle，两半：
+#   · coreecho-bili 主插件（host：本文件为空壳 + client：B站 渠道面板）
+#
+# ⚠️ 主行 id 必须与包名一致（coreecho-bili），否则设置页/插件详情找不到。
+# ⚠️ name 也必须解析到本包，不能写成 ../coreecho/... ——那会撞 multiple Loader sources。
+#
+# 客户端半边由 package.json 的 dsh.client 声明（platform/immediately/inject），
+# 产物 lib/client.js 由 scripts/build-client.mjs 打出，factory id = 包名。
+# 机制与 coreecho-qq/cordis.patch.yml 完全同构（那一份的先例：54c3cf2 / 964a665）。
+- insert:
+    - id: coreecho-bili
+      name: coreecho-bili
+      config: {}

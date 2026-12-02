@@ -1,0 +1,233 @@
+// core/index.js —— 设计稿引擎的唯一对外门面（Stage A 版）
+//
+// [localpatch:core-extraction] 这一层的意义：把「设计文稿里写明的机制」和「其余（QQ/B站/语音/桌宠/宿主装配）」
+// 隔开。判据两条都要满足（v2，用户 m00209/m00213 校正后）：
+//   1. 设计文稿明文写了（能对到章节）；
+//   2. 打开文件看不到 qq / bili / voice / 群 / 宿主 这类平台或工程概念。
+// 由此 core/ 分三层：机制（顶层 19）、待定（顶层 2，[core-pending]）、工程支撑（support/ 6，文稿 0 命中）。
+// 机制 19 = 原 16 + [localpatch:three-pillars] 的 recall-purpose / mind-model / stance（设计稿三支柱与价值立场）。
+// 上一版的判据是「相对 import 闭包」——那测的是 surfcore 引擎的边界，不是 CoreEcho 的核心，已作废。
+//
+// Stage A 的口径 = **原样包一层，不改语义**：27 个模块全部以命名空间转发，宿主与插件的行为逐字不变。
+// Stage B 收口时才按真实调用面收窄成扁平导出（届时同步更新 scripts/test-core-boundary.mjs 的快照）。
+//
+// 三条硬约束（写在这里，是因为它们是这层存在的理由）：
+//   1. 全部依赖注入（paths / config / now / log），core 内部不读 process.env、不拼 ~/.dsh；
+//   2. 跨层只走单实例 —— 模块级状态（memory-card 的 hitCooldownCache 等）被各 import 一份就会分裂；
+//      所以所有 specifier 都带同一个 rev，见 scripts/test-core-boundary.mjs §6。
+//   3. 不返回裸 record 数组给插件：插件拿 snapshot（冻结副本），写句柄只留在宿主。
+
+const REV = '20261203-v12-memory';
+
+import * as memoryCard from './memory-card.js?rev=20261203-v12-memory';
+import * as weightEffects from './weight-effects.js?rev=20261203-v12-memory';
+import * as forgettingCurve from './forgetting-curve.js?rev=20261203-v12-memory';
+import * as memoryConsolidation from './memory-consolidation.js?rev=20261203-v12-memory';
+import * as affect from './affect.js?rev=20261203-v12-memory';
+import * as moodValence from './mood-valence.js?rev=20261203-v12-memory';
+import * as liking from './liking.js?rev=20261203-v12-memory';
+import * as recallSampling from './recall-sampling.js?rev=20261203-v12-memory';
+import * as recallRerank from './recall-rerank.js?rev=20261203-v12-memory';
+import * as recallEval from './recall-eval.js?rev=20261203-v12-memory';
+import * as predictAffect from './predict-affect.js?rev=20261203-v12-memory';
+import * as vectorMemory from './vector-memory.js?rev=20261203-v12-memory';
+import * as spontaneity from './spontaneity.js?rev=20261203-v12-memory';
+import * as associativeNetwork from './associative-network.js?rev=20261203-v12-memory';
+import * as schema from './schema.js?rev=20261203-v12-memory';
+import * as metacognition from './metacognition.js?rev=20261203-v12-memory';
+import * as coreTerminal from './core-terminal.js?rev=20261203-v12-memory';
+import * as memoryRoute from './memory-route.js?rev=20261203-v12-memory';
+// [localpatch:three-pillars] 设计稿三支柱 + 立场（v50 §意志/情感/知识 + 价值立场）：
+//   recall-purpose = 意志（recall_for 五目的）；mind-model = 三支柱咬合（cognize）；
+//   stance = 价值立场（只调制读取，不改记忆事实）。
+import * as recallPurpose from './recall-purpose.js?rev=20261203-v12-memory';
+import * as mindModel from './mind-model.js?rev=20261203-v12-memory';
+import * as stance from './stance.js?rev=20261203-v12-memory';
+import * as safeText from './support/safe-text.js?rev=20261203-v12-memory';
+import * as venueGate from './support/venue-gate.js?rev=20261203-v12-memory';
+import * as inboxLock from './support/inbox-lock.js?rev=20261203-v12-memory';
+import * as privacy from './support/privacy.js';
+// [localpatch:review-wiring] 2026-12-02 W3：两个「对话工程」模块从 src/ 实体归位到 core/support/。
+//   判据：设计文稿检索「审阅 / 角色卡 / 连续性 / 压缩 / 自述」= 0 命中 → 属工程支撑而非机制；
+//   且两者纯函数、零 IO、零平台概念，此前以 4333 B / 3788 B 实体住在 src/ 违反 R1（src 只做 shim）。
+//   放在 support/ 而非顶层，是因为机制层不该依赖它们；反过来它们也不许 import 机制层（边界测试 §8a）。
+import * as personaReview from './support/persona-review.js?rev=20261203-v12-memory';
+import * as contextContinuity from './support/context-continuity.js?rev=20261203-v12-memory';
+
+export {
+  memoryCard,
+  weightEffects,
+  forgettingCurve,
+  memoryConsolidation,
+  affect,
+  moodValence,
+  liking,
+  recallSampling,
+  recallRerank,
+  recallEval,
+  predictAffect,
+  vectorMemory,
+  spontaneity,
+  associativeNetwork,
+  schema,
+  metacognition,
+  coreTerminal,
+  memoryRoute,
+  // [localpatch:three-pillars]
+  recallPurpose,
+  mindModel,
+  stance,
+  safeText,
+  venueGate,
+  inboxLock,
+  privacy,
+  personaReview,
+  contextContinuity,
+};
+
+export const CORE_API_VERSION = '1.0.0';
+
+/** core 里到底有哪 27 个模块——清单本身是契约（边界测试对账用），按三层顺序排。 */
+export const CORE_MODULES = Object.freeze([
+  // 设计稿机制 19（16 + 三支柱/立场 3，2026-12-01 [localpatch:three-pillars]）
+  'memory-card', 'weight-effects', 'forgetting-curve', 'memory-consolidation',
+  'affect', 'mood-valence', 'liking',
+  'recall-sampling', 'recall-rerank', 'predict-affect', 'vector-memory',
+  'spontaneity', 'associative-network', 'schema', 'metacognition',
+  'core-terminal',
+  'recall-purpose', 'mind-model', 'stance',
+  // 待定 2（判据未定，见 CORE_PENDING）
+  'memory-route', 'recall-eval',
+  // 工程支撑 6（文稿 0 命中，住 core/support/）
+  //   [localpatch:review-wiring] 2026-12-02 增 persona-review / context-continuity：
+  //   两者是对话工程（角色卡审阅、上下文压缩），文稿 0 命中，原住 src/ 实体，现归位 support/。
+  'safe-text', 'venue-gate', 'inbox-lock', 'privacy',
+  'persona-review', 'context-continuity',
+]);
+
+/**
+ * [core-layer] 判据分层（v2，用户 m00209/m00213 校正后）：
+ *   - 设计稿机制：文稿里写明了的（按章节对得上）→ 直接住在 core/ 顶层；
+ *   - 待定：文稿检索不到明确章节的两个 → 先留在顶层，打 [core-pending]，Stage G 前清零；
+ *   - 工程支撑：文稿里 `场地/venue/脱敏/隐私/锁` 全部 0 命中 → core/support/，标注非设计稿同级。
+ * 机制层只许 import support/ 这四个（边界测试强制白名单），不许反过来。
+ */
+export const CORE_PENDING = Object.freeze(['memory-route', 'recall-eval']);
+export const CORE_SUPPORT = Object.freeze(['safe-text', 'venue-gate', 'inbox-lock', 'privacy', 'persona-review', 'context-continuity']);
+
+// ── 记忆引擎 ───────────────────────────────────────────────────────────────
+// 用法（宿主侧，唯一写入口）：
+//   const engine = createMemoryEngine({ paths: resolveMemoryCardPaths(dir), config, now: () => Date.now() });
+//   const card = engine.maintain({ inboxLines, biliEntries });
+//   engine.save(card);
+// 插件侧只该拿 engine.snapshot(card)，它是一份冻结副本，改不动存储。
+export function createMemoryEngine({ paths, config = {}, now = Date.now, log = () => {} } = {}) {
+  if (!paths || typeof paths !== 'object' || !paths.dir) {
+    throw new TypeError('createMemoryEngine: paths 必须是 resolveMemoryCardPaths() 的返回值');
+  }
+  const at = () => (typeof now === 'function' ? now() : Number(now) || Date.now());
+  const engine = {
+    paths,
+    config,
+    at,
+    log,
+
+    /** 读盘（宿主写路径的入口；插件不许用这个）。 */
+    load: () => memoryCard.loadMemoryCard(paths),
+    createEmpty: () => memoryCard.createEmptyCard(at()),
+    /** [localpatch:mood-single-writer] 卡里持久化的 V_cur（at 为空/null = 从没写过，该用先验）。 */
+    valence: (card) => moodValence.cardMoodValence(card ?? memoryCard.loadMemoryCard(paths)),
+    /** 跑一轮维护：ingest → 归档 → 档位/隔离/情绪淡出/遗忘 → 睡眠巩固 → 写盘。 */
+    maintain: ({ inboxLines = [], biliEntries = [], forceDecay = false, fullPaths = null, fullConfig = null, runtimeSharing = {}, moodValence = null } = {}) =>
+      memoryCard.maintainMemoryCard({ paths, config, inboxLines, biliEntries, now: at(), forceDecay, fullPaths, fullConfig, runtimeSharing, moodValence }),
+    /** 纯渲染 + 写盘（learn:false，不改存储权重）。 */
+    save: (card, { runtimeSharing = {}, mood = null } = {}) =>
+      memoryCard.saveMemoryCardOutputs(paths, card, config, at(), runtimeSharing, mood),
+    /** 渲染一段注入块（默认 learn:false；只有宿主按天结算时才显式传 learn:true）。 */
+    renderBlock: (card, options = {}) => memoryCard.renderMemoryCard(card, { config, now: at(), ...options }),
+    /** 读最近一次落盘的注入块（不碰存储）。 */
+    readBlock: (platform) => memoryCard.readPromptBlock(paths, platform),
+    status: (card) => memoryCard.memoryCardStatus(card, config, at()),
+
+    add: (card, input) => memoryCard.addMemoryRecord(card, input, config, at()),
+    addManual: (card, input) => memoryCard.addManualMemory(card, input, config, at()),
+    importBatch: (card, list) => memoryCard.importMemory(card, list, config, at()),
+    touch: (card, text) => memoryCard.touchMemories(card, text, at(), config),
+    mark: (card, selector, options) => memoryCard.markMemory(card, selector, options),
+    unmark: (card, selector, options) => memoryCard.unmarkMemory(card, selector, options),
+    tagged: (card, options) => memoryCard.taggedMemories(card, options),
+
+    /** 给插件/只读消费者的快照：深冻结副本，不含任何写句柄。 */
+    snapshot: (card) => deepFreeze(structuredClone(card ?? null)),
+  };
+  return Object.freeze(engine);
+}
+
+// ── 决策脑（CORE 终端） ────────────────────────────────────────────────────
+// 只读纯函数：吃一张卡 + 眼前这句话，产出倾向/浮上来的记忆/图式/好感。
+export function createDecisionBrain({ card = null, config = {} } = {}) {
+  const brain = {
+    card,
+    config,
+    /** 第 1 步到第 5 步：判语气 → 场地闸门 → 图式 → 好感 → 预测与决定。 */
+    query: ({ message = '', context = {} } = {}) => coreTerminal.queryCore({ message, context, card, config }),
+    /** 把 query 的结果渲染成提示词块（≤2 条浮上来的记忆、≤2 条图式、一条好感）。 */
+    promptBlock: (out, options = {}) => coreTerminal.corePromptBlock(out, options),
+    /** 影子档审计行（只写日志、不注入）。 */
+    shadow: (input = {}) => coreTerminal.coreShadowRecord(input),
+  };
+  return Object.freeze(brain);
+}
+
+function deepFreeze(value) {
+  if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value;
+  Object.freeze(value);
+  for (const key of Object.keys(value)) deepFreeze(value[key]);
+  return value;
+}
+
+// ── Stage B1：宿主的扁平咬合面 ─────────────────────────────────────────────
+// 按 plugins/coreecho/lib 的真实调用面，把 6 个被外部引用的核心模块收成扁平导出。
+// 宿主/插件只 import core/index.js（门面），不直接指 ../src/X.js（shim）或 ../core/X.js（实体）。
+// 具名与上方 22 命名空间转发并存：命名空间是整模块兜底 + createMemoryEngine 内部实现，
+// 扁平导出是「按需咬合」的稳定契约面。所有 specifier 同 rev，单实例不分裂。
+// （Stage A 的 22 命名空间转发保留在上方，构件下方两个工厂 + 契约常量依旧可用。）
+
+// memory-card（机制）
+export {
+  DEFAULT_MEMORY_CARD_CONFIG, addManualMemory, appendMemoryInboxEvent, archiveDecayedToFull,
+  clearFirstMeeting, compactMemoryCard, createEmptyCard, designateFirstMeeting, fullMemoryCardStatus,
+  loadMemoryCard, maintainMemoryCard, markOwnerNotified, memoryCardStatus, mergeMemories,
+  normalizeMemoryCardConfig, normalizeCard, readAllFullRecords, recallFullMemory, refreshInitialState,
+  renderFullMemoryCard, renderMemoryCard, saveFullMemoryCard, saveMemoryCardOutputs, shouldNotifyOwner,
+  collectEmotionJudgeQueue, refineEmotionWeights, refreshAffectWeights, reconsolidateFromHistory,
+} from './memory-card.js?rev=20261203-v12-memory';
+
+// vector-memory（机制）
+export {
+  DEFAULT_VECTOR_MEMORY_CONFIG, appendVectorRecords, effectiveVectorMemoryConfig, embedTexts,
+  loadVectorRecords, mergeVectorRecords, missingForIndex, normalizeVectorMemoryConfig,
+  rankVectorMemories, readVectorIndex, readVectorIndexMeta, recordTextHash, recordsFromBiliEntries,
+  recordsFromInboxLines, resolveEmbeddingService, resolveVectorMemoryPaths, renderVectorRecallBlock,
+  vectorIndexPaths, writeVectorIndex,
+} from './vector-memory.js?rev=20261203-v12-memory';
+
+// mood-valence（机制）
+export {
+  readMoodValence, valenceFromMood,
+  // [localpatch:emotion-reactivation] 设计稿 v24 回想闭环第④步：回想把当下心境拽一把
+  evokedFromRecall, reactivateValence, RHO_V, G_REXP, REACTIVATE_THETA,
+  // [localpatch:mood-single-writer] V_cur 的持久化形状：与记忆同存（设计稿 save_state 的口径）
+  MOOD_VALENCE_VERSION, emptyMoodValence, normalizeMoodValence, cardMoodValence, applyMoodValence,
+} from './mood-valence.js?rev=20261203-v12-memory';
+
+// liking（机制）
+export { likingIndex, netOf, normalizeLikingConfig } from './liking.js?rev=20261203-v12-memory';
+
+// inbox-lock（工程支撑）
+export { inboxGenerations, inboxLockPath, withLock } from './support/inbox-lock.js?rev=20261203-v12-memory';
+
+// safe-text（工程支撑）
+export { sliceHead, wellFormed } from './support/safe-text.js?rev=20261203-v12-memory';
+
+export { REV as CORE_REV };

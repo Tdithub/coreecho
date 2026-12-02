@@ -1,0 +1,24 @@
+# ============================================================================
+# coreecho —— QQ × B站 合体插件
+# ============================================================================
+# 一个 bundle，两半：
+#   · coreecho           主插件（host：配置/记忆/对齐/扩展 + client：设置窗口）
+#   · qq-mode            独立 host-only 包（qq-mode/package.json，不声明
+#                        dsh.client）；桥接仍通过 DSH settings 写 qq-mode
+#
+# ⚠️ 主行 id 必须与包名一致（coreecho），否则设置页/插件详情会找不到。
+# ⚠️ qq-mode 的 name 必须解析到独立包，不能再是 ./lib/qq-mode.js：
+#    那会落回 coreecho 客户端包，modules 重建时报“multiple Loader sources”并 fatal。
+#
+# 功能扩展**不在这里挂**（2026-11-25 起）：extensions/<id>/ 目录 + manifest.json
+# 由 ExtensionHost 运行时发现，设置页里开关、热启停。原来挂在下面的
+# coreecho-bili（./subplugins/bili/index.js）已迁到 extensions/bili/，
+# subplugins/ 整套（cordis 静态 insert + apply(ctx)）收掉，插件只有一个加载器。
+# 见 docs/CORE-HUB-REFACTOR.md §3 与 docs/cases/2026-11-25-single-plugin-loader.md。
+- insert:
+    - id: coreecho
+      name: coreecho
+      config: {}
+    - id: qq-mode
+      name: ./qq-mode/index.js
+      config: {}

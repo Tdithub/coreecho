@@ -1,0 +1,13 @@
+{
+  "id": "qq",
+  "name": "QQ",
+  "version": "0.1.0",
+  "description": "QQ 板块（运行模式、群策略、鱼群保护、限流静音、SnowLuma 账号）。在「扩展 → 功能扩展」里可随时启用/停用，停用后设置窗口的「QQ」页签整体隐藏（配置、桥接状态、会话数据都保留）。",
+  "entry": "index.js",
+  "enabled": true,
+  "firstParty": true,
+  "capabilities": ["actions", "qq.lifecycle", "qq.snowluma", "qq.mode", "qq.guard"],
+  "platforms": ["qq"],
+  "author": "Tdithub",
+  "requiresRestart": false
+}

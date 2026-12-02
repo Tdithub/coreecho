@@ -1,0 +1,37 @@
+{
+  "name": "coreecho-bili",
+  "version": "0.0.0",
+  "private": true,
+  "description": "CoreEcho B站 渠道独立插件（拆分 P3-B）：B站 详细设置（账号/作息/口味/鱼群/倾听/日记/凭据）。后端尚未迁出，client 复用 coreecho 宿主的 /dsh-coreecho/api 路由，草稿 store 也拿宿主的服务 —— 与 coreecho-qq 同一套形态。",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./lib/client.js",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "lib",
+    "client-src",
+    "cordis.patch.yml",
+    "icon.svg",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": []
+    }
+  },
+  "license": "MIT",
+  "author": "Tdithub",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Tdithub/coreecho.git"
+  }
+}

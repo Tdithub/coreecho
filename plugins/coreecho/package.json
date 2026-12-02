@@ -1,0 +1,58 @@
+{
+  "name": "coreecho",
+  "version": "1.2.0",
+  "private": true,
+  "description": "CoreEcho —— QQ × B站合体插件：统一设置窗口、双向脱敏记忆、鱼群保护、可扩展的平台接入层（贴吧预留）与插件接口。",
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./qq-mode": "./lib/qq-mode.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./qq-tool-restrict.mjs": "./qq-tool-restrict.mjs",
+    "./dispatch-tool-restrict.mjs": "./dispatch-tool-restrict.mjs"
+  },
+  "scripts": {
+    "test": "node scripts/test-snowluma-install.mjs && node scripts/test-ui-contrast.mjs && node scripts/test-voice-health.mjs && node scripts/test-voice-flatten.mjs && node scripts/test-voice-progress-instance.mjs && node scripts/test-doctor.mjs && node scripts/test-http-guard.mjs &&  node scripts/test-bridge-status.mjs && node scripts/test-privacy.mjs && node scripts/test-store.mjs && node scripts/test-persona.mjs && node scripts/test-character-api.mjs && node scripts/test-admin-config-api.mjs && node scripts/test-admin-bili-prompt.mjs && node scripts/test-memory-card-api.mjs && node scripts/test-msgfeed-oid.mjs && node scripts/test-bili-automation.mjs && node scripts/test-automation-config-api.mjs && node scripts/test-kind-signals.mjs && node scripts/test-client-contract.mjs && node scripts/test-host-smoke.mjs && node scripts/test-platform-start-host.mjs && node ../../scripts/test-platform-start.mjs",
+    "ui:shot": "node scripts/ui-shot.mjs",
+    "ui:tabs": "node scripts/ui-tabs.mjs",
+    "ui:audit": "node scripts/ui-settings-editable.mjs"
+  },
+  "files": [
+    "lib",
+    "qq-mode",
+    "extensions",
+    "platforms",
+    "persona",
+    "docs",
+    "locale",
+    "cordis.patch.yml",
+    "icon.svg",
+    "README.md",
+    "presets",
+    "qq-tool-restrict.mjs",
+    "dispatch-tool-restrict.mjs"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": [
+        "./cordis.patch.yml",
+        "./presets/qq-chat.patch.yml",
+        "./presets/qq-chat-v2.patch.yml",
+        "./presets/coreecho-dispatch.patch.yml"
+      ]
+    },
+    "client": {
+      "platform": "web",
+      "inject": []
+    }
+  },
+  "license": "MIT",
+  "author": "Tdithub",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Tdithub/coreecho.git"
+  }
+}

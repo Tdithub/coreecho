@@ -1,0 +1,168 @@
+/**
+ * [localpatch:weight-effects] 存储权重三效应（大纲 §4.1 情绪饱和 / §4.2 峰终 / §4.4 间隔）。
+ *
+ * 设计原则（用户 m00756）：数据是引导不是锁。这三个效应都只是「在 W0 之上小幅修正」，
+ * 让该浮上来的记忆稍微多浮一点，绝不该把某条记忆钉死或彻底抹掉 —— 所以：
+ *  · 全部默认关（只有 config 显式 true 才开）；
+ *  · 系数都很小（η=0.5 / δ=0.3,ε=0.2 / r_f=0.05）；
+ *  · 都是纯函数、零 IO，可离线单测。
+ *
+ * 三条与设计文档的映射（如实说明）：
+ *  · 情绪饱和 e^(−η·n_same)：直接照搬，n_same = 近期（sameWindowH 内）同 label 记录数。
+ *  · 间隔效应 r_f·(1−W/W_MAX)·(1−e^(−Δt/τ))：照搬，Δt = 距上次被检索的天数。
+ *  · 峰终 δ·I_peak + ε·I_end：设计文档里是「事件分段」的产物（一个情节多事件取峰/尾）。
+ *    CoreEcho 是「一条消息 = 一条记忆」，没有情节聚合；最接近的「一串情绪采样」就是
+ *    emotionHistory（每次重判推一版）。所以这里用 emotionHistory 的峰值 + 最近值，
+ *    语义从「情节的峰/尾」平移成「这条记忆被反复重新体会的峰/尾」。
+ */
+
+export const WEIGHT_EFFECTS_VERSION = 1;
+
+/**
+ * 首因效应（v21 设计文稿 py:694-695，encode 侧）：`if 0 < born <= PRIMACY_K: W0 += PRIMACY_BONUS`。
+ * 最早入库的前 K 条记忆（bornIndex 从 1 计数）在编码时小幅抬 W0 —— 「最初的记忆」天然更重。
+ */
+export const PRIMACY_K = 3;
+export const PRIMACY_BONUS = 0.3;
+
+/** 编码特异性 KAPPA_CTX（v21 参数表 :513 附近）：检索时 cue 与编码时上下文一致则加分的系数。 */
+export const KAPPA_CTX = 0.3; // coreecho 检索链无独立 ctx 通道，此常量预留，等 cue-ctx 相似度通路接上再用
+
+/** 存储权重上界（大纲 §10 W_MAX）。CoreEcho 的 W0 实际在 [0, ~2.2] 区间，*/
+export const W_MAX = 10.0;
+
+/** 情绪饱和：近期同 label 越多，新来的同类情绪越「见怪不怪」→ 乘 e^(−η·n)。 */
+export const DEFAULT_SATIATION = Object.freeze({
+  enabled: false,
+  /** 饱和系数：n 每 +1，权重乘 e^(−η)。η 越大压得越狠。 */
+  eta: 0.5,
+  /** 「近期」窗口（小时）。只有窗口内、同 label 的记录才计入 n_same。 */
+  sameWindowH: 24,
+});
+
+/** 峰终：反复重历一条记忆时，峰值强度 + 最近强度 小幅抬权重（§4.2）。 */
+export const DEFAULT_PEAK_END = Object.freeze({
+  enabled: false,
+  /** 峰值系数。 */
+  deltaPeak: 0.3,
+  /** 结尾系数。 */
+  epsEnd: 0.2,
+});
+
+/** 间隔重复：隔得越久再被想起，回冲越大（§4.4，带饱和项 1−W/W_MAX）。 */
+export const DEFAULT_SPACING = Object.freeze({
+  enabled: false,
+  /** 回冲系数。 */
+  rF: 0.05,
+  /** 时间常数（天）。Δt/τ 越大，gain 越接近 1。 */
+  tauSp: 3.0,
+});
+
+const clamp01 = (v) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0;
+};
+const num = (v, fb, lo, hi) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fb;
+};
+const asObj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+
+export function normalizeSatiation(input = {}) {
+  const d = DEFAULT_SATIATION;
+  const raw = asObj(input);
+  return {
+    enabled: raw.enabled === true,
+    eta: num(raw.eta, d.eta, 0, 3),
+    sameWindowH: num(raw.sameWindowH, d.sameWindowH, 1, 24 * 30),
+  };
+}
+
+export function normalizePeakEnd(input = {}) {
+  const d = DEFAULT_PEAK_END;
+  const raw = asObj(input);
+  return {
+    enabled: raw.enabled === true,
+    deltaPeak: num(raw.deltaPeak, d.deltaPeak, 0, 2),
+    epsEnd: num(raw.epsEnd, d.epsEnd, 0, 2),
+  };
+}
+
+export function normalizeSpacing(input = {}) {
+  const d = DEFAULT_SPACING;
+  const raw = asObj(input);
+  return {
+    enabled: raw.enabled === true,
+    rF: num(raw.rF, d.rF, 0, 1),
+    tauSp: num(raw.tauSp, d.tauSp, 0.1, 100),
+  };
+}
+
+/** 情绪饱和因子：e^(−η·n)。n 越大越接近 0（同类情绪见怪不怪）。 */
+export function satiationFactor(nSame, eta) {
+  const n = Math.max(0, Math.round(Number(nSame) || 0));
+  const e = Number.isFinite(Number(eta)) && Number(eta) >= 0 ? Number(eta) : 0.5;
+  return Math.exp(-e * n);
+}
+
+/**
+ * 峰终加成：δ·I_peak + ε·I_end。
+ * history = emotionHistory 数组，每条含 I（强度 0~1）。少于 2 版无「峰/尾」可言，返回 0。
+ */
+export function peakEndBoost(history, cfg = {}) {
+  const c = { ...DEFAULT_PEAK_END, ...asObj(cfg) };
+  const hist = Array.isArray(history) ? history : [];
+  if (hist.length < 2) return 0;
+  const Is = hist.map((h) => clamp01(h && h.I));
+  const peak = Math.max(...Is);
+  const end = Is[Is.length - 1];
+  return c.deltaPeak * peak + c.epsEnd * end;
+}
+
+/**
+ * 间隔重复加成：rF·(1−W/W_MAX)·(1−e^(−Δt/τ))。Δt 单位「天」。
+ */
+export function spacingBoost(dtDays, weight, cfg = {}) {
+  const c = { ...DEFAULT_SPACING, ...asObj(cfg) };
+  const dt = Math.max(0, Number(dtDays) || 0);
+  const w = Math.max(0, Number(weight) || 0);
+  const gain = 1 - Math.exp(-dt / c.tauSp);
+  return c.rF * gain * (1 - w / W_MAX);
+}
+
+/**
+ * 首因效应（py:694-695，encode 侧）：bornIndex 从 1 计数，1..K 返回 PRIMACY_BONUS，否则 0。
+ * bornIndex 非法（≤0 / 非有限）不算首因 —— 与 python 里 `0 < born` 的守卫一致。
+ * 纯函数。K/bonus 可通过 opts 覆盖（默认 PRIMACY_K=3 / PRIMACY_BONUS=0.3）。
+ */
+export function primacyBoost(bornIndex, { primacyK = PRIMACY_K, primacyBonus = PRIMACY_BONUS } = {}) {
+  const k = Number.isFinite(Number(primacyK)) ? Math.max(0, Number(primacyK)) : PRIMACY_K;
+  const bonus = Number.isFinite(Number(primacyBonus)) ? Number(primacyBonus) : PRIMACY_BONUS;
+  const born = Number(bornIndex);
+  if (!Number.isFinite(born) || born <= 0 || !Number.isInteger(born)) return 0;
+  return born <= k ? bonus : 0;
+}
+
+/**
+ * 近因效应（py:790，检索 logit 侧）：`rec = KAPPA_REC·e^(−ageDays / TAU_REC)`。
+ * 刚发生的记忆 logit 加分最大（KAPPA_REC=0.3），随时间指数衰减，时间常数 TAU_REC=5 天。
+ * ageDays 非法（NaN/负数）一律按 0 处理（clamp 到 ≥0，与 python 的 age=max(0,…) 口径一致）。
+ * 纯函数。
+ */
+export function recencyBoost(ageDays, { kappaRec = 0.3, tauRec = 5.0 } = {}) {
+  const kappa = Number.isFinite(Number(kappaRec)) ? Number(kappaRec) : 0.3;
+  const tau = Number.isFinite(Number(tauRec)) && Number(tauRec) > 0 ? Number(tauRec) : 5.0;
+  const age = Math.max(0, Number(ageDays) || 0);
+  return kappa * Math.exp(-age / tau);
+}
+
+/**
+ * 检索多样性罚项（py:788，logit 减项）：`rp = DIV / (1 + max(0, daysSince))`。
+ * 刚被检索过（days≈0）罚最重（DIV=0.3），隔得越久罚越趋近 0 —— 抑制「同一条记忆连着刷屏」。
+ * daysSince 非法/负数按 0 处理。纯函数。
+ */
+export function diversityPenalty(daysSinceLastRetrieval, { div = 0.3 } = {}) {
+  const d = Number.isFinite(Number(div)) ? Number(div) : 0.3;
+  const days = Math.max(0, Number(daysSinceLastRetrieval) || 0);
+  return d / (1 + days);
+}

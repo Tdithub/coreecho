@@ -1,0 +1,712 @@
+/**
+ * 记忆卡（插件宿主侧）—— 唯一维护者。
+ *
+ * 分工：
+ *   · QQ 桥接（独立进程）只做两件事：把「主人消息 / 直接对她说的话 / 有情绪的公开发言」
+ *     追加到 `memory-inbox.jsonl`；把 `memory-card-prompt-qq.md` 注入 QQ 提示词。
+ *   · 本插件（DSH 宿主进程）定时摄取 inbox + `state/bili-memory.json`，跑每日遗忘整理、
+ *     容量压缩，写 memory-card.json / .md / 两份 prompt 文件，并在 80/90/100% 时告警。
+ *   · B站调度器每次醒来读 `memory-card-prompt-bili.md`。
+ *
+ * 只有本模块写记忆卡（单进程内用 promise 链串行化）；桥接只 append 不写卡，避免并发覆盖。
+ */
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+import path from 'node:path';
+import { BACKUP_DIR, QQ_CONFIG, QQ_STATE_DIR, maskPath } from './paths.js';
+import {
+  activeMemoryPaths, activePlatformStateDir,
+} from '../../../src/character-persona.js?rev=20261203-v12-memory';
+import { backupFile, listBackups, readJson, readUnified, writeJsonAtomic, writeTextAtomic } from './store.js';
+import {
+  DEFAULT_MEMORY_CARD_CONFIG, addManualMemory, archiveDecayedToFull, clearFirstMeeting,
+  compactMemoryCard, createEmptyCard, designateFirstMeeting, fullMemoryCardStatus, loadMemoryCard,
+  markOwnerNotified, memoryCardStatus, mergeMemories, normalizeMemoryCardConfig,
+  readAllFullRecords, recallFullMemory, refreshInitialState, renderFullMemoryCard, renderMemoryCard,
+  saveFullMemoryCard, saveMemoryCardOutputs, shouldNotifyOwner,
+} from '../../../core/index.js?rev=20261203-v12-memory';
+import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.js?rev=20261203-v12-memory';
+import { readMoodValence } from '../../../core/index.js?rev=20261203-v12-memory';
+import { createCoreRuntime } from '../../../runtime/index.js';
+import { DSH_HOME } from './paths.js';
+
+/**
+ * 当前心境的双效价投影（§29 情绪滤镜 / §32 自发回想的输入）。
+ *
+ * 为什么在插件侧读、而不是桥接侧：prompt 文件是**插件**预渲染的（桥接只读文件），
+ * 所以检索时的「此刻心境」必须由写文件的一方提供，否则渲染出来的永远是「没有 V_cur」的
+ * 退化成纯 weight 排序——这正是修复前的状况：spontaneous 的 moodStrength 恒为 0，
+ * 开不开 spontaneity.enabled 都等于没有情绪滤镜。
+ *
+ * mood.json 在 `<DSH_HOME>/coreecho/state/mood.json`（bridge.js 的 STATE_DIR 同源）。
+ * 失败一律返回 null（滤镜/自发回想退回各自的安全默认），不让心境读不到把整轮维护搞挂。
+ */
+function currentMoodValence(now = Date.now()) {
+  try {
+    // readMoodValence 的候选依次是 `<dir>/state/mood.json` 和 `<dir>/mood.json`；
+    // 传 COREECHO_DIR（~/.dsh/coreecho）两种布局都能命中。
+    const v = readMoodValence(DSH_HOME + path.sep + 'coreecho', fs, null, now);
+    return v ?? null;
+  } catch {
+    return null;
+  }
+}
+
+const EMPTY_CONFIG = normalizeMemoryCardConfig({});
+// 记忆卡维护节拍：1 分钟一次摄取（主人说完话到记忆卡生效的延迟从 ~70 分钟降到 ~20 分钟）。
+// 2026-11-25 桌宠板块拆除：不再有「桌宠那边每 15 分钟同步一次」这一节拍依据。
+const TICK_MS = 60 * 1000;
+
+/** 当前角色的记忆路径；没有角色系统时回退旧布局。每次调用都重新解析（切换角色后立即生效）。 */
+function pathsNow() {
+  return activeMemoryPaths();
+}
+
+/** 当前角色的 B站 行为目录；旧布局回退到仓库 state/。 */
+function biliStateDir() {
+  return activePlatformStateDir(QQ_STATE_DIR);
+}
+
+function biliMemoryFile() {
+  return path.join(biliStateDir(), 'bili-memory.json');
+}
+
+function normalizeIdList(value) {
+  const list = Array.isArray(value) ? value : String(value ?? '').split(/[\s,，;；]+/);
+  return [...new Set(list.map((item) => String(item ?? '').trim()).filter((item) => /^\d{4,15}$/.test(item)))];
+}
+
+/**
+ * 私聊读群记忆的运行时边界：白名单/黑名单/主人 QQ 只在这里读，不落进 unified config。
+ * 这样用户在设置页只保存“开关 + 可选群号 + 条数”，群清单始终跟 QQ 白名单同步。
+ */
+export function memoryCardRuntimeSharing() {
+  let qq = {};
+  try { qq = readJson(QQ_CONFIG, {}) ?? {}; } catch {}
+  let unified = {};
+  try { unified = readUnified().config ?? {}; } catch {}
+  const ownerQQ = String(qq.ownerQQ ?? unified.admin?.qq ?? '').replace(/^private:/i, '').trim();
+  return {
+    ownerPrivateKey: /^\d{5,12}$/.test(ownerQQ) ? `private:${ownerQQ}` : '',
+    privateAllowedGroups: normalizeIdList(qq.allow?.groups),
+    privateDeniedGroups: normalizeIdList(qq.deny?.groups),
+    allowAllWhenEmpty: qq.allowAllWhenEmpty === true,
+  };
+}
+
+let chain = Promise.resolve();
+let promptCache = new Map();
+
+function serialize(task) {
+  const next = chain.then(task, task);
+  chain = next.catch(() => {});
+  return next;
+}
+
+/** 切换角色前等这里清空：保证没有半截维护/压缩正在写旧角色的卡。 */
+export function memoryCardIdle() {
+  return chain.catch(() => {});
+}
+
+export function memoryCardConfig(unified = readUnified().config) {
+  return normalizeMemoryCardConfig(unified?.memoryCard ?? EMPTY_CONFIG);
+}
+
+export function memoryCardPaths() {
+  return { ...pathsNow() };
+}
+
+function todayKey(now = Date.now()) {
+  const d = new Date(now);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/**
+ * 备份节流的「上次备份日」，**由备份自己拥有**，不再借用 `card.lastDecayDate`。
+ *
+ * 为什么不能借：旧实现写的是
+ *     if (before && (forceDecay || before.lastDecayDate !== todayKey(now))) backupFile(...)
+ * 它假设「每天衰减一次」会让 `lastDecayDate` 前进一天。但衰减那两个函数都被
+ * `cfg.legacyDecay === true` 挡着（[localpatch:no-legacy-decay] 改成由遗忘曲线接管），
+ * 而这个键**不在 DEFAULT_MEMORY_CARD_CONFIG 里**，线上 config 也没有 → 恒 undefined →
+ * 衰减永不跑 → `lastDecayDate` 冻在上一次的值（线上实测冻了 11 天）→ 守卫恒真 →
+ * **每 60 秒备份一份 5.8MB 的卡**，backups 涨到 761 文件 / 467MB。
+ * 教训：把「节流」建在别人的副作用上，开关一改就静默失效。
+ *
+ * 所以现在按「备份目录里当前角色组最新一份文件的日期」判断，不写进卡片：
+ *   · 卡片是数据，不该为了记「我备份过没有」而每分钟变脏；
+ *   · 角色用目录路径哈希隔离，避免 A 角色今天备份后 B 角色被误认为已经备份；
+ *   · 正常卡与损坏卡共用该角色当天的同一个名额：坏卡先留原始快照，修好之后
+ *     再拷一份就等于一天两份，「每天最多一份」的承诺就废了。
+ * compact / pre-catchup 等操作性备份不参与日常节流。
+ */
+function lastCardBackupDay(cardPaths) {
+  try {
+    const suffix = crypto.createHash('sha256').update(path.resolve(cardPaths.dir)).digest('hex').slice(0, 10);
+    const scopedRe = new RegExp(`^memory-card-${suffix}-(?:corrupt-)?(\\d{4}-\\d{2}-\\d{2}T\\d{2}-\\d{2}-\\d{2}-\\d{3}Z)\\.json$`);
+    let latest = 0;
+    for (const name of fs.readdirSync(BACKUP_DIR)) {
+      const match = scopedRe.exec(name);
+      if (!match) continue;
+      const stamp = Date.parse(match[1].replace(/T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z$/, 'T$1:$2:$3.$4Z'));
+      if (Number.isFinite(stamp) && stamp > latest) latest = stamp;
+    }
+    return latest ? todayKey(latest) : '';
+  } catch {
+    // 目录还不存在 / 读不了：当成「今天没备份过」，让调用方备份一次（失败自身会打日志）。
+    return '';
+  }
+}
+
+function readBiliEntries() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(biliMemoryFile(), 'utf8'));
+    return Array.isArray(raw?.entries) ? raw.entries : [];
+  } catch {
+    return [];
+  }
+}
+
+function readInboxLines() {
+  const lines = [];
+  // [localpatch:inbox-lock] 桥接在 1MB 时保留两代（inbox → .1 → .2）。维护器按「老 → 新」
+  // 读 .2 + .1 + 当前：即使两次轮转都发生在两次整理之间，内容也还在 .2 里，不会丢。
+  // （inboxSeen 会去重，读多不会重复入库。）读取本身也在锁内进行，免得读到「改名一半」。
+  const inbox = pathsNow().inbox;
+  const readAll = () => {
+    for (const file of inboxGenerations(inbox)) {
+      try {
+        const text = fs.readFileSync(file, 'utf8');
+        for (const line of text.split('\n')) if (line.trim()) lines.push(line);
+      } catch {}
+    }
+  };
+  // 拿不到锁也照读（锁只是避免改名竞争，读多由 inboxSeen 兜）；不阻塞整理。
+  withLock(inboxLockPath(inbox), readAll, { opts: { retries: 2, intervalMs: 30 }, fallback: undefined }) ?? readAll();
+  return lines.slice(-4000);
+}
+
+function readCardSafe() {
+  return loadMemoryCard(pathsNow()) || createEmptyCard();
+}
+
+function fullPathsSummary() {
+  return {
+    jsonl: maskPath(pathsNow().fullJsonl),
+    stats: maskPath(pathsNow().fullStats),
+    markdown: maskPath(pathsNow().fullMarkdown),
+    legacyJson: maskPath(pathsNow().fullJson),
+  };
+}
+
+/** 读盘 + 状态（只读，不写）。 */
+export function memoryCardStatusNow(config = memoryCardConfig()) {
+  const card = readCardSafe();
+  const status = memoryCardStatus(card, config);
+  // 全量卡状态按 JSONL 文件大小/统计计数算，不渲染整份档案（否则 10GB 档案会直接卡死）。
+  const full = fullMemoryCardStatus(pathsNow(), config);
+  return {
+    ...status,
+    enabled: config.enabled !== false,
+    alertLevel: Math.max(status.level, Number(card.alerts?.level) || 0),
+    acknowledgedLevel: Number(card.alerts?.acknowledgedLevel) || 0,
+    // 明确告诉界面：日常加载的是衰减卡；全量卡只存档。
+    loaded: 'decayed',
+    loadedLabel: '衰减记忆卡（日常加载）',
+    full,
+    paths: {
+      json: maskPath(pathsNow().json),
+      markdown: maskPath(pathsNow().markdown),
+      promptQq: maskPath(pathsNow().promptQq),
+      promptBili: maskPath(pathsNow().promptBili),
+      inbox: maskPath(pathsNow().inbox),
+      ...fullPathsSummary(),
+    },
+  };
+}
+
+/** 给控制台：状态 + 全文 + 最近记录 + 备份。 */
+export function memoryCardSnapshot(config = memoryCardConfig(), runtimeSharing = memoryCardRuntimeSharing()) {
+  const card = readCardSafe();
+  const now = Date.now();
+  const status = memoryCardStatus(card, config);
+  const records = [...card.records]
+    // 初次相遇永远第一；其次置顶；同为置顶按最近活动/重要度排。
+    .sort((a, b) => {
+      const first = (b.firstMet ? 1 : 0) - (a.firstMet ? 1 : 0);
+      if (first) return first;
+      const pin = (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
+      if (pin) return pin;
+      if (a.pinned && b.pinned) {
+        const seen = (Date.parse(b.lastSeenAt) || 0) - (Date.parse(a.lastSeenAt) || 0);
+        if (seen) return seen;
+      }
+      return (b.importance - a.importance) || (Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    })
+    .slice(0, 80)
+    .map((record) => ({
+      id: record.id,
+      date: record.createdAt,
+      platform: record.platform,
+      scope: record.scope,
+      kind: record.kind,
+      title: record.title,
+      text: record.text.slice(0, 240),
+      importance: record.importance,
+      clarity: record.clarity,
+      pinned: record.pinned,
+      tags: record.tags,
+      speaker: record.speaker,
+      botReply: record.botReply || '',
+      isSelf: record.isSelf === true,
+      conversationKey: record.conversationKey || '',
+      groupId: record.groupId || '',
+      groupName: record.groupName || '',
+      private: record.private === true,
+      isInitial: record.isInitial === true,
+      initialTier: record.initialTier || '',
+      initialProbability: record.initialProbability || 0,
+      firstMet: record.firstMet === true,
+    }));
+  return {
+    ok: true,
+    enabled: config.enabled !== false,
+    config,
+    // 「现在提示词里加载的是哪张卡」——控制台顶部要一眼看到。
+    loaded: 'decayed',
+    loadedLabel: '衰减记忆卡（日常加载）',
+    status: {
+      ...status,
+      enabled: config.enabled !== false,
+      alertLevel: status.level > 0 ? Math.max(status.level, Number(card.alerts?.level) || 0) : 0,
+      acknowledgedLevel: Number(card.alerts?.acknowledgedLevel) || 0,
+      loaded: 'decayed',
+      loadedLabel: '衰减记忆卡（日常加载）',
+      paths: {
+        json: maskPath(pathsNow().json),
+        markdown: maskPath(pathsNow().markdown),
+        promptQq: maskPath(pathsNow().promptQq),
+        promptBili: maskPath(pathsNow().promptBili),
+        inbox: maskPath(pathsNow().inbox),
+        ...fullPathsSummary(),
+      },
+    },
+    markdown: renderMemoryCard(card, { config, full: true, now }),
+    promptQq: renderMemoryCard(card, { config, platform: 'qq', maxChars: config.injectMaxChars.qq, now }),
+    promptBili: renderMemoryCard(card, { config, platform: 'bili', maxChars: config.injectMaxChars.bili, now }),
+    firstMet: (() => {
+      const record = card.records.find((item) => item.id === String(card.meta.firstMetEventId ?? ''))
+        ?? card.records.find((item) => item.firstMet)
+        ?? null;
+      return {
+        source: card.meta.firstMetSource || 'auto',
+        at: card.meta.firstMetAt || card.meta.firstOwnerAt || null,
+        recordIds: Array.isArray(card.meta.firstMetRecordIds) ? card.meta.firstMetRecordIds : [],
+        eventId: card.meta.firstMetEventId || null,
+        title: record?.title || '（自动：最早一条主人互动）',
+        preview: record?.text?.slice(0, 200) || '',
+        mergedCount: Array.isArray(card.meta.firstMetRecordIds) ? card.meta.firstMetRecordIds.length : 0,
+      };
+    })(),
+    records,
+    backups: listBackups(80).filter((item) => item.name.startsWith('memory-card-')
+      && !item.name.startsWith('memory-card-full')
+      && !item.name.startsWith('memory-card-prompt')),
+  };
+}
+
+/** 全量卡专用快照：状态 + md 预览（小档案）+ 关键词召回结果。 */
+export function fullMemoryCardSnapshot({ q = '', limit = 40, config = memoryCardConfig(), now = Date.now() } = {}) {
+  const status = fullMemoryCardStatus(pathsNow(), config, now);
+  const recalled = recallFullMemory(pathsNow(), q, { limit });
+  let markdown = '';
+  let truncated = false;
+  if (status.bytes <= config.fullMarkdownMaxBytes) {
+    const records = readAllFullRecords(pathsNow(), { maxBytes: config.fullMarkdownMaxBytes }) ?? [];
+    markdown = renderFullMemoryCard(records, { now });
+  } else {
+    markdown = [
+      '# 记忆卡（全量存档）',
+      '',
+      `> 档案 ${(status.bytes / 1024 / 1024).toFixed(1)} MB，超过 md 预览阈值；完整内容见 memory-card-full.jsonl。`,
+      '> 用关键词搜索或 recallFullMemory() 读取，不要一次加载整份档案。',
+    ].join('\n');
+    truncated = true;
+  }
+  return {
+    ok: true,
+    loaded: 'decayed',
+    loadedLabel: '衰减记忆卡（日常加载）',
+    fullLoaded: false,
+    note: '全量记忆卡只存档，不参与 QQ / B站 的日常提示词；需要时可按关键词召回。',
+    status,
+    markdownPreview: markdown.length > 60_000 ? `${markdown.slice(0, 60_000)}\n\n（已截断）` : markdown,
+    markdownChars: status.chars,
+    markdownTruncated: truncated,
+    query: String(q ?? ''),
+    records: recalled.map((record) => ({
+      id: record.id,
+      date: record.createdAt,
+      platform: record.platform,
+      scope: record.scope,
+      kind: record.kind,
+      title: record.title,
+      text: record.text,
+      speaker: record.speaker,
+      importance: record.importance,
+      tags: record.tags,
+      groupId: record.groupId || '',
+      groupName: record.groupName || '',
+      private: record.private === true,
+      conversationKey: record.conversationKey || '',
+      archivedAt: record.archivedAt,
+      matchScore: record.matchScore,
+      botReply: record.botReply || '',
+      isSelf: record.isSelf === true,
+      isInitial: record.isInitial === true,
+      firstMet: record.firstMet === true,
+    })),
+    corrupt: false,
+    paths: fullPathsSummary(),
+  };
+}
+
+/**
+ * [localpatch:forgetting-shadow] 把「假如开了会怎样」写成一行 JSONL（一天一行）。
+ *
+ * 边界：① 只写聚合数字 + 3 条样例的 id/权重，**不写正文**；② 1MB 滚动成 .1，只留一份历史；
+ * ③ 写失败只记日志不抛（观察档不许影响维护主流程）。
+ */
+function appendForgettingShadow(would, now) {
+  try {
+    const file = path.join(pathsNow().dir, 'forgetting-shadow.jsonl');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    try {
+      if (fs.statSync(file).size > 1024 * 1024) {
+        try { fs.rmSync(`${file}.1`, { force: true }); } catch {}
+        fs.renameSync(file, `${file}.1`);
+      }
+    } catch {}
+    const row = {
+      v: 1,
+      at: new Date(now).toISOString(),
+      records: would.records,
+      decayed: would.decayed,
+      fading: would.fading,
+      forgotten: would.forgotten,
+      permanent: would.permanent,
+      retained: would.retained,
+      minWeight: would.minWeight,
+      samples: would.samples,
+    };
+    fs.appendFileSync(file, `${JSON.stringify(row)}\n`, { encoding: 'utf8', mode: 0o600 });
+  } catch (e) {
+    console.warn('[forgetting-shadow] 观测写入失败（已忽略）：', e?.message ?? e);
+  }
+}
+
+/** 真正跑一次维护；并发调用会排队，不会互相覆盖。 */
+export function runMemoryCardMaintenance({ forceDecay = false, config = memoryCardConfig(), now = Date.now(), runtimeSharing = memoryCardRuntimeSharing() } = {}) {
+  return serialize(async () => {
+    if (config.enabled === false) {
+      // 关掉记忆卡时要清空注入块：桥接只认文件，留着旧文件等于「设置关了但提示词还在」。
+      try { writeTextAtomic(pathsNow().promptQq, ''); } catch {}
+      try { writeTextAtomic(pathsNow().promptBili, ''); } catch {}
+      try {
+        writeTextAtomic(path.join(pathsNow().dir, 'memory-card-prompt-qq-groups.json'),
+          `${JSON.stringify({ version: 1, updatedAt: new Date(now).toISOString(), blocks: {} }, null, 2)}\n`);
+      } catch {}
+      promptCache = new Map();
+      return { ok: true, disabled: true, status: memoryCardStatusNow(config) };
+    }
+    fs.mkdirSync(pathsNow().dir, { recursive: true });
+    const before = loadMemoryCard(pathsNow());
+    // 坏卡不能静默覆盖：先留一份原始文件（load 失败时 before=null），但每天只保留一次原始快照。
+    const hasCardFile = fs.existsSync(pathsNow().json);
+    const corrupt = !before && hasCardFile;
+    const needsDailyBackup = lastCardBackupDay(pathsNow()) !== todayKey(now);
+    if (hasCardFile && needsDailyBackup) {
+      const scope = crypto.createHash('sha256').update(path.resolve(pathsNow().dir)).digest('hex').slice(0, 10);
+      const label = `memory-card-${scope}${corrupt ? '-corrupt' : ''}`;
+      try { backupFile(pathsNow().json, label, now); } catch {}
+    }
+    // 全量卡是 append-only JSONL，不做整份备份；每天备份很小的 stats 文件即可。
+    try {
+      const stat = fs.statSync(pathsNow().fullStats);
+      if (new Date(stat.mtimeMs).toLocaleDateString('sv-SE') !== todayKey(now)) {
+        backupFile(pathsNow().fullStats, 'memory-card-full-stats');
+      }
+    } catch {}
+    // ── 维护委托给 runtime（Layer 1.5）───────────────────────────────────────
+    // 为什么不再自己按顺序调 core：那四步（摄取→重判→重巩固→好感重算）就是「核心怎么跑起来」，
+    // 已经从插件壳抽到 runtime/ 了。插件在这里只提供**宿主才知道**的东西：收件箱怎么读
+    // （多代轮转 + 锁）、B站条目从哪来、私聊读群记忆的共享策略、此刻心境。
+    // 这样桌面宿主与插件宿主跑的是同一份 tick 顺序，不会两边慢慢长歪。
+    const runtime = createCoreRuntime({
+      memoryPaths: pathsNow(),
+      config: { memoryCard: config },
+      now: () => now,
+      readInboxLines,
+      readBiliEntries,
+      runtimeSharing,
+      refineEmotion: true,
+    });
+    const tick = await runtime.tick({ forceDecay, mood: currentMoodValence(now) });
+    if (!tick.ok) {
+      // 主流程失败：保持旧语义——抛给调用方，带上 code/hint，日志里能直接看到原因。
+      const failure = new Error(tick.error || '记忆卡维护失败');
+      failure.code = tick.code;
+      failure.hint = tick.hint;
+      throw failure;
+    }
+    const result = tick.raw;
+    result.refinedEmotion = tick.refined;
+    result.affectUpdated = tick.affectUpdated;
+    result.reconUpdated = tick.reconsolidated;
+    // 三步微调的失败不中断维护（runtime 也是这样定的），但必须挂在结果上，不许静默。
+    if (tick.errors?.refine) result.refineError = tick.errors.refine;
+    if (tick.errors?.reconsolidate) result.reconError = tick.errors.reconsolidate;
+    if (tick.errors?.affect) result.affectError = tick.errors.affect;
+    if (tick.errors?.save) result.saveError = tick.errors.save;
+    promptCache = new Map();
+    // [localpatch:forgetting-shadow] 观察档一行/天：只记聚合数字与 3 条样例（id/权重，无正文）。
+    // 这行是**宿主审计**（写进插件的数据目录），不属于核心，所以留在插件侧。
+    try {
+      const fg = tick.forgetting;
+      if (fg && fg.shadow === true && fg.skipped !== true && fg.would) {
+        appendForgettingShadow(fg.would, now);
+        result.forgettingShadow = fg.would;
+      }
+    } catch (e) {
+      result.forgettingShadowError = String(e?.message ?? e);
+    }
+    return {
+      ok: true,
+      changed: tick.changed,
+      refinedEmotion: tick.refined,
+      affectUpdated: tick.affectUpdated,
+      reconUpdated: tick.reconsolidated,
+      addedBili: result.bili,
+      addedQq: result.qq,
+      addedPet: result.pet ?? 0,
+      addedFull: result.full?.added ?? 0,
+      status: memoryCardStatusNow(config),
+      fullStatus: result.full?.status ?? fullMemoryCardStatus(pathsNow(), config, now),
+      card: result.card,
+    };
+  });
+}
+
+/** 手动压缩到目标比例（默认 80%）。 */
+export function compactMemoryCardNow({ targetRatio = 0.8, config = memoryCardConfig(), now = Date.now(), runtimeSharing = memoryCardRuntimeSharing() } = {}) {
+  return serialize(async () => {
+    const card = readCardSafe();
+    try { backupFile(pathsNow().json, 'memory-card-before-compact'); } catch {}
+    const archived = archiveDecayedToFull(pathsNow(), card, config, now);
+    const steps = compactMemoryCard(card, config, { targetRatio, now });
+    card.lastMaintenanceAt = new Date(now).toISOString();
+    const saved = saveMemoryCardOutputs(pathsNow(), card, config, now, runtimeSharing, currentMoodValence(now));
+    saveFullMemoryCard(pathsNow(), config, now);
+    promptCache = new Map();
+    return { ok: true, steps, archived, ...saved, status: memoryCardStatusNow(config) };
+  });
+}
+
+/** 置顶 / 取关置顶 / 忘记 / 确认告警 / 手动加一条。 */
+export function applyMemoryCardAction(action, payload = {}, { config = memoryCardConfig(), now = Date.now(), runtimeSharing = memoryCardRuntimeSharing() } = {}) {
+  return serialize(async () => {
+    const card = readCardSafe();
+    // 忘记前先归档：刚加进来还没被维护器扫到的记录，也不能因为「忘记」而丢失全量副本。
+    let archived = archiveDecayedToFull(pathsNow(), card, config, now);
+    let changed = false;
+    let outcome = {};
+    if (action === 'pin') {
+      const record = card.records.find((item) => item.id === String(payload.id ?? ''));
+      if (!record) return { ok: false, code: 'MEMORY_NOT_FOUND', error: '记忆不存在', hint: '刷新记忆卡后重试' };
+      record.pinned = payload.pinned !== false;
+      // firstMet 是锚点标记，不随用户取消置顶而丢失；pinned 才是用户选择。
+      record.anchor = record.firstMet ? true : record.pinned;
+      changed = true;
+    } else if (action === 'forget') {
+      const id = String(payload.id ?? '');
+      const before = card.records.length;
+      card.records = card.records.filter((item) => item.id !== id);
+      if (card.records.length === before) {
+        return { ok: false, code: 'MEMORY_NOT_FOUND', error: '记忆不存在', hint: '刷新记忆卡后重试；如果它已被自动清理，不用重复操作' };
+      }
+      // 删除的可能是初次相遇；让下一条最早的主人互动接管，避免 meta 指向不存在的记录。
+      refreshInitialState(card);
+      card.stats.forgotten = (Number(card.stats.forgotten) || 0) + 1;
+      changed = true;
+    } else if (action === 'ack') {
+      const level = Math.max(0, Math.min(3, Number(payload.level) || Number(card.alerts?.level) || 0));
+      card.alerts.acknowledgedLevel = level;
+      card.alerts.acknowledgedAt = new Date(now).toISOString();
+      changed = true;
+    } else if (action === 'add') {
+      const result = addManualMemory(card, {
+        text: String(payload.text ?? ''),
+        title: String(payload.title ?? ''),
+        importance: payload.importance,
+        scope: payload.scope,
+        tags: Array.isArray(payload.tags) ? payload.tags : [],
+      }, config, now);
+      if (!result.added) return { ok: false, error: '内容为空或重复' };
+      changed = true;
+    } else if (action === 'set-first-meet') {
+      // 归档已在方法开头做过：多选合并时原记录可以从衰减卡安全移除。
+      const result = designateFirstMeeting(card, payload.ids, { now });
+      if (!result.ok) return result;
+      outcome = { merged: result.merged, removed: result.removed, eventId: result.event?.id };
+      changed = true;
+    } else if (action === 'clear-first-meet') {
+      const result = clearFirstMeeting(card);
+      if (!result.ok) return result;
+      changed = true;
+    } else if (action === 'merge-memories') {
+      // 归档已在方法开头做过：多选合并后原记录从衰减卡移除是安全的。
+      const result = mergeMemories(card, payload.ids, {
+        title: String(payload.title ?? ''),
+        pinned: payload.pinned !== false,
+        now,
+      });
+      if (!result.ok) return result;
+      outcome = { merged: result.merged, removed: result.removed, eventId: result.event?.id };
+      changed = true;
+    } else {
+      return { ok: false, error: `未知 action：${action}` };
+    }
+    if (changed) {
+      archived += archiveDecayedToFull(pathsNow(), card, config, now);
+      card.updatedAt = new Date(now).toISOString();
+      saveMemoryCardOutputs(pathsNow(), card, config, now, runtimeSharing, currentMoodValence(now));
+      saveFullMemoryCard(pathsNow(), config, now);
+      promptCache = new Map();
+    }
+    return { ok: true, archived, status: memoryCardStatusNow(config), record: payload.id ?? null, ...outcome };
+  });
+}
+
+/** 恢复某份备份，然后重渲染所有输出。 */
+export function restoreMemoryCardBackup(name, { config = memoryCardConfig(), now = Date.now(), runtimeSharing = memoryCardRuntimeSharing() } = {}) {
+  return serialize(async () => {
+    const base = path.basename(String(name ?? ''));
+    if (!base.startsWith('memory-card-') || base !== String(name)) return { ok: false, error: '备份名非法' };
+    if (base.startsWith('memory-card-full')) return { ok: false, error: '这是全量卡的备份，不能恢复到衰减卡' };
+    const source = path.join(BACKUP_DIR, base);
+    const resolved = path.resolve(source);
+    if (!fs.existsSync(resolved)) return { ok: false, error: '备份不存在' };
+    try { backupFile(pathsNow().json, 'memory-card-before-restore'); } catch {}
+    fs.copyFileSync(resolved, pathsNow().json);
+    const card = readCardSafe();
+    archiveDecayedToFull(pathsNow(), card, config, now);
+    saveMemoryCardOutputs(pathsNow(), card, config, now, runtimeSharing, currentMoodValence(now));
+    saveFullMemoryCard(pathsNow(), config, now);
+    promptCache = new Map();
+    return { ok: true, status: memoryCardStatusNow(config) };
+  });
+}
+
+/** B站调度器 / 调试用：读现成的 B站 注入块（mtime 缓存，避免每次重复读盘）。 */
+export function memoryCardPromptBlock(platform = 'bili') {
+  const paths = pathsNow();
+  const file = platform === 'bili' ? paths.promptBili : paths.promptQq;
+  const cacheKey = `${platform}:${paths.dir}`;
+  try {
+    const stat = fs.statSync(file);
+    const hit = promptCache.get(cacheKey);
+    if (hit && hit.mtimeMs === stat.mtimeMs && hit.size === stat.size) return hit.text;
+    const text = fs.readFileSync(file, 'utf8').trim();
+    promptCache.set(cacheKey, { mtimeMs: stat.mtimeMs, size: stat.size, text });
+    return text;
+  } catch {
+    return '';
+  }
+}
+
+/** 容量告警：同一档 12 小时只通知一次；只私聊管理员，不发群。 */
+export function notifyOwnerIfNeeded({ callBridge, log = () => {}, config = memoryCardConfig(), now = Date.now() } = {}) {
+  // 和写卡共用同一条串行链：通知成功后会写 alerts.lastNotified，
+  // 不能拿「通知前读到的旧卡」覆盖掉期间维护新增的记忆。
+  return serialize(async () => {
+    if (config.notifyOwner === false) return { ok: true, skipped: 'disabled' };
+    const card = readCardSafe();
+    const status = memoryCardStatus(card, config, now);
+    const level = Math.max(status.level, Number(card.alerts?.level) || 0);
+    if (!level) return { ok: true, skipped: 'no-alert' };
+    if (!shouldNotifyOwner(card, level, now)) return { ok: true, skipped: 'cooldown' };
+    if (typeof callBridge !== 'function') return { ok: false, error: '桥接控制不可用' };
+    const result = await callBridge('/api/memory-card/notify', {
+      method: 'POST',
+      body: { level, chars: status.chars, maxChars: status.maxChars, percent: status.percent },
+    });
+    if (!result.ok) {
+      log(`记忆卡告警通知失败：${result.data?.error ?? result.error ?? `HTTP ${result.status}`}`);
+      return { ok: false, error: result.data?.error ?? result.error ?? `HTTP ${result.status}` };
+    }
+    markOwnerNotified(card, level, now);
+    card.alerts.notifiedAt = new Date(now).toISOString();
+    writeJsonAtomic(pathsNow().json, card);
+    log(`记忆卡告警已私聊管理员：${level} 档，${status.percent}%`);
+    return { ok: true, notified: true, level, result: result.data };
+  });
+}
+
+/**
+ * 插件启动时挂上：启动 8 秒后先整理一次，之后每 10 分钟一次。
+ * 每日衰减由 maintainMemoryCard 自己按 dailyHour 判断，不需要单独定时器。
+ */
+export function startMemoryCardTimer({ log = () => {}, callBridge, onIngested } = {}) {
+  if (process.env.COREECHO_DISABLE_MEMORY_TIMER === '1') {
+    return { stop() {}, started: false };
+  }
+  let stopped = false;
+  let interval = null;
+  let initial = null;
+  const tick = async () => {
+    if (stopped) return;
+    try {
+      // 摄取的「增量」要能被观测到（[localpatch:core-shadow]）：记下整理前的条数，
+      // 整理后把**新进来的那些记录**交给 onIngested。为什么在计时器里做而不是
+      // 在 appendMemoryInboxEvent 里做——inbox 由另一个进程（QQ 桥接）写，本进程
+      // 只是「定期摄取」；shadows 观测必须挂在真正发生摄取的地方，才有真实节拍。
+      const beforeIds = new Set((loadMemoryCard(pathsNow())?.records ?? []).map((r) => r.id));
+      const result = await runMemoryCardMaintenance();
+      if (result.disabled) return;
+      if (result.changed) {
+        log(`记忆卡已整理：新增 B站 ${result.addedBili ?? 0} 条 / QQ ${result.addedQq ?? 0} 条${result.addedPet ? ` / 桌宠 ${result.addedPet} 条` : ''}，当前 ${result.status.percent}%（${result.status.chars}/${result.status.maxChars} 字）`);
+      }
+      // [localpatch:sleep-product-injection] 睡眠巩固以前没有任何出口，跑没跑只能翻卡文件；
+      // 真跑过的那一次单独记一行，方便回看「今晚有没有整理记忆、重放了几条」。
+      if (result.sleep?.ran) {
+        log(`睡眠巩固：重放 ${result.sleep.replayed} 条 / 继续衰减 ${result.sleep.decayed} 条（空闲 ${Math.round((result.sleep.idleMs || 0) / 60000)} 分钟）`);
+      }
+      // shadow 观测：只喂真实新入库的记录，且**绝不影响**上面的整理流程。
+      if (typeof onIngested === 'function') {
+        try {
+          const fresh = (result.card?.records ?? []).filter((r) => !beforeIds.has(r.id));
+          if (fresh.length) onIngested(fresh);
+        } catch (error) {
+          log('[core-shadow] 观测回调失败（已忽略）：', String(error?.message ?? error).slice(0, 160));
+        }
+      }
+      await notifyOwnerIfNeeded({ callBridge, log });
+    } catch (error) {
+      log('记忆卡整理失败：', error?.message ?? error);
+    }
+  };
+  initial = setTimeout(() => { void tick(); }, 8_000);
+  initial.unref?.();
+  interval = setInterval(() => { void tick(); }, TICK_MS);
+  interval.unref?.();
+  return {
+    started: true,
+    stop() {
+      stopped = true;
+      if (initial) clearTimeout(initial);
+      if (interval) clearInterval(interval);
+    },
+  };
+}
+
+export const MEMORY_CARD_DEFAULTS = DEFAULT_MEMORY_CARD_CONFIG;

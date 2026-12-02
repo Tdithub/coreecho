@@ -1,0 +1,37 @@
+{
+  "name": "coreecho-qq",
+  "version": "0.0.0",
+  "private": true,
+  "description": "CoreEcho QQ 渠道独立插件（拆分骨架 P0）：连接状态 + 渠道详细设置。当前后端尚未迁出，client 复用 coreecho 宿主的 /dsh-coreecho/api 路由，只验证「第二个 bundle 能各开一栏、能打到宿主路由、能独立启停」三件事。",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./lib/client.js",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "lib",
+    "client-src",
+    "cordis.patch.yml",
+    "icon.svg",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": []
+    }
+  },
+  "license": "MIT",
+  "author": "Tdithub",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Tdithub/coreecho.git"
+  }
+}

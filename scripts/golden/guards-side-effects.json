@@ -1,0 +1,87 @@
+{
+  "version": 1,
+  "fixedNow": "2026-11-21T10:00:00.000Z",
+  "scenarios": [
+    {
+      "name": "fish-count-block",
+      "desc": "6 条不同的鱼 → 拦截 + 写 st.fishGuard + gate-events 审计 + social-v2 落盘",
+      "result": {
+        "evaluated": {
+          "enabled": true,
+          "blocked": true,
+          "reason": "fish-count",
+          "fishCount": 6,
+          "fishMessages": 6,
+          "fishRatio": 1,
+          "consecutiveFish": 6,
+          "rawBlocked": true,
+          "cooling": false,
+          "bypass": false,
+          "until": 1795255800000
+        },
+        "block": {
+          "error": "鱼群保护：最近 10 分钟有 6 条不同的鱼在说话（阈值 5）。这 10 分钟内先不主动发言；被直接 @ / 引用 / 管理员点名时才可以回一句。",
+          "reason": "fish-count",
+          "until": 1795255800000,
+          "code": "FISH_GUARD_SEND_BLOCK",
+          "setting": "fishGuard.blockSends",
+          "hint": "去 QQ → 高级设置 → 鱼群保护 → 调整阈值/冷却。"
+        }
+      },
+      "st": {
+        "fishGuard": {
+          "until": 1795255800000,
+          "at": 1795255200000,
+          "reason": "fish-count",
+          "fishCount": 6,
+          "fishMessages": 6,
+          "fishRatio": 1,
+          "consecutiveFish": 6
+        },
+        "fishGuardLog": [
+          {
+            "at": 1795255200000,
+            "groupId": "456",
+            "groupName": "",
+            "reason": "fish-count",
+            "fishCount": 6,
+            "fishMessages": 6,
+            "totalMessages": 6,
+            "fishRatio": 1,
+            "consecutiveFish": 6,
+            "until": 1795255800000
+          }
+        ]
+      },
+      "files": {
+        "gate-events.jsonl": "{\"schemaVersion\":1,\"id\":\"1e0eec03-101b-4e4e-86ac-0a20ab545c3f\",\"at\":\"2026-11-27T08:23:27.136Z\",\"level\":\"L1\",\"gate\":\"limit\",\"kind\":\"limit\",\"event\":\"FISH_GUARD_SEND_BLOCK\",\"action\":\"blocked\",\"subject\":{\"key\":\"group:456\"},\"reason\":{\"code\":\"FISH_GUARD_SEND_BLOCK\",\"message\":\"鱼群保护：最近 10 分钟有 6 条不同的鱼在说话（阈值 5）。这 10 分钟内先不主动发言；被直接 @ / 引用 / 管理员点名时才可以回一句。\"},\"impact\":\"本条消息没有发出；会话仍可继续，调整设置或等待后重试。\",\"recommendation\":\"去 QQ → 高级设置 → 鱼群保护 → 调整阈值/冷却。\",\"confidence\":\"confirmed\",\"dedupeKey\":\"limit:FISH_GUARD_SEND_BLOCK:group:456:fishGuard.blockSends\",\"evidence\":{\"setting\":\"fishGuard.blockSends\",\"current\":0,\"limit\":0,\"path\":\"QQ → 高级设置 → 鱼群保护\",\"tab\":\"qq\",\"group\":\"发送与节奏\"},\"ack\":false}\n",
+        "social-v2.json": "{\n  \"paused\": false,\n  \"conversations\": {}\n}\n"
+      }
+    },
+    {
+      "name": "fish-owner-bypass",
+      "desc": "鱼群密集但管理员开口 → bypass 放行，不拦截",
+      "result": {
+        "evaluated": {
+          "blocked": true,
+          "bypass": false,
+          "reason": "fish-count",
+          "fishCount": 6
+        },
+        "block": null
+      },
+      "st": {
+        "fishGuard": {
+          "until": 1795255800000,
+          "at": 1795255200000,
+          "reason": "fish-count",
+          "fishCount": 6,
+          "fishMessages": 6,
+          "fishRatio": 1,
+          "consecutiveFish": 6
+        }
+      },
+      "files": {}
+    }
+  ]
+}

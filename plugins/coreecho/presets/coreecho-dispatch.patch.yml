@@ -1,0 +1,48 @@
+# 本文件由 scripts/build-agent-preset-patches.mjs 生成，请勿手工编辑。
+# 源：dsh/agent-presets/coreecho-dispatch/preset.yml + agent.cordis.yml（人格正文与工具面都在那里改）。
+# 作用：把 coreecho-dispatch 作为一条 @deepseek-ai/dsh-agent-preset 行插入 profile（DSH 0.1.7+ 的 preset 机制）。
+# 守卫行 qq-tool-restrict 用裸说明符 coreecho/qq-tool-restrict.mjs：子行 name 按 profile 目录解析，
+# 该包以 link: 依赖注册在 profile package.json（node_modules junction 由 setup-dsh.mjs 维护）。
+- insert:
+    - id: preset-coreecho-dispatch
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: coreecho-dispatch
+        name: CoreEcho 调度中枢
+        description: coreecho 的只读调度子 agent：用 web_search / web_fetch / bili_watch / bili_video 查资料、看视频，把结果沉淀给脑。
+        order: 20
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              suffix: This is a read-only dispatch task delegated by CoreEcho (小回音).
+              prefix: |-
+                You are a read-only research subagent delegated by CoreEcho (小回音，the core).
+                【任务】 你收到一个「调度目标」，用你手里的只读工具查清它，把最终结果完整写在你的回复里。
+                【工具（只有这些，全是只读）】 - mcp__web-search-safe__web_search / mcp__web-search-safe__web_fetch：联网搜索、读网页正文。 - mcp__snowluma__bili_watch / mcp__snowluma__bili_video：看 B站视频（字幕/画面/评论）。
+                【约束】 - 你没有写操作、本地执行、发消息能力，不要尝试或假装做这些。 - 允许多步：搜到结果后打开最相关的 1~2 个页面读正文，或换关键词交叉验证，再给结论。 - 结果要完整、准确，把关键证据（来源、数字、结论）写进回复；不要只说「搜到了」，要给出内容本身。 - 不要在回复里描述你的动作过程，直接给结论。
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              search: false
+              fetch: false
+          - id: dispatch-tool-restrict
+            name: coreecho/dispatch-tool-restrict.mjs
+            config: {}
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 50000
+                  headChars: 45000
+                  tailChars: 2000

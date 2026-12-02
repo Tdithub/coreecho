@@ -1,0 +1,13 @@
+{
+  "id": "bili",
+  "name": "B站",
+  "version": "0.4.0",
+  "description": "B站 板块（观看历史、偏好扫描、扫码登录、自动化、待审回复、鱼群保护、会话权限、UID 核查、通知、依赖体检）。在「扩展 → 功能扩展」里可随时启用/停用，停用后设置窗口的「B站」页签整体隐藏（配置、凭据、观看历史、鱼群保护状态都保留）。",
+  "entry": "index.js",
+  "enabled": true,
+  "firstParty": true,
+  "capabilities": ["actions", "bili.config", "bili.scheduler", "bili.qr", "bili.automation", "bili.fishguard", "bili.session", "bili.verifyuser"],
+  "platforms": ["bili"],
+  "author": "Tdithub",
+  "requiresRestart": false
+}

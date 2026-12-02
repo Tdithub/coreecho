@@ -1,0 +1,3 @@
+name: CoreEcho 调度中枢
+description: coreecho 的只读调度子 agent：用 web_search / web_fetch / bili_watch / bili_video 查资料、看视频，把结果沉淀给脑。
+order: 20

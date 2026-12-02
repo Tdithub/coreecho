@@ -1,0 +1,15 @@
+# ============================================================================
+# coreecho-qq —— QQ 渠道独立插件
+# ============================================================================
+# 一个 bundle，两半：
+#   · coreecho-qq   主插件（host：本文件，P0 阶段为空壳 + client：QQ 渠道面板）
+#
+# ⚠️ 主行 id 必须与包名一致（coreecho-qq），否则设置页/插件详情找不到。
+# ⚠️ name 也必须解析到本包，不能写成 ../coreecho/... ——那会撞 multiple Loader sources。
+#
+# 客户端半边由 package.json 的 dsh.client 声明（platform/immediately/inject），
+# 产物 lib/client.js 由 scripts/build-client.mjs 打出，factory id = 包名。
+- insert:
+    - id: coreecho-qq
+      name: coreecho-qq
+      config: {}

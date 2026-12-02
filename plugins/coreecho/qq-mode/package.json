@@ -1,0 +1,11 @@
+{
+  "name": "coreecho-qq-mode",
+  "version": "0.8.6-dev.10",
+  "private": true,
+  "description": "CoreEcho host-only qq-mode settings namespace (no dsh.client).",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js"
+  }
+}

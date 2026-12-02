@@ -1,0 +1,339 @@
+// [localpatch:core-terminal]
+// CORE 终端：把 CoreEcho 的核心能力（语气判定 / 记忆召回 / 图式 / 情绪预测+决策）
+//   合成一个只读入口 queryCore。任何表面（QQ / B站 / 桌宠）或未来插件 import 就能用。
+//
+// 定位（用户「CORE 不止一个地方」「别的插件只读不改」「数据是引导不是锁」）：
+//   · 消息进来 → 走 venue-gate（场地+好感两道）过滤 → 组合各纯函数 → 返回只读结果；
+//   · decision 是「倾向」不是命令，evidence / memories 每条带来源与置信度可审计；
+//   · 不写 record、不衰减、不进 inbox，纯读。
+//
+// 组合关系（全部是已有纯函数，终端只做编排，不重复实现）：
+//   · 语气判定  → affect.judgeTurnTone
+//   · 场地过滤  → venue-gate.venueFilter
+//   · 图式      → schema.buildSchemas（基于过滤后的记录重建，派生聚合）
+//   · 记忆召回 + 情绪预测 + 决策 → predict-affect.predictAndDecide
+//     （evidence 即召回的记忆，按 W×confidence 加权，本身就是「引导不是锁」的落地）
+//
+// 纯函数、零 IO、默认关（enabled:false，由调用方传 config）。
+//
+// shadow 模式（[localpatch:core-shadow]，2026-11-21 用户拍板 Q1「先 shadow 跑一段」）：
+//   · 算，但不算数 —— 完整跑一遍（和开着时同一条代码路径，不许有「shadow 简化版」，
+//     否则观测到的不是将来要开的那套），结果打上 meta.shadow = true 返回给调用方去记账；
+//   · 但它**不影响任何行为**：调用方不许把它当决策用，终端自己也不写盘不记 inbox；
+//   · 配置优先级：shadow:true 会**压过** enabled:false（先算起来观察），
+//     enabled:true 时 shadow 无意义（已真开，meta.shadow 恒 false）。
+//   · 这样「点火」和「观察」是同一个开关的两个档：shadow → enabled，
+//     观测数据直接就是将来的基线，不用两套代码。
+
+import { judgeTurnTone } from './affect.js?rev=20261203-v12-memory';
+import { predictAndDecide, normalizePredictConfig, DEFAULT_PREDICT_CONFIG } from './predict-affect.js?rev=20261203-v12-memory';
+import { buildSchemas, filterSchemasByVisible, normalizeSchemaList, normalizeSchemaConfig, DEFAULT_SCHEMA_CONFIG } from './schema.js?rev=20261203-v12-memory';
+import { venueFilter, normalizeVenueGateConfig, DEFAULT_VENUE_GATE_CONFIG } from './support/venue-gate.js?rev=20261203-v12-memory';
+import { likingAll, likingIndex, normalizeLikingConfig, DEFAULT_LIKING_CONFIG } from './liking.js?rev=20261203-v12-memory';
+import {
+  reactivateValence, RHO_V, G_REXP,
+} from './mood-valence.js?rev=20261203-v12-memory';
+
+export const CORE_TERMINAL_VERSION = 5; // v5：回想闭环第④步情绪再激活（reactivation）进只读结果
+
+export const DEFAULT_CORE_TERMINAL_CONFIG = Object.freeze({
+  enabled: false,
+  shadow: false,          // shadow 模式：算但不影响行为（Q1 拍板的观察档）
+  venueGate: DEFAULT_VENUE_GATE_CONFIG, // { enabled:false, relation:{enabled:false, minTierForPrivate:3} }
+  affect: true,           // 语气判定是纯规则零成本，终端开启时默认带上
+  predict: DEFAULT_PREDICT_CONFIG,   // { enabled:false, topK:3, minSimilarity:0.15 }
+  schema: DEFAULT_SCHEMA_CONFIG,     // { enabled:false, schemaSim:0.8, ... }
+  liking: DEFAULT_LIKING_CONFIG,     // { enabled:false, negBias:1.0, kappaLike:0.3 }
+  // [localpatch:emotion-reactivation] 设计稿 v24 回想闭环第④步：
+  //   给了 context.mood（当前心境 V_cur）时，把「预测唤起的情绪」按 ρ/γ 拽进当下心境。
+  //   · enabled：算不算（默认算——只报数，不改检索/决策）；
+  //   · line：要不要把「心气被拽了一把」写进引导块（默认写，但只有真的动了 ≥0.03 才写）。
+  reactivate: Object.freeze({ enabled: true, line: true, rho: RHO_V, gamma: G_REXP }),
+});
+
+/** 收敛终端配置：各子块走各自的 normalize，默认关。 */
+export function normalizeCoreTerminalConfig(input) {
+  const raw = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
+  const rx = raw.reactivate && typeof raw.reactivate === 'object' && !Array.isArray(raw.reactivate)
+    ? raw.reactivate : {};
+  const num = (v, fb) => (Number.isFinite(Number(v)) ? Number(v) : fb);
+  return {
+    enabled: raw.enabled === true,
+    shadow: raw.shadow === true,
+    venueGate: normalizeVenueGateConfig(raw.venueGate),
+    affect: raw.affect !== false,
+    predict: normalizePredictConfig(raw.predict),
+    schema: normalizeSchemaConfig(raw.schema),
+    liking: normalizeLikingConfig(raw.liking),
+    reactivate: {
+      enabled: rx.enabled !== false,
+      line: rx.line !== false,
+      rho: num(rx.rho, RHO_V),
+      gamma: num(rx.gamma, G_REXP),
+    },
+  };
+}
+
+/**
+ * 终端主入口：一条消息 + 上下文 → 只读结果。
+ *
+ * @param {object} args
+ * @param {string} args.message   眼前这句话
+ * @param {object} args.context   { venue?: 'public'|'semi-public'|'private', relation?: 0-4|档位名, who?: string, persona? }
+ *   who = 眼前这人的好感对象键（'owner' / 'qq:<QQ>'，与 liking.targetOf 同口径）；
+ *   只用于把「对这个人的账」挑出来，不参与任何打分。
+ * @param {object} args.card      记忆卡 { records: [], schemas: [] }（调用方负责读，终端不碰 IO）
+ * @param {object} args.config    终端配置（normalizeCoreTerminalConfig 会收敛）
+ * @returns {{version,message,affect,memories,schemas,prediction,decision,liking,meta}}
+ */
+export function queryCore({ message = '', context = {}, card = null, config = {} } = {}) {
+  const cfg = normalizeCoreTerminalConfig(config);
+  const msg = String(message ?? '').trim();
+  const records = Array.isArray(card?.records) ? card.records : [];
+  const venue = String(context?.venue ?? '').trim() || 'private';
+  const who = String(context?.who ?? '').trim();
+
+  const out = {
+    version: CORE_TERMINAL_VERSION,
+    message: msg,
+    affect: null,
+    memories: [],
+    schemas: [],
+    prediction: null,
+    decision: null,
+    liking: [],
+    reactivation: null,
+    meta: { venue, who, recordCount: records.length, visibleCount: records.length, enabled: cfg.enabled },
+  };
+  // shadow 档：enabled 关着也算（观察数据）；真开（enabled:true）时 shadow 恒 false。
+  const running = cfg.enabled === true || cfg.shadow === true;
+  if (!running) {
+    out.meta.disabled = true;
+    return out;
+  }
+  out.meta.shadow = cfg.enabled !== true && cfg.shadow === true;
+  if (cfg.shadow === true) out.meta.enabled = true; // shadow 下决策管线确实在跑，如实报告
+
+  // 1. 语气判定（纯规则、零成本）
+  if (cfg.affect) out.affect = judgeTurnTone(msg);
+
+  // 2. 场地过滤（隐私闸门）
+  let visible = records;
+  if (cfg.venueGate.enabled === true) {
+    visible = venueFilter(records, venue, context?.relation, cfg.venueGate);
+  }
+  out.meta.visibleCount = visible.length;
+
+  // 3. 图式（派生聚合，只读）——[localpatch:schema-perf]
+  //    之前每轮 buildSchemas(visible) 在 817 条记录上重聚类，单次 ~1.3s（实测独占终端 ~99% 耗时）。
+  //    图式是「跨场地的稳定认知」，属于维护期派生数据（refreshSchemas 每天/每 10 分钟聚好写进
+  //    card.schemas），不是热路径该现场重算的东西——queryCore 只读持久化结果，再按当前场地筛一道。
+  //    逃生口 source:'live'：显式要求现场 buildSchemas（诊断/对比维护期口径时用，默认绝不用）。
+  const schemaCfg = cfg.schema;
+  if (schemaCfg.enabled === true) {
+    if (schemaCfg.source === 'live') {
+      out.schemas = buildSchemas(visible, schemaCfg);
+    } else {
+      out.schemas = filterSchemasByVisible(normalizeSchemaList(card?.schemas), new Set(visible.map((r) => String(r.id))));
+    }
+  }
+
+  // 4. 好感维度（面向对象的效价聚合）：对过滤后每个对象聚合 L⁺/L⁻/net。
+  //    同时算出「每个对象的好感」索引，供第 5 步的光环偏置 + 决策偏置复用（只算一遍）。
+  let likeIndex = null;
+  if (cfg.liking.enabled === true) {
+    likeIndex = likingIndex(visible, cfg.liking);
+    out.liking = likingAll(visible, cfg.liking);
+  }
+
+  // 5. 记忆召回 + 情绪预测 + 决策（predict-affect 一体输出）
+  //    [localpatch:liking-feedback] 通路②③：光环/尖角偏置效价解读、好感偏置趋近倾向。
+  //    [localpatch:core-semantic-recall] semanticScores：调用方算好的「语义相关度表」（文本归一键 →
+  //    bge-m3 向量分），透传下去让 cueRelevance 与字面 bigram 取 max。不给就纯字面，行为不变。
+  if (cfg.predict.enabled === true) {
+    const semanticScores = context?.semanticScores && typeof context.semanticScores.get === 'function'
+      ? context.semanticScores
+      : null;
+    const p = predictAndDecide(msg, visible, { ...cfg.predict, semanticScores }, {
+      likingIndex: likeIndex,
+      halo: cfg.liking.halo,
+      kappaLike: cfg.liking.kappaLike,
+    });
+    out.memories = p.evidence;
+    out.prediction = { Vp: p.Vp, Vn: p.Vn, I: p.I, approach: p.approach, likingNet: p.likingNet };
+    out.decision = p.action;
+    // [localpatch:emotion-reactivation] 设计稿 v24 回想闭环第④步：预测唤起的情绪（p.Vp/p.Vn）
+    // 按 ρ 保留 + γ 注入，把「当下心境」拽一把。宿主给了 context.mood 才算——没给就不编。
+    // 只读结果，不落盘：V_cur 的持久化归宿主（桥接/插件/桌面宿主自己决定要不要写回 mood.json）。
+    if (cfg.reactivate.enabled && context?.mood && p.count > 0) {
+      out.reactivation = {
+        ...reactivateValence(
+          context.mood,
+          { Vp: p.Vp, Vn: p.Vn, count: p.count },
+          { rho: cfg.reactivate.rho, gamma: cfg.reactivate.gamma },
+        ),
+        // 引导块那行要不要写：终端只把开关带给渲染层，渲染层不认识 config。
+        renderLine: cfg.reactivate.line !== false,
+      };
+    }
+  }
+
+  return out;
+}
+
+// ── 提示词渲染（接线用）─────────────────────────────────────────────────────
+// 把 queryCore 的只读结果拼成一段「判断用」的引导块，形态跟 affectPromptLine 一致
+// （\n\n 开头 + 结尾声明不用念出来）。纯函数、零 IO；queryCore 关着时整段不加。
+// 关键原则（用户「数据是引导不是锁」「亲历情绪是核心」）：decision 是**倾向**不是命令，
+// 每条都标「不是必须照做」，模型可以照着走，也可以按眼前实情自己决定。
+
+export const CORE_PROMPT_BLOCK_VERSION = 1;
+
+/**
+ * @param {object} out       queryCore 的返回值
+ * @param {{maxChars?:number}} options  默认 400 字，太长的旧事直接截
+ * @returns {string} 空字符串 = 不注入
+ */
+export function corePromptBlock(out, options = {}) {
+  const maxChars = Number.isFinite(Number(options?.maxChars))
+    ? Math.max(80, Math.round(Number(options.maxChars)))
+    : 400;
+  if (!out || out.meta?.enabled !== true) return '';
+
+  const parts = [];
+  const decision = String(out.decision ?? '').trim();
+  const p = out.prediction;
+  if (decision && p) {
+    const approach = Number.isFinite(Number(p.approach)) ? Number(p.approach) : 0.5;
+    const intensity = Number.isFinite(Number(p.I)) ? Number(p.I) : 0;
+    const hint = decision === '趋近' ? '想靠近一点' : decision === '回避' ? '想退一步' : '还没拿定主意';
+    parts.push(`【心里的倾向】对着眼前这个人，你偏「${decision}」——${hint}（趋近度 ${approach}，情绪强度 ${intensity}）。`);
+  }
+
+  // [localpatch:emotion-reactivation] 心气被回想拽了一把：只在**真的动了**（|ΔV| ≥ 0.03）时写一行。
+  //   为什么写：这是「亲历情绪是核心」的具体体现——她不是被设定了情绪，是想起刚才那些事之后
+  //   心气变了；写成一行让模型知道自己这会儿的底子，而不是照抄一条情绪标签。
+  //   0.03 是实测阈值：低于它的波动是浮点噪声，写进提示词只会变成新的模板腔。
+  const react = out.reactivation;
+  if (react && react.applied === true && react.renderLine !== false
+    && Math.abs(Number(react.delta?.V) || 0) >= 0.03) {
+    const d = Number(react.delta.V);
+    const dir = d > 0 ? '顺了点' : '沉了点';
+    const to = Number(react.after?.V) >= 0 ? '偏正面' : '偏负面';
+    parts.push(`【这会儿的心气】刚想起的那些事，让你心里${dir}（${to} ${Math.abs(Number(react.after?.V) || 0)}）——那不是对眼前这件事的结论，是你现在的底色。`);
+  }
+
+  const top = Array.isArray(out.memories)
+    ? out.memories.slice(0, 2).filter((m) => m && String(m.text ?? '').trim())
+    : [];
+  if (top.length) {
+    const lines = top.map((m) => {
+      const v = Number(m.valence);
+      const tag = Number.isFinite(v) ? (v > 0 ? '（暖）' : v < 0 ? '（刺）' : '') : '';
+      return `· ${String(m.text).slice(0, 50)}${tag}`;
+    });
+    parts.push(`【跟着浮上来的】${lines.join('；')}`);
+  }
+
+  // [localpatch:core-schema-render] 图式（跨场地的稳定认知）以前只算不渲染——queryCore 里辛苦
+  //   筛出来的 card.schemas 在提示词里根本不存在。这里补一行，最多 2 条、各截 24 字。
+  //   [localpatch:core-schema-voice] 质心是「成员里 weight 最高那条的原话截 60 字」（buildSchemas
+  //   就是这么选代表），直接渲染会像「和土豆：好」这种碎片。存储层不动（换摘要要重算落盘，
+  //   属行为变更），注入时换个说法：包一层「反复经历过的：」，让它读起来是印象底色而非事实陈述。
+  const schemaTop = Array.isArray(out.schemas)
+    ? out.schemas.filter((s) => s && String(s.centroid ?? '').trim()).slice(0, 2)
+    : [];
+  if (schemaTop.length) {
+    parts.push(`【一直以来的印象】你和她反复经历过的：${schemaTop.map((s) => String(s.centroid).trim().slice(0, 24)).join('、')}。`);
+  }
+
+  // 好感那行：只讲「眼前这个人」的账。
+  //   · 'self' 是她自己的话（targetOf 里 isSelf），不是眼前这个人——旧版按 |net| 取第一条，
+  //     实测常把「对自己的负面账」当成对眼前这人的观感写进心里话（影子里就是这个现象）；
+  //   · 给了 meta.who 就精确匹配，匹配不上宁可不写，也不拿别人（或自己）的账顶替。
+  const SELF_TARGETS = new Set(['self', '自己', 'me', 'bot']);
+  const likeCandidates = Array.isArray(out.liking)
+    ? out.liking.filter((l) => l
+        && Number.isFinite(Number(l.net))
+        && Math.abs(Number(l.net)) >= 0.2
+        && !SELF_TARGETS.has(String(l.target ?? '').trim().toLowerCase()))
+    : [];
+  const whoKey = String(out.meta?.who ?? '').trim();
+  const like = whoKey ? likeCandidates.find((l) => String(l.target ?? '').trim() === whoKey) : likeCandidates[0];
+  if (like) {
+    const t = String(like.target ?? '').trim();
+    const label = t === 'owner' ? '你' : (/^qq:\d+$/.test(t) || /^\d+$/.test(t) || !t ? '这个人' : t);
+    parts.push(`【心里的账】对${label}，${Number(like.net) >= 0 ? '偏亲近' : '有点别扭'}。`);
+  }
+
+  if (!parts.length) return '';
+  parts.push('（这是心里的倾向，判断用，不是必须照做，也别念出来。）');
+  let s = `\n\n${parts.join('')}`;
+  if (s.length > maxChars) s = `${s.slice(0, maxChars - 1)}…`;
+  return s;
+}
+
+// ── 影子记录（实测观察用）──────────────────────────────────────────────────
+// shadow 模式：跑完 queryCore 后不注入 prompt，只把精简结果追加到 core-shadow.jsonl，
+// 供在真实数据上观察「决策脑全开时会输出什么」，再决定要不要真点火（enabled=true 注入）。
+//
+// 隐私口径（[localpatch:core-shadow-privacy]，用户拍板「按照我们现在的吧」）：
+//   · message **先过 sanitizeText**（严重命中整条不留，只记 textDropped 原因），
+//     数字/链接由它统一打码——早期版本直接 slice(0,120) 留原话，手机号/密码会落盘；
+//   · 记忆条**只留形状不留原文**（weight/valence/confidence），旧版每条截 60 字原文同样漏；
+//   · 字段固定、数值扁平，方便后续 grep / jq / 统计。
+
+import { sanitizeText } from './support/privacy.js';
+
+export const CORE_SHADOW_VERSION = 2;
+
+/**
+ * @param {object} args
+ * @param {string} args.key       会话 key（group:xxx / private:xxx）
+ * @param {string} args.venue     场地（semi-public / private）
+ * @param {number} args.relation  眼前这人的好感档位（0-4）
+ * @param {string} args.message   眼前这句话（先脱敏再截 200 字，严重命中整条丢）
+ * @param {object} args.out       queryCore 的返回值
+ * @returns {object} 影子记录一行
+ */
+export function coreShadowRecord({ key = '', venue = '', relation = 0, message = '', out = null } = {}) {
+  const p = out?.prediction ?? null;
+  const sanitized = message ? sanitizeText(String(message), { maxChars: 200 }) : { ok: false, text: '', reason: 'empty' };
+  const mems = Array.isArray(out?.memories)
+    ? out.memories.slice(0, 5).map((m) => ({
+        // 只留数值形状，不留原文（记忆卡原文可能含主人私聊内容）
+        valence: Number.isFinite(Number(m?.valence)) ? Math.round(Number(m.valence) * 1000) / 1000 : null,
+        weight: Number.isFinite(Number(m?.weight)) ? Math.round(Number(m.weight) * 1000) / 1000 : null,
+        confidence: Number.isFinite(Number(m?.confidence)) ? Math.round(Number(m.confidence) * 1000) / 1000 : null,
+      }))
+    : [];
+  const likes = Array.isArray(out?.liking)
+    ? out.liking.slice(0, 3).map((l) => ({
+        target: /^\d+$/.test(String(l?.target ?? '')) ? '[编号]' : String(l?.target ?? '').slice(0, 32),
+        net: Number.isFinite(Number(l?.net)) ? Math.round(Number(l.net) * 1000) / 1000 : null,
+        count: Number(l?.count) || 0,
+      }))
+    : [];
+  return {
+    v: CORE_SHADOW_VERSION,
+    at: new Date().toISOString(),
+    key: String(key ?? ''),
+    venue: String(venue ?? ''),
+    relation: Number(relation) || 0,
+    // 原话：严重命中整条不留（此时只记形状，用于统计「多少条会被隐私闸门拦」）
+    text: sanitized.ok ? sanitized.text : '',
+    textDropped: sanitized.ok ? false : (sanitized.reason || 'dropped'),
+    tone: String(out?.affect?.tone ?? ''),
+    decision: typeof out?.decision === 'string' ? out.decision.slice(0, 200) : null,
+    Vp: p?.Vp ?? null,
+    Vn: p?.Vn ?? null,
+    I: p?.I ?? null,
+    approach: p?.approach ?? null,
+    likingNet: p?.likingNet ?? null,
+    schemaCount: Array.isArray(out?.schemas) ? out.schemas.length : 0,
+    visibleCount: out?.meta?.visibleCount ?? 0,
+    recordCount: out?.meta?.recordCount ?? 0,
+    memories: mems,
+    liking: likes,
+  };
+}

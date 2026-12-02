@@ -1,0 +1,129 @@
+/**
+ * [localpatch:attend-gate] 统一「要不要醒」的门控。
+ *
+ * 现状：门控散在四处 ——
+ *   1) `bridge.js` 的 tokenGuardWakeBlock()（每日次数 / 间隔 / 花费上限）
+ *   2) `bridge.js:15910-15944` 的每分钟、每小时频率限制（directBypass 可越过）
+ *   3) `bridge.js:3552` 的 WAIT_STREAK_LIMIT = 6（连续等待 6 次就强制收尾）
+ *   4) `turnGuard.maxSteps`（单轮工具步数）
+ *
+ * 它们各管一段、彼此不知道对方在看什么，调参时只能一个个试。
+ * 这里把它们各自关心的信号折成一个 0..1 的 `p`（该不该醒），
+ * 先以 shadow 模式只记录、不改变行为；跑够样本再决定阈值。
+ *
+ * 设计约束（和记忆系统一致）：
+ *   · 纯函数、不读文件、不看时间以外的全局状态 → 可单测、可复现；
+ *   · 所有权重非负，唯一「负项」是疲劳（fatigue），也必须显式命名；
+ *   · p 只表达「此刻值不值得醒」，不负责决定「醒了说什么」。
+ */
+
+export const DEFAULT_ATTEND_GATE = Object.freeze({
+  /** 总开关：关掉就完全退回旧的散点门控（shadow 记录也停）。 */
+  enabled: true,
+  /** true = 只记录建议，不改变实际行为。改行为前必须先跑够样本。 */
+  shadow: true,
+  /** p >= actAt → 建议醒。 */
+  actAt: 0.55,
+  /** p < dropBelow → 建议静默（连记录都不必细看）。 */
+  dropBelow: 0.25,
+  /** 间隔归一化的参考分钟数：距上次唤醒超过这么久，gap 因子记满分。 */
+  gapRefMinutes: 10,
+  weights: Object.freeze({
+    direct: 0.40,      // 被 @ / 叫到名字 / 引用 / 私聊直接找
+    noteworthy: 0.20,  // 消息本身值得接（有内容、有情绪、在提问）
+    quota: 0.15,       // 今天的唤醒额度还剩多少
+    gap: 0.10,         // 距上次醒来的间隔（越久越该醒）
+    owner: 0.10,       // 主人说话
+    fatigue: -0.20,    // 本回合已经连续等了几次（越等越钝）
+  }),
+});
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, Number.isFinite(Number(v)) ? Number(v) : lo));
+const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+
+/** 系数收口：非负，疲劳单独保留负号。 */
+export function normalizeAttendGate(input = {}) {
+  const d = DEFAULT_ATTEND_GATE;
+  const src = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
+  const wsrc = src.weights && typeof src.weights === 'object' ? src.weights : {};
+  const pos = (key) => {
+    const n = Number(wsrc[key]);
+    return Number.isFinite(n) && n >= 0 ? n : d.weights[key];
+  };
+  const fat = Number(wsrc.fatigue);
+  return {
+    enabled: src.enabled !== false,
+    shadow: src.shadow !== false,
+    actAt: clamp(src.actAt ?? d.actAt, 0, 1),
+    dropBelow: clamp(src.dropBelow ?? d.dropBelow, 0, 1),
+    gapRefMinutes: Number.isFinite(Number(src.gapRefMinutes)) ? clamp(Math.round(Number(src.gapRefMinutes)), 1, 240) : d.gapRefMinutes,
+    weights: {
+      direct: pos('direct'),
+      noteworthy: pos('noteworthy'),
+      quota: pos('quota'),
+      gap: pos('gap'),
+      owner: pos('owner'),
+      fatigue: Number.isFinite(fat) && fat <= 0 ? fat : d.weights.fatigue,
+    },
+  };
+}
+
+/**
+ * 算「该不该醒」。
+ * @param {object} ctx
+ * @param {boolean} ctx.direct        被直接点名（@/叫到/引用/拍一拍/私聊）
+ * @param {boolean} ctx.noteworthy    消息本身值得接（looksNoteworthyMessage 之类）
+ * @param {boolean} ctx.owner         这条是主人说的
+ * @param {number}  ctx.dayCount      今天已经醒了几次
+ * @param {number}  ctx.maxDay        今天最多醒几次（0 = 不限）
+ * @param {number}  ctx.minutesSinceLastWake 距上次唤醒的分钟数
+ * @param {number}  ctx.waitStreak    本回合已经连续等待了几次
+ * @param {string}  ctx.reason        唤醒原因（只用于记录，不参与计算）
+ */
+export function computeAttendScore(ctx = {}, config = {}) {
+  const cfg = normalizeAttendGate(config);
+  const direct = ctx.direct === true ? 1 : 0;
+  const noteworthy = ctx.noteworthy === true ? 1 : 0;
+  const owner = ctx.owner === true ? 1 : 0;
+  const maxDay = num(ctx.maxDay);
+  const dayCount = num(ctx.dayCount);
+  const quota = maxDay > 0 ? clamp(1 - dayCount / maxDay, 0, 1) : 1;
+  const gap = clamp(num(ctx.minutesSinceLastWake) / cfg.gapRefMinutes, 0, 1);
+  const fatigue = clamp(num(ctx.waitStreak) / 6, 0, 1);
+
+  const w = cfg.weights;
+  const factors = {
+    direct: direct * w.direct,
+    noteworthy: noteworthy * w.noteworthy,
+    owner: owner * w.owner,
+    quota: quota * w.quota,
+    gap: gap * w.gap,
+    fatigue: fatigue * w.fatigue,
+  };
+  const raw = Object.values(factors).reduce((a, b) => a + b, 0);
+  const p = clamp(raw, 0, 1);
+  const verdict = p >= cfg.actAt ? 'act' : (p < cfg.dropBelow ? 'quiet' : 'maybe');
+  return {
+    p: Math.round(p * 1000) / 1000,
+    verdict,
+    factors: Object.fromEntries(Object.entries(factors).map(([k, v]) => [k, Math.round(v * 1000) / 1000])),
+    inputs: { direct, noteworthy, owner, quota: Math.round(quota * 1000) / 1000, gap: Math.round(gap * 1000) / 1000, fatigue: Math.round(fatigue * 1000) / 1000 },
+  };
+}
+
+/** 影子记录的一行（JSONL）。字段固定，方便后面统计。 */
+export function attendShadowRecord({ key, reason, ctx = {}, score = {}, actual = {} } = {}) {
+  return {
+    at: new Date().toISOString(),
+    key: String(key ?? ''),
+    reason: String(reason ?? ''),
+    p: score.p,
+    verdict: score.verdict,
+    factors: score.factors,
+    inputs: score.inputs,
+    actual: {
+      blocked: actual.blocked === true,
+      blockReason: String(actual.blockReason ?? ''),
+    },
+  };
+}

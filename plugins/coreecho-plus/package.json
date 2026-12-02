@@ -1,0 +1,32 @@
+{
+  "name": "coreecho-plus",
+  "version": "0.0.0",
+  "private": true,
+  "description": "CoreEcho 统合插件（核心提取 P5 起）：核心（记忆/情绪/人格 + 语音 + 设置 UI）之外的全部功能——表情、黑话，后续 B站、QQ 网关、计费、检索/CUA、桌宠——逐阶段迁入本包，只在本地使用。",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./lib/*": "./lib/*"
+  },
+  "files": [
+    "index.js",
+    "lib",
+    "tools",
+    "host",
+    "extensions",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "license": "MIT",
+  "author": "Tdithub",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Tdithub/coreecho.git"
+  }
+}
