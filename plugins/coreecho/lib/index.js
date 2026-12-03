@@ -2182,7 +2182,9 @@ ${body}`;
   async function handleDiagnostics(req, res) {
     if (req.method === 'GET') {
       const checks = [];
-      const add = (name, ok, detail = '') => checks.push({ name, ok: Boolean(ok), detail });
+      // optional 是给设置页分组用的：可选组件没装/没起来只算提示，不该和主链故障挤在首屏
+      // （2026-12-04 窄屏复看：两条黄色"端口没监听"把首屏占满了）。
+      const add = (name, ok, detail = '', extra = {}) => checks.push({ name, ok: Boolean(ok), detail, ...extra });
       add('插件目录', fs.existsSync(PLUGIN_ROOT), PLUGIN_ROOT);
       add('coreecho 根目录', fs.existsSync(QQ_CONFIG), maskPath(QQ_CONFIG));
       add('QQ 桥接源码', fs.existsSync(path.join(path.dirname(QQ_CONFIG), 'src', 'bridge.js')), 'src/bridge.js');
@@ -2198,7 +2200,7 @@ ${body}`;
         const result = await new Promise((resolve) => execFile('ffmpeg', ['-version'], { timeout: 5000, windowsHide: true }, (error) => resolve(!error)));
         ffmpeg = result;
       } catch {}
-      add('ffmpeg（可选）', ffmpeg, ffmpeg ? '可用' : '未安装：只影响“抽帧看画面”');
+      add('ffmpeg（可选）', ffmpeg, ffmpeg ? '可用' : '未安装：只影响“抽帧看画面”', { optional: true });
       let bridge = { running: false };
       try { bridge = await bridgeStatus(); } catch {}
       add('QQ 桥接', bridge.running, bridge.running ? `端口 ${bridge.port}` : '未运行');
@@ -2217,14 +2219,14 @@ ${body}`;
               : '云端包：voice-cloud\run.bat，并在设置→语音里启用';
           const optional = item.key !== 'voxd';
           install.push({
-            name: item.label, level: open ? 'ok' : (optional ? 'warn' : 'fail'), ok: open,
+            name: item.label, level: open ? 'ok' : (optional ? 'warn' : 'fail'), ok: open, optional,
             detail: open ? `端口 ${item.port} 在监听` : `端口 ${item.port} 没监听${v.route === 'cloud' && item.key === 'cloud' ? '（当前路由是云端，会直接失败）' : ''}`,
             fix: open ? '' : hint,
           });
         }
         if (v.enabled && v.route === 'local' && !install.find((x) => x.name.includes('GPT-SoVITS'))?.ok) {
           install.push({
-            name: '语音配置', level: 'warn', ok: true,
+            name: '语音配置', level: 'warn', ok: true, optional: true,
             detail: `路由=本地，角色=${v.character ?? '(未填)'}：本地引擎没起，合成会 503`,
             fix: '先起 gsv.bat；只想马上能用可把路由切到「本机 Piper」或云端',
           });
@@ -2234,7 +2236,11 @@ ${body}`;
       // 同名检查只留一条（installChecks 与旧 checks 有重叠，比如"QQ 桥接源码"）。
       const seen = new Set();
       const allChecks = [...install, ...checks].filter((c) => (seen.has(c.name) ? false : (seen.add(c.name), true)));
-      json(res, 200, { ok: allChecks.every((c) => c.ok || c.name.includes('可选')), checks: allChecks, installOk: installOk(install), install: installJob, bridge, paths: pathSummary() });
+      // 健康判定只看必检项：可选组件缺了不算「有项不可用」，只是「可选提示（N）」里的一条。
+      const isOptional = (c) => c.optional === true || String(c.name).includes('可选');
+      const requiredFailed = allChecks.filter((c) => !isOptional(c) && !c.ok).length;
+      const optionalWarn = allChecks.filter((c) => isOptional(c) && !c.ok).length;
+      json(res, 200, { ok: requiredFailed === 0, requiredFailed, optionalWarn, checks: allChecks, installOk: installOk(install), install: installJob, bridge, paths: pathSummary() });
       return;
     }
     const body = JSON.parse(await readBody(req) || '{}');

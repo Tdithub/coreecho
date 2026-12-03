@@ -1283,18 +1283,45 @@ select.qbw-select option{background:var(--qbw-surface);color:var(--qbw-text)}
         setBusy("");
       }
     };
-    const checkRows = (diag?.checks ?? []).map((c) => h(
+    const isOptionalCheck = (c) => c.optional === true || /（可选）$/.test(String(c.name ?? ""));
+    const checkRow = (c) => h(
       "div",
       { className: "qbw-kv", key: c.name },
       h("span", null, `${c.level === "warn" ? "\u26A0\uFE0F" : c.ok ? "\u2713" : "\u2717"} ${c.name}`),
       h("span", null, `${c.detail ?? ""}${c.fix ? ` \xB7 \u600E\u4E48\u8865\uFF1A${c.fix}` : ""}`)
-    ));
-    const pathRows = Object.entries(diag?.paths ?? {}).map(([k, v]) => h(
+    );
+    const requiredChecks = (diag?.checks ?? []).filter((c) => !isOptionalCheck(c));
+    const optionalChecks = (diag?.checks ?? []).filter(isOptionalCheck);
+    const shortPath = (raw) => {
+      const s = String(raw ?? "");
+      if (!s) return "\u2014";
+      const sep = s.includes("\\") ? "\\" : "/";
+      const parts = s.split(/[\\/]+/).filter(Boolean);
+      const shown = (sep === "\\" ? "\u2026\\" : "\u2026/") + parts.slice(-2).join(sep);
+      return shown.length < s.length ? shown : s;
+    };
+    const copyPath = (text) => {
+      const clip = globalThis.navigator?.clipboard;
+      if (!clip?.writeText) {
+        toast("\u2717 \u8FD9\u4E2A\u73AF\u5883\u4E0D\u80FD\u5199\u526A\u8D34\u677F\uFF0C\u8BF7\u624B\u52A8\u9009\u4E2D\u8DEF\u5F84");
+        return;
+      }
+      clip.writeText(text).then(() => toast("\u2713 \u5DF2\u590D\u5236\u8DEF\u5F84"), () => toast("\u2717 \u590D\u5236\u5931\u8D25\uFF0C\u8BF7\u624B\u52A8\u9009\u4E2D"));
+    };
+    const pathRows = Object.entries(diag?.paths ?? {}).map(([k, v]) => {
+      const full = String(v ?? "");
+      return h(
+        "div",
+        { className: "qbw-kv", key: k },
+        h("span", null, k),
+        h("span", { title: full, style: { cursor: "copy" }, onClick: () => copyPath(full) }, shortPath(full))
+      );
+    });
+    const optionalCard = optionalChecks.length ? h(
       "div",
-      { className: "qbw-kv", key: k },
-      h("span", null, k),
-      h("span", null, String(v))
-    ));
+      { className: "qbw-card" },
+      h(Section, { title: `\u53EF\u9009\u63D0\u793A\uFF08${optionalChecks.length}\uFF09`, note: "\u4E0D\u5F71\u54CD\u6536\u53D1\u4E3B\u94FE" }, optionalChecks.map(checkRow))
+    ) : null;
     const backupRows = backups.slice(0, 20).map((b) => h(
       "div",
       { className: "qbw-item", key: b.name },
@@ -1332,9 +1359,14 @@ select.qbw-select option{background:var(--qbw-surface);color:var(--qbw-text)}
       h(
         "div",
         { className: "qbw-card" },
-        h("h4", null, "\u4F53\u68C0 ", h("span", { className: "qbw-badge " + (diag.ok ? "ok" : "bad") }, diag.ok ? "\u901A\u8FC7" : "\u6709\u9879\u4E0D\u53EF\u7528")),
-        checkRows
+        h("h4", null, "\u4F53\u68C0 ", h(
+          "span",
+          { className: "qbw-badge " + (diag.ok ? "ok" : "bad") },
+          diag.ok ? "\u901A\u8FC7" : `\u6709\u9879\u4E0D\u53EF\u7528${diag.requiredFailed ? `\uFF08${diag.requiredFailed}\uFF09` : ""}`
+        )),
+        requiredChecks.length ? requiredChecks.map(checkRow) : h("div", { className: "qbw-hint" }, "\u5FC5\u68C0\u9879\u90FD\u901A\u8FC7\u4E86")
       ),
+      optionalCard,
       h(
         "div",
         { className: "qbw-card" },

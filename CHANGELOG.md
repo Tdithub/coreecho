@@ -1,5 +1,9 @@
 ## [未发布]
 
+### 变更
+
+- **维护页窄屏可读性**：706 宽复看时两处读不下去——①「路径」表把长路径挤成 `bridge.j` + `s` 断在词中间；② 首屏被两条黄色可选告警（本地推理 9880 的 GPT-SoVITS 没起、云端语音 8767 没监听）占满，必检项被挤到折叠线以下，而 voxd 8765 与收发主链本来都正常。修法：`plugins/coreecho/lib/index.js` 给体检项加 `optional` 标记（ffmpeg、非 voxd 的两个语音端口、本地路由未起引擎的「语音配置」），健康判定改成只看必检项并回 `requiredFailed` / `optionalWarn` 两个计数（以前靠「名字里有没有『可选』」兜底，语音端口一缺就把体检判红）；`client-src/tabs/DiagnosticsTab.js` 把 `checks` 拆成必检与可选两段，可选的折进一张默认收起的「可选提示（N）」卡，路径列只显示末两段（`…\state\bridge.log`）、悬停出全路径、点一下复制。HTTP 契约只增字段，`ok` 语义收紧为「必检项全过」。桌宠压内容那处不在本仓库（DSH 自带 `~/.dsh/pet.json`），关掉即可，不给面板加边距。详见 [案例](docs/cases/2026-12-04-narrow-screen-readability.md)。
+
 ### 修复
 
 - **MCP 脚本路径漂移，QQ 出站工具集体消失（而且全程零报错）**：用户重启 DSH 后她在群里"只会自言自语"——模型只报 `unknown tool` / `401`，所有回复落 `AI 内部输出（不自动转发）`（当天 28 条），而 plugin.log / bridge.log 一句错误都没有。根因：`~/.dsh/profiles/desktop/cordis.patch.yml` 四个 MCP 条目的 `args` 仍指向核心提取时已搬进 `plugins/coreecho-plus/lib/` 的 `src/mcp-*.js`（这些文件也从未进 git），DSH 拉起 MCP 客户端直接失败并完全静默；进程表里当时一个 `mcp-*` 进程都没有。修两半：① profile 指回新路径（DSH 会热重载 MCP，不必重启，改完 12 秒内四个 server 起来）；② 把「条目在、脚本没了」变成可观测故障——`src/dsh-health.js` 新增 `yamlScalar()` / `mcpScriptPaths()` 与 `checkProfileMcp()` 的 `brokenScripts`（绝对路径且文件不存在才算坏），`src/bridge.js` 新增独立 L2 事件 `dsh-profile-mcp-script-missing`（reason code `DSH_PROFILE_MCP_SCRIPT_MISSING`，推荐动作是宿主机终端重跑 `node scripts/setup-dsh.mjs <profile>`），原来那条「缺 MCP」事件改成只在真有 id 被摘时触发；设置页「修复 DSH 注册」按钮也跟着认这个新事件（`plugins/coreecho/client-src/host-cards.js` + `lib/client.js`），点一下跑 `setup-dsh.mjs` 就能把路径写回去。验证：stdio 冒烟 snowluma 36 tools；真实唤醒后 `工具统一发送 private:2021116102: 成功 4/4 条`，**旧会话不用重建**（DSH 每轮重读 MCP 工具表）。详见 [案例](docs/cases/2026-12-04-profile-mcp-script-missing.md)。
