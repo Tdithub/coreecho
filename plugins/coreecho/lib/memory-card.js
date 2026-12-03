@@ -28,7 +28,7 @@ import {
 import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.js?rev=20261203-v12-memory';
 import { readMoodValence } from '../../../core/index.js?rev=20261203-v12-memory';
 import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261203-v12-memory';
-import { orchestrateMemory } from '../../../src/memory-orchestration.js?rev=20261203-v12-memory';
+import { orchestrateMemory, securityRecordFilter } from '../../../src/memory-orchestration.js?rev=20261203-v12-memory';
 import { createCoreRuntime } from '../../../runtime/index.js';
 import { DSH_HOME } from './paths.js';
 
@@ -88,11 +88,15 @@ export function memoryCardRuntimeSharing() {
   let unified = {};
   try { unified = readUnified().config ?? {}; } catch {}
   const ownerQQ = String(qq.ownerQQ ?? unified.admin?.qq ?? '').replace(/^private:/i, '').trim();
+  // [localpatch:memory-orchestration] 逐会话渲染的安全过滤：开启编排后注入 sectionize，
+  // 私密/桌宠记录不进公开场景（B站/群聊）。默认关 = 无 recordFilter = 行为不变。
+  const orchestrationOn = unified?.memoryCard?.orchestration?.enabled === true;
   return {
     ownerPrivateKey: /^\d{5,12}$/.test(ownerQQ) ? `private:${ownerQQ}` : '',
     privateAllowedGroups: normalizeIdList(qq.allow?.groups),
     privateDeniedGroups: normalizeIdList(qq.deny?.groups),
     allowAllWhenEmpty: qq.allowAllWhenEmpty === true,
+    ...(orchestrationOn ? { recordFilter: securityRecordFilter() } : {}),
   };
 }
 

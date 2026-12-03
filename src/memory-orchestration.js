@@ -44,6 +44,24 @@ export function normalizeOrchestrationConfig(input = {}) {
  *   config: { enabled, tier, budget },
  * }
  */
+/**
+ * 记录级安全过滤器（逐会话渲染挂点）：由宿主经 runtimeSharing.recordFilter 注入 sectionize。
+ * 按渲染上下文（platform + conversationKey）解析场景，用 security-gate 过滤私密记录。
+ */
+export function securityRecordFilter() {
+  return (record, ctx = {}) => {
+    const platform = String(ctx.platform ?? '');
+    const key = String(ctx.conversationKey ?? '');
+    let scene;
+    if (platform === 'bili') scene = resolveScene({ platform: 'bili' });
+    else if (platform === 'pet') scene = resolveScene({ platform: 'pet' });
+    else if (key.startsWith('group:')) scene = resolveScene({ key });
+    else scene = resolveScene({ key: 'private:1', isPrivate: true });
+    const decision = securityDecision({ scene, isOwner: false });
+    return recordVisible(record, decision);
+  };
+}
+
 export function orchestrateMemory(opts = {}) {
   const cfg = normalizeOrchestrationConfig(opts.config);
   if (!cfg.enabled) return { enabled: false };

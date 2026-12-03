@@ -4457,7 +4457,11 @@ function sectionize(card, { platform = 'all', now = Date.now(), config = {}, con
   const cfg = normalizeMemoryCardConfig(config);
   const sharing = { ...(cfg.sharing ?? {}), ...(runtimeSharing ?? {}) };
   const current = String(conversationKey ?? '').trim();
-  const visible = visibleFor(card, platform, cfg, conversationKey, runtimeSharing);
+  // [localpatch:memory-orchestration] 可注入的记录过滤（信息安全，逐会话渲染挂点）。
+  // 默认无 filter = 行为不变；宿主开启编排后经 runtimeSharing.recordFilter 注入 security-gate 过滤。
+  const visible0 = visibleFor(card, platform, cfg, conversationKey, runtimeSharing);
+  const rf = typeof runtimeSharing?.recordFilter === 'function' ? runtimeSharing.recordFilter : null;
+  const visible = rf ? visible0.filter((r) => rf(r, { platform, conversationKey: current })) : visible0;
   const firstMet = [];
   const anchors = [];
   const privateGroup = [];

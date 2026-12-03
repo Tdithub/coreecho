@@ -201,8 +201,10 @@ Agent = 手（行动层 + 统一工具调度：13 通用工具 + QQ工具 + B站
 
 > 注：外层联动（scene/person-archive/encode-modulation/security-gate/retrieval-layers/memory-tier）已作为
 > **纯模块 + 测试**落地，并由 `src/memory-orchestration.js` 编排门面串成「场景→人物→安全→调制→分层→归层」一个入口；
-> 宿主已做配置门控的**影子接线**（`config.orchestration.enabled`，默认关，跑一遍挂到维护返回值供诊断）。
-> 真正接进**逐会话渲染路径**（renderMemoryCard 每次按场景调编排）仍是最后一步，建议单独做。
+> 宿主已做配置门控接线：`config.orchestration.enabled=true` 时，经 `runtimeSharing.recordFilter` 把
+> `securityRecordFilter` 注入 `sectionize`（逐会话渲染挂点）——私密/桌宠记录不进公开场景（B站/群聊）。
+> 逐场景的**场景判定**（qq-private/group/bili/pet）由 `securityRecordFilter` 按 platform+conversationKey 解析；
+> 需在真机桥接的逐会话渲染侧核对后启用。
 
 ---
 

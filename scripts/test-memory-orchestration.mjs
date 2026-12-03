@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { orchestrateMemory, normalizeOrchestrationConfig } from '../src/memory-orchestration.js';
+import { orchestrateMemory, normalizeOrchestrationConfig, securityRecordFilter } from '../src/memory-orchestration.js';
 
 const aliases = { owner: { qq: '111', bili: '222', names: ['土豆'] } };
 
@@ -46,4 +46,16 @@ test('群聊 + 群友：私密记录被安全过滤掉', () => {
   assert.equal(out.scene.venue, 'qq-group');
   assert.equal(out.visible.length, 1);
   assert.equal(out.visible[0].id, 'pub');
+});
+
+test('securityRecordFilter：私密记录不进公开场景（B站/群聊）', () => {
+  const filter = securityRecordFilter();
+  const priv = { id: 'p', private: true, scope: 'private' };
+  const pet = { id: 'pet', scope: 'pet' };
+  const pub = { id: 'pub', scope: 'qq' };
+  assert.equal(filter(priv, { platform: 'bili' }), false, '私密不进 B站');
+  assert.equal(filter(pet, { platform: 'bili' }), false, '桌宠不进 B站');
+  assert.equal(filter(pub, { platform: 'bili' }), true);
+  assert.equal(filter(priv, { platform: 'qq', conversationKey: 'group:1' }), false, '私密不进群聊');
+  assert.equal(filter(priv, { platform: 'qq', conversationKey: 'private:1' }), true, '私密在私聊可见');
 });
