@@ -13,6 +13,7 @@
  */
 import path from 'node:path';
 import { safeFetch } from './safe-fetch.js?rev=20261203-v12-memory';
+import { writeDiaryTool, readDiaryTool } from './diary.js?rev=20261203-v12-memory';
 
 export const AGENT_TOOLBOX_VERSION = 1;
 
@@ -42,6 +43,9 @@ export const TOOL_LIST = Object.freeze([
   { name: 'write_json', level: 'write', desc: '把对象序列化后写文件', params: ['path', 'value'] },
   { name: 'call_llm', level: 'llm', desc: '调用子模型处理子任务', params: ['prompt'] },
   { name: 'schedule', level: 'schedule', desc: '创建定时任务', params: ['when', 'message'] },
+  // [localpatch:diary] 她的日记本（自我叙述）：写不写由她自己决定，系统只挂两支「笔」。
+  { name: 'write_diary', level: 'write', desc: '写日记（她决定写什么、写多少）', params: ['text', 'mood'] },
+  { name: 'read_diary', level: 'read', desc: '读自己的日记', params: ['limit'] },
 ]);
 
 export const TOOL_NAMES = Object.freeze(TOOL_LIST.map((t) => t.name));
@@ -194,6 +198,16 @@ export async function runTool(name, args, deps = {}) {
         if (!when || !message) return errResult('schedule: when/message 必填');
         const created = await deps.scheduler({ when, message });
         return okResult(created);
+      }
+      case 'write_diary': {
+        const dir = String(deps.diaryDir ?? deps.workspaceRoot ?? '');
+        const out = await writeDiaryTool(a, { dir, fs: deps.fs, now: deps.now });
+        return out.ok ? okResult(out.result, out.meta) : errResult(out.error, out.meta);
+      }
+      case 'read_diary': {
+        const dir = String(deps.diaryDir ?? deps.workspaceRoot ?? '');
+        const out = await readDiaryTool(a, { dir, fs: deps.fs });
+        return out.ok ? okResult(out.result, out.meta) : errResult(out.error, out.meta);
       }
       default:
         return errResult(`未实现: ${name}`);

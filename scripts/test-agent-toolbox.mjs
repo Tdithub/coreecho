@@ -18,9 +18,9 @@ function memFs(initial = {}) {
   return { store, fsMod };
 }
 
-test('工具集共 13 个，覆盖文件/终端/网络/JSON/子任务/定时', () => {
-  assert.equal(TOOL_LIST.length, 13);
-  assert.deepEqual(TOOL_NAMES, ['read_file', 'write_file', 'edit_file', 'append_file', 'list_dir', 'grep_file', 'run_command', 'web_fetch', 'http_request', 'parse_json', 'write_json', 'call_llm', 'schedule']);
+test('工具集共 15 个（13 通用 + 2 日记），覆盖文件/终端/网络/JSON/子任务/定时/日记', () => {
+  assert.equal(TOOL_LIST.length, 15);
+  assert.deepEqual(TOOL_NAMES, ['read_file', 'write_file', 'edit_file', 'append_file', 'list_dir', 'grep_file', 'run_command', 'web_fetch', 'http_request', 'parse_json', 'write_json', 'call_llm', 'schedule', 'write_diary', 'read_diary']);
 });
 
 test('路径越界被拦截，文件工具只能落在 workspaceRoot 内', () => {
@@ -63,6 +63,15 @@ test('JSON 工具解析与序列化', async () => {
   const wj = await runTool('write_json', { path: 'o.json', value: { a: 1 } }, { fs: fsMod, workspaceRoot: root });
   assert.equal(wj.ok, true);
   assert.equal(JSON.parse(fsMod.readFileSync(path.join(root, 'o.json'))).a, 1);
+});
+
+test('write_diary / read_diary 走日记本（注入 diaryDir）', async () => {
+  const { fsMod } = memFs({});
+  const w = await runTool('write_diary', { text: '想写就写', mood: '平静' }, { fs: fsMod, diaryDir: '/ws' });
+  assert.equal(w.ok, true);
+  const r = await runTool('read_diary', { limit: 5 }, { fs: fsMod, diaryDir: '/ws' });
+  assert.equal(r.ok, true);
+  assert.match(r.result, /想写就写/);
 });
 
 test('call_llm / schedule / run_command 委托注入的依赖', async () => {

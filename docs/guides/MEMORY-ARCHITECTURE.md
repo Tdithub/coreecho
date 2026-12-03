@@ -296,4 +296,5 @@ src/diary.js       本子 + 笔：readDiary / appendDiaryEntry / renderDiary + w
 
 - 与 user-model 是镜像：user-model 是「她对主人的长期模型」，diary 是「她对自己的长期叙述」。
 - 写日记的「动机」来自已有机理（purpose-engine / spontaneity / IMPULSE_PROB），不新造；
-  写日记的「动作」是 writeDiaryTool / readDiaryTool（与 agent-toolbox 同契约，宿主注入 fs/dir/now）。
+  写日记的「动作」是 writeDiaryTool / readDiaryTool —— 已**挂进 agent-toolbox**（13 通用 + 2 日记 = 15 工具），
+  她经 `createAgent.tool('write_diary', …)` 随时可调，宿主注入 fs/diaryDir/now。
