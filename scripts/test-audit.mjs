@@ -200,6 +200,8 @@ const tests = [
   'test-scene.mjs', 'test-person-archive.mjs', 'test-encode-modulation.mjs', 'test-security-gate.mjs', 'test-retrieval-layers.mjs', 'test-memory-tier.mjs',
   // [localpatch:memory-orchestration] 外层联动编排门面（接线入口）：按优先级串起 6 个模块。
   'test-memory-orchestration.mjs',
+  // [localpatch:diary] 日记本（自我叙述层）：本子原语 + 写/读两个工具，写不写由她自己决定。
+  'test-diary.mjs',
   // 分类优先情绪判定：模型只说 label，效价查表（修掉中性话的微负效价噪声）。
   'test-categorical-judge.mjs',
   // 检索回冲（§4.3）：盖到 touchMemories 命中时 W ← W + r·(1−W/W_MAX)，忘得越多回冲越猛（默认关）。

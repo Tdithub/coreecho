@@ -272,3 +272,28 @@ forgetState（forgetting-curve） W 淡化：active/fading/forgotten/unconscious
 - **闪光记忆不归档**：`stepForgetting` 对永久记忆（pinned/anchor/flashbulb/schema/importance≥85）豁免——W 不跌破 `W_FLOOR`(0.2)、状态恒为 `active`；`flashDecayFactor`(0.5) 再让 λ 打折淡得慢。
 - **归档 ≠ 删除**：记录仍留在 active 卡里（`fullArchivedAt` 标记），只是从常规检索/回冲里摘除；`recallFullMemory` / `readAllFullRecords` 按关键词扫 full 档案仍能翻出来。
 - **归档后不可回冲**：回冲/复习链对 `forgotten` 记录一律 `continue`，不会再被「重新提起」抬回 W。
+
+---
+
+## 16. 日记本（自我叙述层）
+
+**定位：只给本子和笔，写不写、写什么、写多少，全由她自己决定。**
+
+```text
+src/diary.js       本子 + 笔：readDiary / appendDiaryEntry / renderDiary + writeDiaryTool / readDiaryTool
+存储                <char>/memory/diary.jsonl（append-only，一行一条，像 full 档案）
+触发                她的主动决定（目的/情绪冲动/自发回想/用户要求），系统不设定时任务
+```
+
+**与其他层的关系（视角区分）：**
+
+| 层 | 回答什么 | 视角 |
+|---|---|---|
+| 记忆卡 | 发生了什么 | 客观事件 |
+| 图式 | 反复出现的规律 | 抽象模式 |
+| 用户认知卡 | 你是谁 | 她看主人 |
+| 日记本 | 我经历了什么、我怎么感觉 | 她看自己 |
+
+- 与 user-model 是镜像：user-model 是「她对主人的长期模型」，diary 是「她对自己的长期叙述」。
+- 写日记的「动机」来自已有机理（purpose-engine / spontaneity / IMPULSE_PROB），不新造；
+  写日记的「动作」是 writeDiaryTool / readDiaryTool（与 agent-toolbox 同契约，宿主注入 fs/dir/now）。

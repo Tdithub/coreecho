@@ -1,0 +1,51 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { resolveDiaryPath, normalizeDiaryEntry, readDiary, appendDiaryEntry, renderDiary, writeDiaryTool, readDiaryTool } from '../src/diary.js';
+
+function memFs() {
+  const store = new Map();
+  return {
+    store,
+    fs: {
+      readFileSync: (f) => { if (!store.has(f)) { const e = new Error('ENOENT'); e.code = 'ENOENT'; throw e; } return store.get(f); },
+      writeFileSync: (f, d) => store.set(f, d),
+      appendFileSync: (f, d) => store.set(f, (store.get(f) ?? '') + d),
+      mkdirSync: () => {},
+    },
+  };
+}
+
+test('路径落在日记目录', () => {
+  assert.equal(resolveDiaryPath({ dir: '/c/mem' }), '/c/mem/diary.jsonl');
+  assert.equal(resolveDiaryPath({ promptQq: '/c/mem/prompt-qq.md' }), '/c/mem/diary.jsonl');
+});
+
+test('空日记不写，正常日记规范化', () => {
+  assert.equal(normalizeDiaryEntry({ text: '   ' }), null);
+  const e = normalizeDiaryEntry({ text: '今天想明白一件事', mood: '平静', at: 1700000000000 });
+  assert.equal(e.text, '今天想明白一件事');
+  assert.equal(e.mood, '平静');
+});
+
+test('追加 + 读取（append-only，按时间倒序）', () => {
+  const { fs } = memFs();
+  const dir = '/c/mem';
+  assert.equal(appendDiaryEntry(dir, { text: '第一篇', at: 1000 }, fs).ok, true);
+  assert.equal(appendDiaryEntry(dir, { text: '第二篇', at: 2000 }, fs).ok, true);
+  const out = readDiary(dir, fs, { maxEntries: 10 });
+  assert.equal(out.entries.length, 2);
+  assert.equal(out.entries[1].text, '第二篇');
+  assert.equal(readDiary('/nope', fs, { maxEntries: 10 }).entries.length, 0, '文件不存在返回空');
+});
+
+test('渲染 + 工具契约', async () => {
+  const { fs } = memFs();
+  const dir = '/c/mem';
+  const w = await writeDiaryTool({ text: '想写就写' }, { dir, fs, now: 1700000000000 });
+  assert.equal(w.ok, true);
+  const r = await readDiaryTool({ limit: 5 }, { dir, fs });
+  assert.equal(r.ok, true);
+  assert.match(r.result, /想写就写/);
+  const empty = await writeDiaryTool({ text: '  ' }, { dir, fs });
+  assert.equal(empty.ok, false);
+});
