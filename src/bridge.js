@@ -4400,8 +4400,26 @@ async function main() {
     try {
       const home = process.env.USERPROFILE || os.homedir();
       const check = checkProfileMcp(home);
-      if (check.checked > 0 && !check.ok) {
-        const broken = check.broken[0];
+      const missingBroken = (check.broken ?? []).filter((b) => (b.missing ?? []).length > 0);
+      // 2026-12-04：条目在、脚本没了（核心提取把 src/mcp-*.js 搬进 plugins/coreecho-plus/lib/，
+      // profile 仍指旧路径）时 DSH 拉起 MCP 客户端直接失败，会话里 qq_* 工具集体消失且不报错。
+      // 这种故障和「条目被摘」是两件事，分开报，修法也不一样。
+      if ((check.brokenScripts ?? []).length) {
+        const list = check.brokenScripts.slice(0, 6);
+        gateEvents.record({
+          gate: 'dsh', kind: 'fault', event: 'dsh-profile-mcp-script-missing', action: 'blocked',
+          level: 'L2',
+          reason: { code: 'DSH_PROFILE_MCP_SCRIPT_MISSING', message: `profile ${list[0]?.profile ?? '?'} 的 MCP 脚本不存在：${list.map((s) => s.id).join(', ')}` },
+          impact: 'MCP 客户端拉不起来（日志里没有报错），QQ 会话里 qq_* 工具会集体消失：能收消息、发不出去（模型只会报 unknown tool）。',
+          recommendation: '请在**宿主机终端**运行 node scripts/setup-dsh.mjs <profile> —— 它会把 MCP 的 args 指回仓库新位置（改完 DSH 会热重载 MCP，新会话/下一次唤醒即可拿到工具）；旧会话若仍没有工具，在控制台重置一次会话。',
+          confidence: 'confirmed',
+          dedupeKey: 'dsh-profile-mcp-script-missing',
+          evidence: { manualOnly: true, brokenScripts: list },
+        });
+        log(`⚠️ profile 的 MCP 脚本路径不存在：${list.map((s) => `${s.profile}/${s.id}`).join(', ')}；qq_* 工具会集体消失，请重跑 setup-dsh.mjs`);
+      }
+      if (check.checked > 0 && missingBroken.length > 0) {
+        const broken = missingBroken[0];
         gateEvents.record({
           gate: 'dsh', kind: 'fault', event: 'dsh-profile-mcp-missing', action: 'blocked',
           level: 'L2',

@@ -1,3 +1,13 @@
+## [未发布]
+
+### 修复
+
+- **MCP 脚本路径漂移，QQ 出站工具集体消失（而且全程零报错）**：用户重启 DSH 后她在群里"只会自言自语"——模型只报 `unknown tool` / `401`，所有回复落 `AI 内部输出（不自动转发）`（当天 28 条），而 plugin.log / bridge.log 一句错误都没有。根因：`~/.dsh/profiles/desktop/cordis.patch.yml` 四个 MCP 条目的 `args` 仍指向核心提取时已搬进 `plugins/coreecho-plus/lib/` 的 `src/mcp-*.js`（这些文件也从未进 git），DSH 拉起 MCP 客户端直接失败并完全静默；进程表里当时一个 `mcp-*` 进程都没有。修两半：① profile 指回新路径（DSH 会热重载 MCP，不必重启，改完 12 秒内四个 server 起来）；② 把「条目在、脚本没了」变成可观测故障——`src/dsh-health.js` 新增 `yamlScalar()` / `mcpScriptPaths()` 与 `checkProfileMcp()` 的 `brokenScripts`（绝对路径且文件不存在才算坏），`src/bridge.js` 新增独立 L2 事件 `dsh-profile-mcp-script-missing`（reason code `DSH_PROFILE_MCP_SCRIPT_MISSING`，推荐动作是宿主机终端重跑 `node scripts/setup-dsh.mjs <profile>`），原来那条「缺 MCP」事件改成只在真有 id 被摘时触发；设置页「修复 DSH 注册」按钮也跟着认这个新事件（`plugins/coreecho/client-src/host-cards.js` + `lib/client.js`），点一下跑 `setup-dsh.mjs` 就能把路径写回去。验证：stdio 冒烟 snowluma 36 tools；真实唤醒后 `工具统一发送 private:2021116102: 成功 4/4 条`，**旧会话不用重建**（DSH 每轮重读 MCP 工具表）。详见 [案例](docs/cases/2026-12-04-profile-mcp-script-missing.md)。
+
+### 测试与门禁
+
+- `scripts/test-dsh-health.mjs` 增 8 条断言：4 个 MCP 条目的脚本路径都能解出、YAML 单引号能还原、坏脚本只报那一条（存在的不误报）、报出是哪个 profile、「条目都在」不算「缺 MCP」、bridge 里必须有 `dsh-profile-mcp-script-missing` 与 `brokenScripts`。
+
 ## [1.3.0] - 2026-12-04
 
 ### 新增

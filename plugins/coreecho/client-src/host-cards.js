@@ -73,7 +73,7 @@ export function CompatModal({ report, error, onClose, onRetry, busy, toast }) {
 export function GateAlertModal({ event, onClose, onAck }) {
   if (!event) return null;
   const urgent = event.level === "L3";
-  const canRepairDsh = event.gate === "dsh" && event.event === "dsh-profile-mcp-missing";
+  const canRepairDsh = event.gate === "dsh" && (event.event === "dsh-profile-mcp-missing" || event.event === "dsh-profile-mcp-script-missing");
   const [repairing, setRepairing] = useState(false);
   const [repairMsg, setRepairMsg] = useState("");
   const repairDsh = async () => {

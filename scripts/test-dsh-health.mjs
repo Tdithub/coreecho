@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { checkProfileMcp, presetMismatch, REQUIRED_MCP_IDS } from '../src/dsh-health.js';
+import { checkProfileMcp, mcpScriptPaths, presetMismatch, REQUIRED_MCP_IDS } from '../src/dsh-health.js';
 
 let failures = 0;
 const ok = (cond, label, extra = '') => {
@@ -84,6 +84,57 @@ try {
   ok(plugin.includes('DSH_REPAIR_SCRIPT_MISSING'), '缺脚本要给出结构化 code');
   ok(plugin.includes('ELECTRON_RUN_AS_NODE'), '用 Electron 内置 node 跑脚本的兜底');
   ok(!/startup[\s\S]{0,80}handleDshRepair\(/.test(plugin), '修复不能自动执行（只能点按钮）');
+  // 8) 2026-12-04：条目在、脚本没了 → 必须报（核心提取后 profile 仍指 src/mcp-*.js 的真实故障）
+  {
+    const iso = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-health-script-'));
+    const dir = path.join(iso, '.dsh', 'profiles', 'desktop');
+    fs.mkdirSync(dir, { recursive: true });
+    const good = path.join(iso, 'coreecho', 'plugins', 'coreecho-plus', 'lib', 'mcp-host-server.js');
+    fs.mkdirSync(path.dirname(good), { recursive: true });
+    fs.writeFileSync(good, '// stub\n', 'utf8');
+    const gone = path.join(iso, 'coreecho', 'src', 'mcp-snowluma-safe.js');
+    const q = (p) => `'${p.replace(/'/g, "''")}'`;
+    const body = [
+      '- insert:',
+      '    - id: mcp-snowluma',
+      '      name: mc',
+      '      config:',
+      '        transport: stdio',
+      '        args:',
+      `          - ${q(gone)}`,
+      '- insert:',
+      '    - id: mcp-snowluma-host',
+      '      config:',
+      '        args:',
+      `          - ${q(good)}`,
+      '- insert:',
+      '    - id: mcp-web-search-safe',
+      '      config:',
+      '        args:',
+      `          - ${q(good)}`,
+      '- id: mcp-cua',
+      '  config:',
+      '    args:',
+      `      - ${q(good)}`,
+    ].join('\n');
+    fs.writeFileSync(path.join(dir, 'cordis.patch.yml'), body, 'utf8');
+
+    const paths = mcpScriptPaths(body);
+    ok(paths.length === 4, '4 个 MCP 条目都解出脚本路径', JSON.stringify(paths));
+    ok(paths.find((p) => p.id === 'mcp-snowluma')?.script === gone, '单引号路径被正确还原');
+
+    const r = checkProfileMcp(iso);
+    ok(r.ok === false, '脚本不存在 → 该 profile 不健康', JSON.stringify(r.brokenScripts));
+    ok(r.brokenScripts.length === 1 && r.brokenScripts[0].id === 'mcp-snowluma', '只报丢掉的那个脚本（存在的不误报）', JSON.stringify(r.brokenScripts));
+    ok(r.brokenScripts[0].profile === 'desktop', '报出是哪个 profile');
+    ok((r.broken.find((b) => b.profile === 'desktop')?.missing ?? []).length === 0, '条目都在，不算「缺 MCP」');
+    fs.rmSync(iso, { recursive: true, force: true });
+  }
+
+  // 9) 接线：脚本路径漂移要单独写 L2 事件
+  ok(bridge.includes('dsh-profile-mcp-script-missing'), '脚本路径不存在要写单独的 L2 事件');
+  ok(bridge.includes('brokenScripts'), '事件证据里带上具体脚本路径');
+
 } finally {
   fs.rmSync(home, { recursive: true, force: true });
 }

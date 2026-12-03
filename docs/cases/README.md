@@ -6,6 +6,7 @@
 
 | 日期 | 案例 | 一句话 | 版本 |
 | --- | --- | --- | --- |
+| 2026-12-04 | [DSH 重启后她哑了：profile 的 MCP 脚本路径指向已搬走的 src/mcp-*.js](./2026-12-04-profile-mcp-script-missing.md) | 四个 MCP 条目 args 仍指核心提取前的 `src/mcp-*.js`（文件已搬进 plugins/coreecho-plus/lib/ 且从未进 git），DSH 拉 MCP 客户端失败且零日志 → 会话里 qq_* 工具集体缺席，模型只报 unknown tool/401、回复全落「内部输出」；profile 指回新路径（热重载生效）+ dsh-health 增 `brokenScripts` 与独立 L2 事件 dsh-profile-mcp-script-missing | 未发布 |
 | 2026-12-04 | [attend-shadow 只看得到「醒了的」：反事实样本 + 额度语义](./2026-12-04-attend-shadow-counterfactual.md) | 影子记录点排在四个闸门之后、actual 写死 blocked:false，于是「p 很高但被拦」的样本根本不存在（11-18~11-27 还有 180 条 blocked:true，之后归零，是记录点被挪走而不是拦截消失）；改成闸门前先算、每个闸门 return 前记一条带 blockReason 的反事实样本。额度因子同时改语义：没有 maxWakesPerDay 时贡献 0（不再常数抬升 0.15），阈值平移 0.40/0.10，372 条历史 parity 检验全一致 | 未发布 |
 | 2026-12-04 | [影子模式体检：三套影子、两处观测缺陷、两处脱敏漏洞](./2026-12-04-shadow-audit.md) | 三套影子（core-shadow v2 / cognition-shadow v1 / attend-shadow）都在写盘，但 attend-shadow 的额度因子从 11-27 起被写死成 0/0 → quota 恒为 1，act 占比虚高约一成到两成，不能拿这段时间的数定阈值；该影子还只记 blocked:false，看不到反事实样本。顺带抓出脱敏闸门两处漏：分组念的卡号（6222 0000 1111 2222）和 16 位连续卡号都不命中，原样进 core-shadow；private-key 规则漏写 g 会让 collect() 死循环吃满内存。补两个单测（15+16 条）。 | 未发布 |
 | 2026-12-03 | [后台时不时闪一个控制台窗：缺 windowsHide 的子进程](./2026-12-03-console-window-flash.md) | 宿主是 GUI 进程（没有控制台），漏写 windowsHide 的子进程会让 Windows 新建控制台窗 → 桌面通知 / ffmpeg / netstat / tar / unzip 等 25 处都会闪；统一补参数，纯噪音修复；另一半来自任务计划的 `powershell.exe`（`-WindowStyle Hidden` 挡不住，改 `wscript.exe` 包一层）。 | 未发布 |

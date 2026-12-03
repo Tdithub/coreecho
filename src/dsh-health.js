@@ -1,8 +1,11 @@
 // DSH 升级后的健康检查（2026-11-01 用户反馈：升级 rc.5 后 QQ 会话没有 qq_* 工具）。
 //
-// 两个独立故障面：
+// 三个独立故障面：
 //   ① profile 里的 MCP 条目被摘 → 新会话也拿不到 qq_* 工具（要重跑 setup-dsh.mjs + 重启 DSH）；
-//   ② 旧会话是在 preset 还完整时创建的 → 工具表定死，修复 profile 后旧会话仍然没有 qq_*，
+//   ② MCP 条目还在，但 args 里指的脚本**不存在**（2026-12-04 实测：核心提取把
+//      src/mcp-*.js 搬进 plugins/coreecho-plus/lib/ 后，profile 仍指旧路径）→ DSH 拉起
+//      MCP 客户端直接失败，会话里 qq_* 工具集体消失，日志里一句报错都没有；
+//   ③ 旧会话是在 preset 还完整时创建的 → 工具表定死，修复 profile 后旧会话仍然没有 qq_*，
 //      必须重建会话。
 //
 // 这里只做纯判断，读写/DSH 调用由 bridge 做。
@@ -11,7 +14,50 @@ import path from 'node:path';
 
 export const REQUIRED_MCP_IDS = Object.freeze(['mcp-snowluma', 'mcp-snowluma-host', 'mcp-web-search-safe', 'mcp-cua']);
 
-/** 扫 ~/.dsh/profiles/<name>/cordis.patch.yml，找哪些 profile 缺了 MCP 条目。 */
+const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** 解析 YAML 里一个标量（单/双引号或裸值）。 */
+export function yamlScalar(raw) {
+  const text = String(raw ?? '').trim();
+  if (text.startsWith("'")) {
+    const end = text.lastIndexOf("'");
+    return end > 0 ? text.slice(1, end).replace(/''/g, "'") : text.slice(1);
+  }
+  if (text.startsWith('"')) {
+    const end = text.lastIndexOf('"');
+    return end > 0 ? text.slice(1, end).replace(/\\(["\\])/g, '$1') : text.slice(1);
+  }
+  return text.replace(/\s+#.*$/, '').trim();
+}
+
+/**
+ * 取 profile 文本里每个 MCP 条目的启动脚本（args 的第一项）。
+ * 解析失败/没有 args 的条目直接跳过——宁可少报，不要误报。
+ */
+export function mcpScriptPaths(text, { ids = REQUIRED_MCP_IDS } = {}) {
+  const lines = String(text ?? '').split(/\r?\n/);
+  const out = [];
+  for (const id of ids) {
+    const idRe = new RegExp(`^\\s*-?\\s*(?:id:\\s*)?${escapeRe(id)}\\b`);
+    const at = lines.findIndex((line) => idRe.test(line));
+    if (at < 0) continue;
+    let script = '';
+    for (let i = at + 1; i < Math.min(lines.length, at + 16); i += 1) {
+      if (/^\s*-\s+id:/.test(lines[i]) && i > at + 1) break; // 下一个条目
+      if (!/^\s*args:\s*$/.test(lines[i])) continue;
+      for (let j = i + 1; j < Math.min(lines.length, i + 8); j += 1) {
+        const m = /^\s*-\s+(.+)$/.exec(lines[j]);
+        if (m) { script = yamlScalar(m[1]); break; }
+        if (/^\s*[A-Za-z_]+:/.test(lines[j])) break; // args 结束
+      }
+      break;
+    }
+    out.push({ id, script });
+  }
+  return out;
+}
+
+/** 扫 ~/.dsh/profiles/<name>/cordis.patch.yml，找缺条目或缺脚本的 profile。 */
 export function checkProfileMcp(home, { ids = REQUIRED_MCP_IDS } = {}) {
   const root = path.join(String(home || ''), '.dsh', 'profiles');
   const profiles = [];
@@ -21,19 +67,25 @@ export function checkProfileMcp(home, { ids = REQUIRED_MCP_IDS } = {}) {
     const file = path.join(root, name, 'cordis.patch.yml');
     let text = '';
     try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
+    const brokenScripts = mcpScriptPaths(text, { ids })
+      .filter((s) => s.script && path.isAbsolute(s.script) && !fs.existsSync(s.script));
     profiles.push({
       name,
       file,
-      missing: ids.filter((id) => !new RegExp(`(^|\\n)\\s*-?\\s*(?:id:\\s*)?${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(text)),
+      missing: ids.filter((id) => !new RegExp(`(^|\\n)\\s*-?\\s*(?:id:\\s*)?${escapeRe(id)}\\b`).test(text)),
+      brokenScripts,
       hasCoreecho: /\bcoreecho\b/.test(text),
     });
   }
-  const healthy = profiles.filter((p) => p.missing.length === 0);
+  const healthy = profiles.filter((p) => p.missing.length === 0 && p.brokenScripts.length === 0);
   return {
     ok: healthy.length > 0,
     checked: profiles.length,
     healthy: healthy.map((p) => p.name),
-    broken: profiles.filter((p) => p.missing.length > 0).map((p) => ({ profile: p.name, missing: p.missing, file: p.file })),
+    broken: profiles
+      .filter((p) => p.missing.length > 0 || p.brokenScripts.length > 0)
+      .map((p) => ({ profile: p.name, missing: p.missing, brokenScripts: p.brokenScripts, file: p.file })),
+    brokenScripts: profiles.flatMap((p) => p.brokenScripts.map((s) => ({ profile: p.name, id: s.id, script: s.script }))),
   };
 }
 

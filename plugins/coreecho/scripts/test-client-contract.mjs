@@ -478,6 +478,7 @@ assert.ok(source.includes('sl.everConnected === false'), '按 everConnected 判�
 assert.ok(source.includes("/dsh/repair"), "设置页要有修复 DSH 注册的入口");
 assert.ok(source.includes("修复 DSH 注册"), "按钮文案要能看懂");
 assert.ok(source.includes("canRepairDsh"), "L2 弹窗遇到 dsh-profile-mcp-missing 要给修复按钮");
+assert.ok(source.includes('dsh-profile-mcp-script-missing'), "脚本路径漂移（条目在、脚本没了）也要给同一个修复按钮");
 
 // ── 保存按钮/提示（2026-11-02）──
 assert.ok(source.includes("保存并生效"), "主保存按钮必须明确“保存并生效”");
