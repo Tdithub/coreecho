@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { TOOL_LIST, TOOL_NAMES, DANGEROUS_COMMAND_RE, resolveSafePath, runTool } from '../src/agent-toolbox.js';
 
 function memFs(initial = {}) {
@@ -23,9 +24,10 @@ test('工具集共 13 个，覆盖文件/终端/网络/JSON/子任务/定时', (
 });
 
 test('路径越界被拦截，文件工具只能落在 workspaceRoot 内', () => {
-  assert.equal(resolveSafePath('/ws', '/ws/a.txt'), '/ws/a.txt');
-  assert.equal(resolveSafePath('/ws', '../etc/passwd'), null);
-  assert.equal(resolveSafePath('/ws', '/etc/passwd'), null);
+  const root = path.resolve('mem-ws-root');
+  assert.equal(resolveSafePath(root, 'a.txt'), path.join(root, 'a.txt'));
+  assert.equal(resolveSafePath(root, '../etc/passwd'), null);
+  assert.equal(resolveSafePath(root, path.join(root, '..', 'etc', 'passwd')), null);
 });
 
 test('run_command 拦截危险命令', () => {
@@ -38,8 +40,8 @@ test('run_command 拦截危险命令', () => {
 
 test('文件工具读写改追加都在注入 fs 上，且限界', async () => {
   const { fsMod } = memFs({});
-  const root = '/ws';
-  const w = await runTool('write_file', { path: '/ws/a.txt', content: 'hello world' }, { fs: fsMod, workspaceRoot: root });
+  const root = path.resolve('mem-ws-root');
+  const w = await runTool('write_file', { path: 'a.txt', content: 'hello world' }, { fs: fsMod, workspaceRoot: root });
   assert.equal(w.ok, true);
   const r = await runTool('read_file', { path: 'a.txt', content: '' }, { fs: fsMod, workspaceRoot: root });
   assert.equal(r.result, 'hello world');
@@ -48,7 +50,7 @@ test('文件工具读写改追加都在注入 fs 上，且限界', async () => {
   assert.equal((await runTool('read_file', { path: 'a.txt' }, { fs: fsMod, workspaceRoot: root })).result, 'hello DSH');
   const app = await runTool('append_file', { path: 'a.txt', content: '!' }, { fs: fsMod, workspaceRoot: root });
   assert.equal(app.ok, true);
-  assert.equal(fsMod.readFileSync('/ws/a.txt'), 'hello DSH!');
+  assert.equal(fsMod.readFileSync(path.join(root, 'a.txt')), 'hello DSH!');
   const bad = await runTool('read_file', { path: '../secret' }, { fs: fsMod, workspaceRoot: root });
   assert.equal(bad.ok, false);
 });
@@ -57,9 +59,10 @@ test('JSON 工具解析与序列化', async () => {
   assert.deepEqual((await runTool('parse_json', { text: '{"a":1}' })).result, { a: 1 });
   assert.equal((await runTool('parse_json', { text: 'not json' })).ok, false);
   const { fsMod } = memFs({});
-  const wj = await runTool('write_json', { path: '/ws/o.json', value: { a: 1 } }, { fs: fsMod, workspaceRoot: '/ws' });
+  const root = path.resolve('mem-ws-root');
+  const wj = await runTool('write_json', { path: 'o.json', value: { a: 1 } }, { fs: fsMod, workspaceRoot: root });
   assert.equal(wj.ok, true);
-  assert.equal(JSON.parse(fsMod.readFileSync('/ws/o.json')).a, 1);
+  assert.equal(JSON.parse(fsMod.readFileSync(path.join(root, 'o.json'))).a, 1);
 });
 
 test('call_llm / schedule / run_command 委托注入的依赖', async () => {
