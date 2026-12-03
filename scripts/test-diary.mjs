@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { resolveDiaryPath, normalizeDiaryEntry, readDiary, appendDiaryEntry, renderDiary, writeDiaryTool, readDiaryTool, diaryImpulse, diaryPromptHint } from '../src/diary.js';
 
 function memFs() {
@@ -16,8 +17,10 @@ function memFs() {
 }
 
 test('路径落在日记目录', () => {
-  assert.equal(resolveDiaryPath({ dir: '/c/mem' }), '/c/mem/diary.jsonl');
-  assert.equal(resolveDiaryPath({ promptQq: '/c/mem/prompt-qq.md' }), '/c/mem/diary.jsonl');
+  // [localpatch:cross-platform] 期望值用 path.join 拼，否则 Windows 上 join 出 \c\mem\diary.jsonl 与 POSIX 字面量对不上
+  const expected = path.join('/c/mem', 'diary.jsonl');
+  assert.equal(resolveDiaryPath({ dir: '/c/mem' }), expected);
+  assert.equal(resolveDiaryPath({ promptQq: '/c/mem/prompt-qq.md' }), expected);
 });
 
 test('空日记不写，正常日记规范化', () => {
