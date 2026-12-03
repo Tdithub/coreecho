@@ -1,14 +1,44 @@
-## [未发布]
+## [1.3.0] - 2026-12-04
+
+### 新增
+
+- **用户认知卡（她自己写的、关于主人的长期模型）**：`src/user-model.js` 跨会话聚合主人证据，条目分 `stable` / `recent` / `hypothesis` 三档、五种类型（`preference`/`dislike`/`trait`/`fact`/`boundary`）。稳定档要同时满足 `minOccurrencesStable: 2`、`minSpanDaysStable: 7`、`minConfidenceStable: 0.6`；近 `recentDays: 14` 天算近期；上限 `maxEntries: 40`、每条 `maxEvidencePerEntry: 12`、冲突 `maxTensions: 20`。模型提案先记 `hypothesis`，要 `confirmUserEntry` 才升档（慢更新）；逐字引文必须能在记忆原文里找到（`validateUserProposals`）。`src/user-model-maintain.js` 定期重算 + 原子写 `user-model.json` + 用 `<!-- user-model:start/end -->` 标记段**幂等**并进 QQ / B站提示词。宿主接线 `plugins/coreecho/lib/memory-card.js:494`，`config.userModel.enabled` 默认关。
+- **行动层 + 工具层 + 注意力门控（设计稿 v44–v48 + §9）**：`src/agent-toolbox.js`（13 个工具 + 安全执行器）、`src/agent-loop.js`（多步循环）、`src/attention-gate.js`（七因子，短时记忆入口）。安全是硬规则不是配置：`resolveSafePath` 把路径归一到 `workspaceRoot` 内、`DANGEROUS_COMMAND_RE` 拦 `rm -rf`/`sudo`/`mkfs`/`dd if`/`format x:`/`shutdown`、网络工具复用 `safe-fetch`、每个工具带 `level`。循环 `DEFAULT_MAX_STEPS = 8`、`DEFAULT_ALLOWED_LEVELS = ['read','write','json']`。注意力权重逐字对齐设计稿（0.5 显著性 / 0.3 流新异 / 0.2 情绪共振 / 0.15 情景 / 0.15 好感 / 0.1 威胁 / 0.1 启动），`DEFAULT_ATTN_THETA = 0.5`。
+- **助手服务装配层**：`src/agent-runtime.js` 的 `createAgent(config, deps)` 把上面的纯模块接上真实依赖（DSH 插件 / 桌面主程序 / 测试共用）；`DEFAULT_AGENT_CONFIG.enabled = false`，不开就零副作用，`terminal/network/llm/schedule` 必须显式开。
+- **日记本（自我叙述层）——本子 + 笔**：`src/diary.js` 只给存储与读写原语（`readDiary`/`appendDiaryEntry`/`renderDiary` + `writeDiaryTool`/`readDiaryTool`，`DIARY_VERSION = 1`），存 `<char>/memory/diary.jsonl`（append-only）。空日记不写、正文截 2000 字、`mood` 80 字、`tags` 最多 8 个；`readDiary` 默认 50 条、`renderDiary` 默认 10 条 / 2000 字。**没有「何时写」的定时任务**——写不写由她自己决定。
+- **两支笔挂进工具集（13 → 15）**：`src/agent-toolbox.js:46-48` 增 `write_diary` / `read_diary`，`TOOL_NAMES` 随之 13 → 15；目录取 `deps.diaryDir ?? deps.workspaceRoot`。
+- **日记冲动软信号（只提示，不替她写）**：`diaryImpulse` / `diaryPromptHint`：强情绪 `≥ 0.6` +0.4、当天有 `importance ≥ 60` 的记忆 +0.4（仅情绪波动 +0.2）、距上次 ≥ `6h` +0.1、`21` 点后或 5 点前 +0.1，累计 `≥ 0.5` 才 `worthWriting`；提示语自带「不想写也可以不写」。
+- **§14 时间链 / 因果链 / 预测**：`core/timeline.js` 的 `linkTimeChain` / `linkCausal` / `walkChain` / `predict` / `primacyBoost` / `recencyBoost`，派生字段现算**不写回记录**；作为 core 第 20 个机制入门面（`CORE_MODULES` 增 `'timeline'`），`src/timeline.js` 只留转发 shim。
+- **外层联动六个纯模块**：`src/scene.js`（`SCENES` 五场景 + `SCENE_PRIVACY`）、`src/person-archive.js`（`resolvePersonId` 跨平台认人）、`src/encode-modulation.js`（`rRelation: 0.2` / `rLiking: 0.2` / `aThreat: 0.3`）、`src/security-gate.js`（`securityDecision` / `recordVisible`，`allowSensitive = privacy === 'private' && trusted`）、`src/retrieval-layers.js`（稳定锚 2400 + 近期 2600，总 5000，两层不混池）、`src/memory-tier.js`（`activeDays: 7` / `activeMinW: 1.0` / `archiveMaxW: 0.3`）。同时 `core/memory-card.js` 的 `makeRecord` 接上 §13 选择性编码 `selectiveEncoding`（默认 `{ enabled: false, theta: 20 }`）。
+- **外层联动编排门面**：`src/memory-orchestration.js` 的 `orchestrateMemory()` 按「人格 → 场景 → 人物档案 → 信息安全 → 三维调制 → 检索分层 → 三层归层」串成一个入口，`enabled !== true` 直接返回 `{ enabled: false }`（零开销）；宿主影子接线 `plugins/coreecho/lib/memory-card.js:505-527` 把结果挂到 `result.orchestration`，不改渲染行为。
+- **逐会话渲染安全过滤**：`core/memory-card.js` 的 `sectionize` 新增 `runtimeSharing.recordFilter` 挂点（`:4460-4464`，默认无 filter = 零变化），`securityRecordFilter()` 按 `platform` + `conversationKey` 判场景再逐条过滤；宿主只在 `unified.memoryCard.orchestration.enabled === true` 时注入。**这半边是真过滤不是影子**（实测群场景可见 2000 → 21），开之前要知道语义。
+
+### 变更
+
+- **记忆架构文档补齐三段**：`docs/guides/MEMORY-ARCHITECTURE.md` 增 §14（灵性三处 / §13 感知层 / §14 时间因果的现状表）、§15（印象层 → 归档：`clarity` 走 segment-curve、`forgetState` 走 forgetting-curve，两套衰减各管一摊）、§16（记忆卡 / 图式 / 用户认知卡 / 日记本四层视角对比）；§13 从「待办」改成「部分落地」。
+- **core 边界契约随新机制同步**：`CORE_MODULES` 增 `'timeline'`（19 → 20），`scripts/test-core-boundary.mjs` 的清单断言同步，顶层文件上限注释仍写「≤25」。
+- **两个新子系统默认关、且未进配置 schema**：`config.userModel.enabled`（`plugins/coreecho/lib/memory-card.js:494`）与 `config.orchestration.enabled`（`:510`）默认 `undefined` = 关；但渲染过滤读的是 `unified.memoryCard.orchestration.enabled`（`:93`）——**同一功能两处开关位置不同**，暂只能手改 config。
+- **发布清单随新模块重生成 6 次**：新增 14 个 src/core 模块文件 + 18 个测试文件的 sha256 与大小；发版前必须再生成一次。
+- **`?rev=` 令牌没有换**：本次新模块沿用 `?rev=20261203-v12-memory`。1.3.0 不含「全仓换令牌」这一批。
 
 ### 修复
 - **影子模式体检，修掉两处脱敏漏检**：core-shadow v2 只记脱敏后的原话，但隐私闸门的银行卡规则是「连续 17–20 位」，于是最常见的 16 位卡号和「6222 0000 1111 2222」这种分组念的写法都漏检、原样落盘；规则补分组写法（卡号/身份证/手机号）并把连续卡号放宽到 16 位，`PRIVACY_POLICY_VERSION` 3 → 4。另修一处更危险的问题：`SEVERE_SECRET` 的 `private-key` 规则漏写 `g`，`collect()` 的 `while (exec)` 在非全局正则下 `lastIndex` 永不前进 → 死循环把进程内存吃满崩溃；现在统一把非全局正则克隆成带 `g` 的副本。详见 [案例](docs/cases/2026-12-04-shadow-audit.md)。
-- **attend-shadow 的额度因子恢复成真实值**：影子段把 `dayCount`/`maxDay` 写死成 0，`quota` 就恒等于 1，0.15 的权重变成常数抬升（11-27 之后 401 条全是 1，act 占比 55.8% → 74.5%）；改成取本会话近 24h 的真实唤醒次数，`maxDay` 从 `socialV2.attendGate.maxWakesPerDay` 读（缺省 0 → 仍中性）。影子不参与拦截，只影响写盘数值。
+- **attend-shadow 的额度因子恢复成真实值**：影子段把 `dayCount`/`maxDay` 写死成 0，`quota` 就恒等于 1，0.15 的权重变成常数抬升（11-27 之后 401 条全是 1，act 占比 55.8% → 74.5%）；改成取本会话近 24h 的真实唤醒次数，`maxDay` 从 `socialV2.attendGate.maxWakesPerDay` 读。没有额度策略时这一项贡献 0（不再常数抬升），`inputs.quotaActive` 留痕，阈值同步平移到 0.40 / 0.10 —— 拿 11-28 之后 372 条历史记录做 parity 检验，372/372 verdict 一致。影子不参与拦截，只影响写盘数值。
+- **attend-shadow 补上反事实样本**：「该醒却被拦」以前看不到——记录点排在四个闸门（通道 / 失败暂停 / 模式范围 / 鱼群保护）之后，且 `actual` 写死 `blocked:false`。现在影子在闸门之前先算一次（`computeAttendShadowRecord`），每个闸门 `return` 前各记一条带 `blockReason`（`channel` / `suspended` / `mode` / `fish`）的样本，闸门全过记一条 `blocked:false`。数据从此能按「建议醒 vs 实际醒」对账。详见 [案例](docs/cases/2026-12-04-attend-shadow-counterfactual.md)。
 - **跨平台测试可移植**：`scripts/test-agent-toolbox.mjs` 原来钉死 POSIX 绝对路径（`/ws`、`/ws/a.txt`），在 Windows 上会被按 `C:\ws` 解析，5 条断言直接红；改用 `path.resolve` / `path.join` 拼根目录，断言语义不变（越界仍拒绝、注入 fs 仍可读写、JSON 工具仍落盘）。
 - **后台闪控制台窗**：宿主管的是 GUI 进程（没有控制台），所以任何漏写 `windowsHide` 的 `spawn`/`execFile` 都会让 Windows 新开一个控制台窗口——桌面通知的 PowerShell toast、图片/视频的 ffmpeg、端口探测的 netstat、语音包 tar、embedding 包 unzip 等 25 处都会闪。这次统一补上 `windowsHide: true`（只隐藏控制台，不影响 toast / 启动应用 / 写文件）。另一半闪窗来自**任务计划**：`Hindsight Daemon Watchdog` 每 5 分钟直接跑 `powershell.exe`，而 `-WindowStyle Hidden` 是进程起来之后才生效的，窗口仍会闪 259–618ms；改用 `wscript.exe` + `Run(...,0,...)` 包一层后彻底不建窗口（`SurfCore Daily Backup` 同样处理，启动器与重装步骤见 [`scripts/windows/`](scripts/windows/README.md)）。详见 [案例](docs/cases/2026-12-03-console-window-flash.md)。
 - **闪窗残余归因到第三方客户端**：修完两轮后 6 小时窗口探针里还剩一类整点节拍（09:00:14、10:00:13… 每小时一次，父进程 `ppid=14528/QQ.exe`），命令行是 `powershell "Get-CimInstance -ClassName Win32_LogicalDisk | Select-Object Caption, FreeSpace, Size"`；本仓库全库搜 `Win32_LogicalDisk` 0 命中，是 QQ 自己的计划/遥测任务借 `QQ.exe` 拉起，**不属于本项目可改范围**（已在案例文档记档，不改第三方客户端）。
 
 - **看图恢复，并且跟着对话当前模型走**：`src/bridge.js` 里的视觉候选是一张写死的常量表（dashscope + a6api 的 dodo 两家），而 DSH 的供应商早已换成 `api.ideastead.com`（`GPT_API_KEY`）——`DODO_API_KEY` 在凭据文件里根本不存在，两个候选在循环第一行就被 `continue` 掉，于是每张图都表现为「三个供应商全失败」（实际只发了一个过期请求）。新增 `src/vision-providers.js`：解析 `~/.dsh/profiles/<name>/cordis.patch.yml` 的 `providers` 段（含各 bundle 的 patch），候选顺序为「对话当前模型 → 同家其它 `input: image` 模型 → 其它家」，最多 4 个，跳过时记 `no-key` / `not-image` / `model-not-in-provider` 等原因。真机四个候选全部正确描述中文图表。另修了反向误判：「当前模型吃不吃图」不再只听模型目录（目录 RPC 不返回能力），目录查不到时问供应商配置里声明的 `input: image`，避免第三方能看图模型被当成纯文本。详见 [案例](docs/cases/2026-12-03-vision-follows-conversation-model.md)。
 - **云端 embedding 真正接管向量记忆**：机器上装的老代 runtime 包只读 `SURFCORE_EMBED_*`，插件只发 `COREECHO_EMBED_*`，云端 endpoint/model/space/key 全被丢掉 → 服务退回本地 ollama，每次整理都 `vector.model-space-mismatch`（服务 `bge-m3@1024-f16-v1` vs 配置 `bge-m3@1024-cloud-v1`），向量召回实际失效。现在两套前缀同发（`cloudRuntimeEnv` 纯函数），索引已按云端空间回填。详见 [案例](docs/cases/2026-12-03-embedding-cloud-prefix-mismatch.md)。
+- **跨平台测试（二）：`scripts/test-diary.mjs` 的路径断言改成 `path.join`**：`resolveDiaryPath({ dir: '/c/mem' })` 在 Windows 返回 `\c\mem\diary.jsonl`，与钉死的 `'/c/mem/diary.jsonl'` 对不上（5 条里挂 1 条）；期望值改成 `path.join('/c/mem', 'diary.jsonl')`，仍要求 `dir` 与 `promptQq` 两个入口落到同一个 `diary.jsonl`。被测代码一行未改。
+
+### 测试与门禁
+
+- **18 个新测试文件、102 条用例登记进 `scripts/test-audit.mjs`**（`:187-204` 按 `[localpatch:*]` 分块）：`test-user-model` 9 / `test-user-model-maintain` 4、`test-agent-toolbox` 7 / `test-agent-loop` 6 / `test-agent-runtime` 5、`test-attention-gate` 4 / `test-attend-gate` 15、`test-timeline` 5、`test-selective-encoding` 4、`test-scene` 2 / `test-person-archive` 3 / `test-encode-modulation` 4 / `test-security-gate` 3 / `test-privacy-gate` 16 / `test-retrieval-layers` 3 / `test-memory-tier` 3、`test-memory-orchestration` 4、`test-diary` 5。新模块默认关，但**关着的分支才是线上真实路径**，所以照样要测。
+- **两处此前零覆盖的模块补钉子**：`src/attend-gate.js` 由 `scripts/test-attend-gate.mjs` 15 条覆盖（纯函数钉子不许引 fs/child_process/net/http、默认权重、`actAt`/`dropBelow` 夹 0..1、`gapRefMinutes` 夹 1..240、只收显式 `false`、七个单因子数值、`quotaActive` 三态、`p` 上限、三位小数稳定性、`reason` 不参与计算、影子记录字段固定）；`core/support/privacy.js` 由 `scripts/test-privacy-gate.mjs` 16 条覆盖（分组卡号 / 身份证 / 手机号、连续 16 位卡号、日期不误伤、密码 / 私钥 / 群号整条丢、裸数字打码、链接白名单、`assertSafeOutput` 抛 `PRIVACY_BLOCKED`、`isPublicGroupMessage` 准入）。两个坑记一笔：疲劳为 0 时算出来是 `-0`（`0 * -0.2`），`deepEqual` 判 `-0 !== 0`；verdict 先判 `actAt` 再判 `dropBelow`，只调 `dropBelow` 改不动 `p = 0.55` 的裁决。
+- **全量 `npm run test:audit`：261/274 通过、13 条环境闸跳过、零 FAILED、exit 0**（本轮改动后复跑，`_audit-130.log`）。`test-audit-bridge` 12 项、`test-reply-wait`、`test-audit-regressions` 全过；`plugins/coreecho` 自身套件全绿。
+- **案例文档与索引**：新增 `docs/cases/2026-12-04-shadow-audit.md`、`docs/cases/2026-12-04-attend-shadow-counterfactual.md`、`docs/cases/2026-12-03-console-window-flash.md` 与 `scripts/windows/README.md`；`docs/cases/README.md` 索引同步。
 
 ## [1.2.0] - 2026-12-03
 

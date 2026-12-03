@@ -116,6 +116,7 @@ cd plugins/coreecho && npm test # 必须 0 失败
 
 | 版本 | 日期 | 仓库 | main | Release |
 | --- | --- | --- | --- | --- |
+| v1.3.0 | 2026-12-04 | coreecho | 见 §九（tag 提交本体，`git rev-list -n1 v1.3.0`） | https://github.com/Tdithub/coreecho/releases/tag/v1.3.0 |
 | v1.2.0 | 2026-12-03 | coreecho | 见 §八（tag 提交本体，`git rev-list -n1 v1.2.0`） | 推送后补 Release 链接（§八） |
 | v1.1.0 | 2026-12-02 | coreecho | 见 §七（tag 提交本体，`git rev-list -n1 v1.1.0`） | 待补：远端 `Tdithub/coreecho` 返回 404（见 §七 交接），确认目标仓库后补 tag/Release |
 | v0.6.22 | 2026-10-28 | coreecho / surfvoicelocal / surfvoicecloud | d7f6b33 / d739c30 / f0d94d7 | https://github.com/Tdithub/coreecho/releases/tag/v0.6.22 |
@@ -190,6 +191,33 @@ annotated tag `v1.1.0` → 打在本节所在提交（tag 提交本体，不另�
 
 **回滚**：本车是**新增提交**，不改历史；回退只需 `git reset --hard v1.1.0` 后重置远端分支，
 或把 `?rev=` 令牌与版本号回滚到 1.1.0 那套（`20261202-...` 令牌已随本车统一）。
+## 九、交接：v1.3.0（日记本 / 行动层 / 外层联动 / 影子体检，2026-12-04）
+
+**这一车带什么**：`CHANGELOG.md` 的 `[1.3.0]` 一节——日记本（`src/diary.js` + 两支笔 + 冲动软信号）、
+用户认知卡（`src/user-model.js`）、行动层与注意力门控（`src/agent-toolbox.js` / `agent-loop.js` /
+`attention-gate.js`）、外层联动六个纯模块 + 编排门面 + 逐会话渲染过滤、时间链（`core/timeline.js`）、
+记忆架构文档补三段；修复面：影子体检（脱敏漏分组卡号 / `collect()` 死循环 / attend-shadow 额度因子与
+反事实样本）、看图跟着对话模型走、云端 embedding 前缀、25 处 `windowsHide`、任务计划闪控制台窗、
+两处跨平台测试。
+
+**本地已完成的发版动作**：
+
+| 动作 | 结果 |
+| --- | --- |
+| 版本号 | 根 `package.json` + `package-lock.json` + `plugins/coreecho/package.json` + `README.md` 版本行 = `1.3.0` |
+| CHANGELOG | 把 `[未发布]` 段并入 `## [1.3.0] - 2026-12-04`（新增 10 / 变更 5 / 修复 12 / 测试与门禁 4） |
+| 门禁 | `npm run test:audit` 261/274 通过、13 条环境闸跳过、零 FAILED、exit 0 |
+| 发布清单 | `node scripts/release-manifest.mjs` 生成 `release/install-manifest.json`，`--verify-ref HEAD` / `--verify-ref v1.3.0` 问题 0 个 |
+
+**注意：本车有两个新开关默认关**（`config.userModel.enabled`、`config.orchestration.enabled`），
+其中「逐会话渲染安全过滤」一旦打开是**真过滤**（群场景可见条数 2000 → 21），不是影子。
+
+**推送步骤**：github.com:443 被墙时用 Data API 回放（blob → tree(base_tree=远端父树) → commit →
+PATCH `/git/refs/heads/main`，逐笔核对 `treeMatch`；令牌从 `git credential fill` 取，不落文件）。
+tag 用 api.github.com 建 `refs/tags/v1.3.0`，Release 的 body 取 CHANGELOG 该节。
+
+**回滚**：本车只新增提交，不改历史；回退 `git reset --hard v1.2.0` 即可（新开关默认关，回退不会留半截状态）。
+
 ## 五、已知坑（发布相关）
 
 1. **`github.com:443` 常被墙**：`git push` 会超时；用 `api.github.com`（Data API）推送，见上。
