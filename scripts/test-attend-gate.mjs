@@ -1,0 +1,182 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  DEFAULT_ATTEND_GATE, normalizeAttendGate, computeAttendScore, attendShadowRecord,
+} from '../src/attend-gate.js';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const SRC = path.join(HERE, '..', 'src', 'attend-gate.js');
+
+// 门控是纯函数：不读文件、不看时间以外的全局状态（模块注释的硬约束）。
+// 这条钉子挂了就说明有人把 IO 塞进来了，后面的所有数值断言也就不再可复现。
+test('纯函数：模块不引 fs / child_process / 网络，只吃入参', () => {
+  const src = fs.readFileSync(SRC, 'utf8');
+  assert.ok(!/from 'node:fs'|require\('node:fs'\)|from 'node:child_process'|from 'node:net'|from 'node:http'/.test(src), 'attend-gate 不许有 IO 依赖');
+  assert.ok(/export function computeAttendScore/.test(src));
+  const a = computeAttendScore({ direct: true, owner: true }, {});
+  const b = computeAttendScore({ direct: true, owner: true }, {});
+  assert.deepEqual(a, b, '同输入必须同输出（除时间外无状态）');
+});
+
+test('默认配置：阴影档开、阈值与权重是文档里的那套', () => {
+  const cfg = normalizeAttendGate({});
+  assert.equal(cfg.enabled, true);
+  assert.equal(cfg.shadow, true, '默认必须在影子档：只记录、不改行为');
+  assert.equal(cfg.actAt, 0.55);
+  assert.equal(cfg.dropBelow, 0.25);
+  assert.equal(cfg.gapRefMinutes, 10);
+  assert.deepEqual(cfg.weights, { direct: 0.4, noteworthy: 0.2, quota: 0.15, gap: 0.1, owner: 0.1, fatigue: -0.2 });
+  assert.equal(DEFAULT_ATTEND_GATE.shadow, true);
+});
+
+test('配置归一化：越界的收口，非法值退回默认', () => {
+  const wide = normalizeAttendGate({ actAt: 5, dropBelow: -1, gapRefMinutes: 9999 });
+  assert.equal(wide.actAt, 1);
+  assert.equal(wide.dropBelow, 0);
+  assert.equal(wide.gapRefMinutes, 240, 'gapRefMinutes 上限 240 分钟');
+  assert.equal(normalizeAttendGate({ gapRefMinutes: 0 }).gapRefMinutes, 1);
+  assert.equal(normalizeAttendGate({ gapRefMinutes: 7.6 }).gapRefMinutes, 8, '取整');
+  // 非负权重：写负号不算「更省」，直接退回默认（唯一的负项必须显式叫 fatigue）
+  assert.equal(normalizeAttendGate({ weights: { direct: -3 } }).weights.direct, 0.4);
+  assert.equal(normalizeAttendGate({ weights: { noteworthy: 'abc' } }).weights.noteworthy, 0.2);
+  // 疲劳只收 <= 0 的数；给正数等于想把疲劳变成加分，拒绝
+  assert.equal(normalizeAttendGate({ weights: { fatigue: 0.5 } }).weights.fatigue, -0.2);
+  assert.equal(normalizeAttendGate({ weights: { fatigue: 0 } }).weights.fatigue, 0);
+  assert.equal(normalizeAttendGate({ weights: { fatigue: -0.5 } }).weights.fatigue, -0.5);
+  // 开关只认显式 false
+  assert.equal(normalizeAttendGate({ enabled: false }).enabled, false);
+  assert.equal(normalizeAttendGate({ enabled: 'no' }).enabled, true);
+  assert.equal(normalizeAttendGate({ shadow: false }).shadow, false);
+  assert.equal(normalizeAttendGate({ shadow: 0 }).shadow, true, '0 不是 false，仍留在影子档');
+  assert.deepEqual(normalizeAttendGate(null).weights, DEFAULT_ATTEND_GATE.weights);
+  assert.deepEqual(normalizeAttendGate([]).weights, DEFAULT_ATTEND_GATE.weights);
+});
+
+test('没人叫、没额度压力：p=quota 权重，判 quiet', () => {
+  const r = computeAttendScore({}, {});
+  // maxDay=0 表示不限额度 → quota 恒 1，只有 0.15 的底
+  assert.equal(r.p, 0.15);
+  assert.equal(r.verdict, 'quiet');
+  // 疲劳为 0 时算出来是 -0（0 * -0.2）：JSON 落盘是 0，deepEqual 却认得，所以逐项按绝对值断言
+  assert.equal(r.factors.quota, 0.15);
+  for (const k of ['direct', 'noteworthy', 'owner', 'gap', 'fatigue']) assert.equal(Math.abs(r.factors[k]), 0, k + ' 应为 0');
+  assert.deepEqual(r.inputs, { direct: 0, noteworthy: 0, owner: 0, quota: 1, gap: 0, fatigue: 0 });
+});
+
+test('被直接点名：0.4 + 0.15 = 0.55，正好踩 actAt 边界', () => {
+  const r = computeAttendScore({ direct: true }, {});
+  assert.equal(r.p, 0.55);
+  assert.equal(r.verdict, 'act', 'p >= actAt 就是 act（闭区间）');
+});
+
+test('主人私聊：direct + owner 叠加，判 act', () => {
+  const r = computeAttendScore({ direct: true, owner: true }, {});
+  assert.equal(r.p, 0.65);
+  assert.equal(r.verdict, 'act');
+  assert.equal(r.factors.owner, 0.1);
+});
+
+test('值得接但没人叫：0.2 + 0.15 = 0.35，落在 maybe', () => {
+  const r = computeAttendScore({ noteworthy: true }, {});
+  assert.equal(r.p, 0.35);
+  assert.equal(r.verdict, 'maybe');
+  // 只有主人说话、没被叫：0.1 + 0.15 = 0.25 → dropBelow 是严格小于，所以仍是 maybe
+  const o = computeAttendScore({ owner: true, direct: false, noteworthy: false }, {});
+  assert.equal(o.p, 0.25);
+  assert.equal(o.verdict, 'maybe');
+});
+
+test('额度因子：用完 = 0，用掉一半 = 0.075', () => {
+  const full = computeAttendScore({ direct: true, dayCount: 10, maxDay: 10 }, {});
+  assert.equal(full.inputs.quota, 0);
+  assert.equal(full.p, 0.4);
+  assert.equal(full.verdict, 'maybe', '额度用完时单靠 direct 顶不到 actAt');
+  const half = computeAttendScore({ direct: true, dayCount: 5, maxDay: 10 }, {});
+  assert.equal(half.inputs.quota, 0.5);
+  assert.equal(half.factors.quota, 0.075);
+  assert.equal(half.p, 0.475);
+  // 超额（dayCount > maxDay）要夹到 0，不能变负数
+  assert.equal(computeAttendScore({ dayCount: 30, maxDay: 10 }, {}).inputs.quota, 0);
+});
+
+test('间隔因子：按 gapRefMinutes 归一，封顶 1', () => {
+  assert.equal(computeAttendScore({ minutesSinceLastWake: 0 }, {}).inputs.gap, 0);
+  assert.equal(computeAttendScore({ minutesSinceLastWake: 5 }, {}).inputs.gap, 0.5);
+  assert.equal(computeAttendScore({ minutesSinceLastWake: 10 }, {}).inputs.gap, 1);
+  assert.equal(computeAttendScore({ minutesSinceLastWake: 999 }, {}).inputs.gap, 1, '久不动就满分，不再线性涨');
+  assert.equal(computeAttendScore({ minutesSinceLastWake: 5 }, {}).factors.gap, 0.05);
+  // gapRefMinutes 调大 → 同样的 5 分钟更「不急」
+  assert.equal(computeAttendScore({ minutesSinceLastWake: 5 }, { gapRefMinutes: 20 }).inputs.gap, 0.25);
+});
+
+test('疲劳：连续等了 6 次扣满 0.2，能把 direct 压回 maybe', () => {
+  const r = computeAttendScore({ direct: true, waitStreak: 6 }, {});
+  assert.equal(r.inputs.fatigue, 1);
+  assert.equal(r.factors.fatigue, -0.2);
+  assert.equal(r.p, 0.35, '0.4 + 0.15 - 0.2');
+  assert.equal(r.verdict, 'maybe');
+  assert.equal(computeAttendScore({ waitStreak: 3 }, {}).inputs.fatigue, 0.5, 'waitStreak/6 归一');
+  assert.equal(computeAttendScore({ waitStreak: 99 }, {}).inputs.fatigue, 1, '封顶 1');
+});
+
+test('阈值可调：actAt 抬高后同一分改判 maybe', () => {
+  const r = computeAttendScore({ direct: true, owner: true }, { actAt: 0.9 });
+  assert.equal(r.p, 0.65);
+  assert.equal(r.verdict, 'maybe');
+  // dropBelow 只影响「act 之外」的那半：0.35 本来 maybe，dropBelow 抬到 0.4 就判 quiet
+  const q = computeAttendScore({ noteworthy: true }, { dropBelow: 0.4 });
+  assert.equal(q.p, 0.35);
+  assert.equal(q.verdict, 'quiet', 'dropBelow 抬高后 maybe 变 quiet');
+  // actAt 优先于 dropBelow：p 已经 >= actAt 时不会被 dropBelow 改写
+  const both = computeAttendScore({ direct: true }, { dropBelow: 0.6 });
+  assert.equal(both.verdict, 'act');
+});
+
+test('p 上限 0.95：五项正向权重全满也只有 0.95，不会到 1', () => {
+  const r = computeAttendScore({
+    direct: true, noteworthy: true, owner: true, dayCount: 0, maxDay: 10, minutesSinceLastWake: 30, waitStreak: 0,
+  }, {});
+  // 注意：疲劳为 0 时因子算出来是 -0（0 * -0.2），JSON 落盘是 0，但 deepEqual 会把它和 0 区分开
+  assert.deepEqual(Object.entries(r.factors).sort(), [['direct', 0.4], ['fatigue', -0], ['gap', 0.1], ['noteworthy', 0.2], ['owner', 0.1], ['quota', 0.15]]);
+  assert.equal(Math.abs(r.factors.fatigue), 0);
+  assert.equal(r.p, 0.95);
+  assert.equal(r.verdict, 'act');
+});
+
+test('保留三位小数：0.7157 这类值要稳定成 0.716', () => {
+  const r = computeAttendScore({ direct: true, noteworthy: true, dayCount: 3, maxDay: 7, minutesSinceLastWake: 3 }, {});
+  assert.equal(r.p, 0.716);
+  assert.equal(r.factors.quota, 0.086);
+  assert.equal(r.factors.gap, 0.03);
+});
+
+test('reason 只用于记录，绝不参与计算', () => {
+  const base = { direct: true, owner: true, minutesSinceLastWake: 4 };
+  const a = computeAttendScore({ ...base, reason: 'atMention' }, {});
+  const b = computeAttendScore({ ...base, reason: 'backlog' }, {});
+  assert.equal(a.p, b.p);
+  assert.deepEqual(a.factors, b.factors);
+});
+
+test('影子记录：字段固定，actual 只收布尔与串', () => {
+  const rec = attendShadowRecord({
+    key: 'group:616202223',
+    reason: 'atMention',
+    score: computeAttendScore({ direct: true }, {}),
+    actual: { blocked: 'yes', blockReason: 42 },
+  });
+  assert.equal(rec.key, 'group:616202223');
+  assert.equal(rec.reason, 'atMention');
+  assert.equal(rec.p, 0.55);
+  assert.equal(rec.verdict, 'act');
+  assert.deepEqual(Object.keys(rec).sort(), ['actual', 'at', 'factors', 'inputs', 'key', 'p', 'reason', 'verdict']);
+  assert.equal(rec.actual.blocked, false, '字符串 yes 不算 true');
+  assert.equal(rec.actual.blockReason, '42');
+  assert.match(rec.at, /^\d{4}-\d{2}-\d{2}T/);
+  const empty = attendShadowRecord();
+  assert.deepEqual([empty.key, empty.reason, empty.p, empty.verdict], ['', '', undefined, undefined]);
+  assert.deepEqual(empty.actual, { blocked: false, blockReason: '' });
+});

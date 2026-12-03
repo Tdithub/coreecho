@@ -189,7 +189,7 @@ const tests = [
   // [localpatch:agent-toolbox] 助手工具层 + 行动层多步循环（设计稿 v44–v48）：13 工具安全执行器 + agentic 循环。
   'test-agent-toolbox.mjs', 'test-agent-loop.mjs',
   // [localpatch:attention-gate] §9 注意力门控 7 因子（短时记忆入口）：显著性/流新异/威胁/情绪共振/情景/好感/启动。
-  'test-attention-gate.mjs',
+  'test-attention-gate.mjs', 'test-attend-gate.mjs',
   // [localpatch:agent-runtime] 助手服务装配：配置门控 + 真实依赖注入，作为生产接线入口（默认关）。
   'test-agent-runtime.mjs',
   // [localpatch:timeline] 设计稿 §14 时间链/因果链/预测：prev/next 时间链表 + caused_by 因果链 + predict 推演。
@@ -197,7 +197,7 @@ const tests = [
   // [localpatch:selective-encoding] §13 选择性编码：importance < theta 不编码（默认关）。
   'test-selective-encoding.mjs',
   // [localpatch:memory-outer] 记忆外层联动（场景层/人物档案/三维编码/信息安全/检索分层/三层存储）。
-  'test-scene.mjs', 'test-person-archive.mjs', 'test-encode-modulation.mjs', 'test-security-gate.mjs', 'test-retrieval-layers.mjs', 'test-memory-tier.mjs',
+  'test-scene.mjs', 'test-person-archive.mjs', 'test-encode-modulation.mjs', 'test-security-gate.mjs', 'test-privacy-gate.mjs', 'test-retrieval-layers.mjs', 'test-memory-tier.mjs',
   // [localpatch:memory-orchestration] 外层联动编排门面（接线入口）：按优先级串起 6 个模块。
   'test-memory-orchestration.mjs',
   // [localpatch:diary] 日记本（自我叙述层）：本子原语 + 写/读两个工具，写不写由她自己决定。

@@ -14,7 +14,8 @@
  */
 import path from 'node:path';
 
-export const PRIVACY_POLICY_VERSION = 3;
+// 4：补上「分组念」的卡号/身份证号/手机号（6222 0000 1111 2222 这种），旧版只有连续数字规则。
+export const PRIVACY_POLICY_VERSION = 4;
 
 const SEVERE_SECRET = [
   { kind: 'private-key', re: /-----BEGIN (?:RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----/i, label: '私钥' },
@@ -30,8 +31,13 @@ const SEVERE_SECRET = [
 
 const PII = [
   { kind: 'cn-id', re: /\b[1-9]\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx]\b/g, label: '身份证号', severe: true },
-  { kind: 'bank-card', re: /\b(?:62|4|5)[0-9]{15,18}\b/g, label: '银行卡号', severe: true },
+  // 16 位是最常见的卡号长度（6222 0200 1111 2222），旧规则要求 17-20 位，整组 16 位会漏。
+  { kind: 'bank-card', re: /(?<!\d)(?:62|4|5)\d{14,18}(?!\d)/g, label: '银行卡号', severe: true },
+  // 人念卡号/身份证号时分组念（6222 0000 1111 2222、110101 19900101 1234），上一版只认连续数字会漏。
+  { kind: 'bank-card-spaced', re: /(?<!\d)(?:\d{4}[ -]){3}\d{4,7}(?!\d)/g, label: '银行卡号', severe: true },
+  { kind: 'cn-id-spaced', re: /(?<!\d)[1-9]\d{5}[ ]?(?:19|20)\d{2}[ ]?(?:0[1-9]|1[0-2])[ ]?(?:0[1-9]|[12]\d|3[01])[ ]?\d{3}[\dXx](?!\d)/g, label: '身份证号', severe: true },
   { kind: 'phone', re: /(?<!\d)1[3-9]\d{9}(?!\d)/g, label: '手机号', severe: false },
+  { kind: 'phone-spaced', re: /(?<!\d)1[3-9]\d[ -]\d{4}[ -]\d{4}(?!\d)/g, label: '手机号', severe: false },
   { kind: 'email', re: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, label: '邮箱', severe: false },
   { kind: 'ip', re: /\b(?:\d{1,3}\.){3}\d{1,3}\b/g, label: 'IP 地址', severe: false },
   // 住址必须处于“赋值/陈述”语境；顿号、逗号是枚举（住址、联系方式），不能当地址值。
@@ -60,9 +66,12 @@ const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
 function collect(text, patterns) {
   const hits = [];
   for (const pattern of patterns) {
-    pattern.re.lastIndex = 0;
+    // 规则表里只要有一条漏写 g，exec 的 lastIndex 就永远不前进 → 死循环把进程吃到 OOM。
+    // 这里统一兜一层：非全局的正则克隆成带 g 的副本再用。
+    const re = pattern.re.global ? pattern.re : new RegExp(pattern.re.source, pattern.re.flags.includes('g') ? pattern.re.flags : pattern.re.flags + 'g');
+    re.lastIndex = 0;
     let match;
-    while ((match = pattern.re.exec(text)) !== null) {
+    while ((match = re.exec(text)) !== null) {
       hits.push({ kind: pattern.kind, label: pattern.label, severe: pattern.severe !== false, index: match.index, raw: match[0] });
       if (match[0].length === 0) break;
     }

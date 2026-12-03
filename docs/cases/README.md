@@ -6,6 +6,7 @@
 
 | 日期 | 案例 | 一句话 | 版本 |
 | --- | --- | --- | --- |
+| 2026-12-04 | [影子模式体检：三套影子、两处观测缺陷、两处脱敏漏洞](./2026-12-04-shadow-audit.md) | 三套影子（core-shadow v2 / cognition-shadow v1 / attend-shadow）都在写盘，但 attend-shadow 的额度因子从 11-27 起被写死成 0/0 → quota 恒为 1，act 占比虚高约一成到两成，不能拿这段时间的数定阈值；该影子还只记 blocked:false，看不到反事实样本。顺带抓出脱敏闸门两处漏：分组念的卡号（6222 0000 1111 2222）和 16 位连续卡号都不命中，原样进 core-shadow；private-key 规则漏写 g 会让 collect() 死循环吃满内存。补两个单测（15+16 条）。 | 未发布 |
 | 2026-12-03 | [后台时不时闪一个控制台窗：缺 windowsHide 的子进程](./2026-12-03-console-window-flash.md) | 宿主是 GUI 进程（没有控制台），漏写 windowsHide 的子进程会让 Windows 新建控制台窗 → 桌面通知 / ffmpeg / netstat / tar / unzip 等 25 处都会闪；统一补参数，纯噪音修复；另一半来自任务计划的 `powershell.exe`（`-WindowStyle Hidden` 挡不住，改 `wscript.exe` 包一层）。 | 未发布 |
 | 2026-12-03 | [看图跟着对话当前模型走：常量表腐烂而非上游故障](./2026-12-03-vision-follows-conversation-model.md) | 候选表里钉的是 a6api 的 dodo + DODO_API_KEY，配置早换成 api.ideastead.com + GPT_API_KEY：key 取不到就在循环第一行 continue，日志里「三个供应商全失败」其实一个都没调用；改成读 DSH 的 providers 段现生成候选（对话模型→同家→他家，最多 4 个） | 未发布 |
 | 2026-12-03 | [云端 bge-m3 装上了却没用上：环境变量前缀两代不一致](./2026-12-03-embedding-cloud-prefix-mismatch.md) | 插件只发 COREECHO_EMBED_*，装机那份 runtime 包读 SURFCORE_EMBED_*，云端 endpoint/model/space/key 全丢 → 服务退回本地 ollama，报 vector.model-space-mismatch，向量召回实际失效；改成两套前缀同发并回填 5000 条索引 | 待发布 |

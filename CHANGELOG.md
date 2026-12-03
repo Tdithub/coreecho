@@ -1,6 +1,8 @@
 ## [未发布]
 
 ### 修复
+- **影子模式体检，修掉两处脱敏漏检**：core-shadow v2 只记脱敏后的原话，但隐私闸门的银行卡规则是「连续 17–20 位」，于是最常见的 16 位卡号和「6222 0000 1111 2222」这种分组念的写法都漏检、原样落盘；规则补分组写法（卡号/身份证/手机号）并把连续卡号放宽到 16 位，`PRIVACY_POLICY_VERSION` 3 → 4。另修一处更危险的问题：`SEVERE_SECRET` 的 `private-key` 规则漏写 `g`，`collect()` 的 `while (exec)` 在非全局正则下 `lastIndex` 永不前进 → 死循环把进程内存吃满崩溃；现在统一把非全局正则克隆成带 `g` 的副本。详见 [案例](docs/cases/2026-12-04-shadow-audit.md)。
+- **attend-shadow 的额度因子恢复成真实值**：影子段把 `dayCount`/`maxDay` 写死成 0，`quota` 就恒等于 1，0.15 的权重变成常数抬升（11-27 之后 401 条全是 1，act 占比 55.8% → 74.5%）；改成取本会话近 24h 的真实唤醒次数，`maxDay` 从 `socialV2.attendGate.maxWakesPerDay` 读（缺省 0 → 仍中性）。影子不参与拦截，只影响写盘数值。
 - **跨平台测试可移植**：`scripts/test-agent-toolbox.mjs` 原来钉死 POSIX 绝对路径（`/ws`、`/ws/a.txt`），在 Windows 上会被按 `C:\ws` 解析，5 条断言直接红；改用 `path.resolve` / `path.join` 拼根目录，断言语义不变（越界仍拒绝、注入 fs 仍可读写、JSON 工具仍落盘）。
 - **后台闪控制台窗**：宿主管的是 GUI 进程（没有控制台），所以任何漏写 `windowsHide` 的 `spawn`/`execFile` 都会让 Windows 新开一个控制台窗口——桌面通知的 PowerShell toast、图片/视频的 ffmpeg、端口探测的 netstat、语音包 tar、embedding 包 unzip 等 25 处都会闪。这次统一补上 `windowsHide: true`（只隐藏控制台，不影响 toast / 启动应用 / 写文件）。另一半闪窗来自**任务计划**：`Hindsight Daemon Watchdog` 每 5 分钟直接跑 `powershell.exe`，而 `-WindowStyle Hidden` 是进程起来之后才生效的，窗口仍会闪 259–618ms；改用 `wscript.exe` + `Run(...,0,...)` 包一层后彻底不建窗口（`SurfCore Daily Backup` 同样处理，启动器与重装步骤见 [`scripts/windows/`](scripts/windows/README.md)）。详见 [案例](docs/cases/2026-12-03-console-window-flash.md)。
 - **闪窗残余归因到第三方客户端**：修完两轮后 6 小时窗口探针里还剩一类整点节拍（09:00:14、10:00:13… 每小时一次，父进程 `ppid=14528/QQ.exe`），命令行是 `powershell "Get-CimInstance -ClassName Win32_LogicalDisk | Select-Object Caption, FreeSpace, Size"`；本仓库全库搜 `Win32_LogicalDisk` 0 命中，是 QQ 自己的计划/遥测任务借 `QQ.exe` 拉起，**不属于本项目可改范围**（已在案例文档记档，不改第三方客户端）。

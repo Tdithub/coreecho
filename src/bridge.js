@@ -13285,9 +13285,14 @@ const askWaiters = new Map(); // key -> { qq, at }
     try {
       const gateCfg = cfg.socialV2?.attendGate ?? {};
       if (gateCfg.enabled !== false && gateCfg.shadow !== false) {
-        const dayCount = 0;
-        const maxDay = 0;
+        // 额度因子：dayCount 取本会话近 24h 的真实唤醒次数。旧版这里写死 0/0，
+        // attend-gate 的 quota 就恒等于 1（maxDay > 0 才计算剩余额度），0.15 的权重
+        // 变成了常数抬升——act 占比因此从 55.8% 抬到 74.5%，阈值校准会被这项带偏。
+        // maxDay 由 socialV2.attendGate.maxWakesPerDay 给出；没配就仍是中性 1（目前没有额度策略）。
         const wakeTimes = Array.isArray(st.wakeTimes) ? st.wakeTimes : [];
+        const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
+        const dayCount = wakeTimes.filter((t) => Number(t) >= dayAgo).length;
+        const maxDay = Math.max(0, Number(gateCfg.maxWakesPerDay) || 0);
         const lastWakeAt = wakeTimes.length ? Number(wakeTimes[wakeTimes.length - 1]) : 0;
         const minutesSinceLastWake = lastWakeAt ? (Date.now() - lastWakeAt) / 60000 : 999;
         const lastUnread = Array.isArray(st.unread) && st.unread.length ? st.unread[st.unread.length - 1] : null;
