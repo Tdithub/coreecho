@@ -43,6 +43,8 @@ import * as memoryRoute from './memory-route.js?rev=20261203-v12-memory';
 import * as recallPurpose from './recall-purpose.js?rev=20261203-v12-memory';
 import * as mindModel from './mind-model.js?rev=20261203-v12-memory';
 import * as stance from './stance.js?rev=20261203-v12-memory';
+// [localpatch:timeline] 设计稿 §14 时间链/因果链/预测（2026-12-03 补）：prev/next 时间链表 + caused_by 因果链 + predict 推演。
+import * as timeline from './timeline.js?rev=20261203-v12-memory';
 import * as safeText from './support/safe-text.js?rev=20261203-v12-memory';
 import * as venueGate from './support/venue-gate.js?rev=20261203-v12-memory';
 import * as inboxLock from './support/inbox-lock.js?rev=20261203-v12-memory';
@@ -77,6 +79,7 @@ export {
   recallPurpose,
   mindModel,
   stance,
+  timeline,
   safeText,
   venueGate,
   inboxLock,
@@ -96,6 +99,8 @@ export const CORE_MODULES = Object.freeze([
   'spontaneity', 'associative-network', 'schema', 'metacognition',
   'core-terminal',
   'recall-purpose', 'mind-model', 'stance',
+  // [localpatch:timeline] 设计稿 §14 时间/因果/预测
+  'timeline',
   // 待定 2（判据未定，见 CORE_PENDING）
   'memory-route', 'recall-eval',
   // 工程支撑 6（文稿 0 命中，住 core/support/）

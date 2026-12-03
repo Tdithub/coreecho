@@ -192,6 +192,8 @@ const tests = [
   'test-attention-gate.mjs',
   // [localpatch:agent-runtime] 助手服务装配：配置门控 + 真实依赖注入，作为生产接线入口（默认关）。
   'test-agent-runtime.mjs',
+  // [localpatch:timeline] 设计稿 §14 时间链/因果链/预测：prev/next 时间链表 + caused_by 因果链 + predict 推演。
+  'test-timeline.mjs',
   // 分类优先情绪判定：模型只说 label，效价查表（修掉中性话的微负效价噪声）。
   'test-categorical-judge.mjs',
   // 检索回冲（§4.3）：盖到 touchMemories 命中时 W ← W + r·(1−W/W_MAX)，忘得越多回冲越猛（默认关）。

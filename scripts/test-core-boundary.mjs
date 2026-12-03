@@ -31,6 +31,8 @@ const MECHANISM = [
   // [localpatch:three-pillars] 设计稿 v50 三支柱 + 价值立场（2026-12-01 按 spec-to-coreecho 映射清单补）：
   //   意志 recall_for 五目的 / 三支柱咬合 cognize / 立场只调制读取。三者都是纯函数、零 IO、零平台概念。
   'recall-purpose', 'mind-model', 'stance',
+  // [localpatch:timeline] 设计稿 §14 时间链/因果链/预测
+  'timeline',
 ];
 const PENDING = ['memory-route', 'recall-eval'];          // 文稿里检索不到明确章节，Stage G 前清零
 // 文稿 场地/venue/脱敏/隐私/锁 = 0 命中；[localpatch:review-wiring] 2026-12-02 增 persona-review / context-continuity 两个对话工程模块
