@@ -190,6 +190,8 @@ const tests = [
   'test-agent-toolbox.mjs', 'test-agent-loop.mjs',
   // [localpatch:attention-gate] §9 注意力门控 7 因子（短时记忆入口）：显著性/流新异/威胁/情绪共振/情景/好感/启动。
   'test-attention-gate.mjs',
+  // [localpatch:agent-runtime] 助手服务装配：配置门控 + 真实依赖注入，作为生产接线入口（默认关）。
+  'test-agent-runtime.mjs',
   // 分类优先情绪判定：模型只说 label，效价查表（修掉中性话的微负效价噪声）。
   'test-categorical-judge.mjs',
   // 检索回冲（§4.3）：盖到 touchMemories 命中时 W ← W + r·(1−W/W_MAX)，忘得越多回冲越猛（默认关）。
