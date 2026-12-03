@@ -226,7 +226,7 @@ salience < SALIENCE_THETA → 略过，不编码（选择性编码）
 ```
 
 - salience 计算 + 阈值：src/attention-gate.js（§9 7因子）+ src/perceive.js + src/brainline.js ✅
-- 「salience < theta → 不编码」未接进 makeRecord（现在全部编码，靠遗忘兜底）⬜
+- 「salience < theta → 不编码」已接进 makeRecord：core/memory-card.js `selectiveEncoding`（importance < theta 跳过，默认关）✅
 
 **§14 时间、因果与预测 —— 本轮补上 ✅（core/timeline.js）**
 
@@ -236,3 +236,39 @@ salience < SALIENCE_THETA → 略过，不编码（选择性编码）
 | 首因/近因 | 最早 K 条 W 加成 / 近因 logit 加成 | ✅ primacyBoost/recencyBoost（近因原有） |
 | 因果链 | caused_by_id/causal_next_id | ✅ linkCausal |
 | 预测 | predict(cue) 沿因果链(优先)/时间链推 steps 步 | ✅ predict |
+
+---
+
+## 15. 印象层 → 归档，以及归档后能否回想
+
+**一条记忆的去向：**
+
+```text
+新记忆（clarity: vivid/clear, forgetState: active）
+   ↓ 每日 refreshForgetting（W 衰减）+ segment-curve 清晰度衰减（每天最多降一格）
+clarity: fuzzy（模糊）→ trace（只剩印象）   ← 印象层
+   ↓ 同时 refreshSchemas 蒸馏 → 图式（稳定认知注入块）
+clarity / forgetState = forgotten
+   ↓ archiveDecayedToFull（append-only，先归档再衰减）
+memory-card-full/ 月归档（JSONL，永不删，可追溯）
+```
+
+**两套衰减模型各管一摊：**
+
+```text
+clarity（segment-curve）      清晰度：vivid/clear/fuzzy/trace/forgotten（印象层褪色）
+forgetState（forgetting-curve） W 淡化：active/fading/forgotten/unconscious（权重驱动）
+```
+
+**归档后能否回想 / 闪光保护：**
+
+| 状态 | 常规回想 | 回冲抬 W | 归档 |
+|---|---|---|---|
+| active / fading（普通） | ✅ | ✅ | 能（衰减到 forgotten） |
+| flashbulb（永久） | ✅ | ✅ | ❌ 永不归档 |
+| unconscious（压抑） | 仅 intrude 闯入 | ❌ | ❌ 留卡 |
+| forgotten（已归档） | 仅 recallFullMemory 全量搜索 | ❌ | 已归档 |
+
+- **闪光记忆不归档**：`stepForgetting` 对永久记忆（pinned/anchor/flashbulb/schema/importance≥85）豁免——W 不跌破 `W_FLOOR`(0.2)、状态恒为 `active`；`flashDecayFactor`(0.5) 再让 λ 打折淡得慢。
+- **归档 ≠ 删除**：记录仍留在 active 卡里（`fullArchivedAt` 标记），只是从常规检索/回冲里摘除；`recallFullMemory` / `readAllFullRecords` 按关键词扫 full 档案仍能翻出来。
+- **归档后不可回冲**：回冲/复习链对 `forgotten` 记录一律 `continue`，不会再被「重新提起」抬回 W。
