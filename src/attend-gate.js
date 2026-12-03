@@ -22,10 +22,14 @@ export const DEFAULT_ATTEND_GATE = Object.freeze({
   enabled: true,
   /** true = 只记录建议，不改变实际行为。改行为前必须先跑够样本。 */
   shadow: true,
-  /** p >= actAt → 建议醒。 */
-  actAt: 0.55,
-  /** p < dropBelow → 建议静默（连记录都不必细看）。 */
-  dropBelow: 0.25,
+  /**
+   * p >= actAt → 建议醒。
+   * 0.40 而不是 0.55：额度因子在「没有额度策略」时不再贡献常数 0.15（详见 computeAttendScore），
+   * 阈值同步减掉这 0.15 才是与历史影子数据可比的 parity 点（0.55 - 0.15 = 0.40）。
+   */
+  actAt: 0.40,
+  /** p < dropBelow → 建议静默（连记录都不必细看）。同样减掉 0.15 的 parity：0.25 - 0.15 = 0.10。 */
+  dropBelow: 0.10,
   /** 间隔归一化的参考分钟数：距上次唤醒超过这么久，gap 因子记满分。 */
   gapRefMinutes: 10,
   weights: Object.freeze({
@@ -75,7 +79,7 @@ export function normalizeAttendGate(input = {}) {
  * @param {boolean} ctx.noteworthy    消息本身值得接（looksNoteworthyMessage 之类）
  * @param {boolean} ctx.owner         这条是主人说的
  * @param {number}  ctx.dayCount      今天已经醒了几次
- * @param {number}  ctx.maxDay        今天最多醒几次（0 = 不限）
+ * @param {number}  ctx.maxDay        今天最多醒几次（0 = 不限；不限时额度因子不参与打分）
  * @param {number}  ctx.minutesSinceLastWake 距上次唤醒的分钟数
  * @param {number}  ctx.waitStreak    本回合已经连续等待了几次
  * @param {string}  ctx.reason        唤醒原因（只用于记录，不参与计算）
@@ -87,7 +91,11 @@ export function computeAttendScore(ctx = {}, config = {}) {
   const owner = ctx.owner === true ? 1 : 0;
   const maxDay = num(ctx.maxDay);
   const dayCount = num(ctx.dayCount);
-  const quota = maxDay > 0 ? clamp(1 - dayCount / maxDay, 0, 1) : 1;
+  // 额度因子只在真有额度策略时参与打分。旧版 maxDay=0 时让 quota 恒等于 1，
+  // 0.15 的权重就成了每次唤醒的常数抬升：act 占比从 55.8% 虚高到 74.5%，
+  // 阈值校准被这项带偏。没有额度策略 = 没有信号，就该贡献 0。
+  const quotaActive = maxDay > 0;
+  const quota = quotaActive ? clamp(1 - dayCount / maxDay, 0, 1) : 0;
   const gap = clamp(num(ctx.minutesSinceLastWake) / cfg.gapRefMinutes, 0, 1);
   const fatigue = clamp(num(ctx.waitStreak) / 6, 0, 1);
 
@@ -96,7 +104,7 @@ export function computeAttendScore(ctx = {}, config = {}) {
     direct: direct * w.direct,
     noteworthy: noteworthy * w.noteworthy,
     owner: owner * w.owner,
-    quota: quota * w.quota,
+    quota: quotaActive ? quota * w.quota : 0,
     gap: gap * w.gap,
     fatigue: fatigue * w.fatigue,
   };
@@ -107,7 +115,15 @@ export function computeAttendScore(ctx = {}, config = {}) {
     p: Math.round(p * 1000) / 1000,
     verdict,
     factors: Object.fromEntries(Object.entries(factors).map(([k, v]) => [k, Math.round(v * 1000) / 1000])),
-    inputs: { direct, noteworthy, owner, quota: Math.round(quota * 1000) / 1000, gap: Math.round(gap * 1000) / 1000, fatigue: Math.round(fatigue * 1000) / 1000 },
+    inputs: {
+      direct,
+      noteworthy,
+      owner,
+      quota: Math.round(quota * 1000) / 1000,
+      quotaActive,
+      gap: Math.round(gap * 1000) / 1000,
+      fatigue: Math.round(fatigue * 1000) / 1000,
+    },
   };
 }
 

@@ -25,8 +25,10 @@ test('默认配置：阴影档开、阈值与权重是文档里的那套', () =>
   const cfg = normalizeAttendGate({});
   assert.equal(cfg.enabled, true);
   assert.equal(cfg.shadow, true, '默认必须在影子档：只记录、不改行为');
-  assert.equal(cfg.actAt, 0.55);
-  assert.equal(cfg.dropBelow, 0.25);
+  // 0.40 / 0.10 = 历史数据的 parity 点：没有额度策略时 quota 不再贡献常数 0.15，
+  // 阈值同步减掉 0.15，verdict 分布才能和旧影子数据直接对比。
+  assert.equal(cfg.actAt, 0.4);
+  assert.equal(cfg.dropBelow, 0.1);
   assert.equal(cfg.gapRefMinutes, 10);
   assert.deepEqual(cfg.weights, { direct: 0.4, noteworthy: 0.2, quota: 0.15, gap: 0.1, owner: 0.1, fatigue: -0.2 });
   assert.equal(DEFAULT_ATTEND_GATE.shadow, true);
@@ -57,49 +59,58 @@ test('配置归一化：越界的收口，非法值退回默认', () => {
 
 test('没人叫、没额度压力：p=quota 权重，判 quiet', () => {
   const r = computeAttendScore({}, {});
-  // maxDay=0 表示不限额度 → quota 恒 1，只有 0.15 的底
-  assert.equal(r.p, 0.15);
+  // maxDay=0 表示没有额度策略 → 额度因子不参与打分（贡献 0，不是常数 1 * 0.15）
+  assert.equal(r.p, 0);
   assert.equal(r.verdict, 'quiet');
-  // 疲劳为 0 时算出来是 -0（0 * -0.2）：JSON 落盘是 0，deepEqual 却认得，所以逐项按绝对值断言
-  assert.equal(r.factors.quota, 0.15);
+  assert.equal(r.factors.quota, 0);
+  assert.equal(r.inputs.quotaActive, false, '没有额度策略时必须留痕，别让人以为额度用尽了');
   for (const k of ['direct', 'noteworthy', 'owner', 'gap', 'fatigue']) assert.equal(Math.abs(r.factors[k]), 0, k + ' 应为 0');
-  assert.deepEqual(r.inputs, { direct: 0, noteworthy: 0, owner: 0, quota: 1, gap: 0, fatigue: 0 });
+  assert.deepEqual(r.inputs, { direct: 0, noteworthy: 0, owner: 0, quota: 0, quotaActive: false, gap: 0, fatigue: 0 });
 });
 
-test('被直接点名：0.4 + 0.15 = 0.55，正好踩 actAt 边界', () => {
+test('被直接点名：单靠 direct 的 0.4 正好踩 actAt 边界', () => {
   const r = computeAttendScore({ direct: true }, {});
-  assert.equal(r.p, 0.55);
+  assert.equal(r.p, 0.4);
   assert.equal(r.verdict, 'act', 'p >= actAt 就是 act（闭区间）');
 });
 
 test('主人私聊：direct + owner 叠加，判 act', () => {
   const r = computeAttendScore({ direct: true, owner: true }, {});
-  assert.equal(r.p, 0.65);
+  assert.equal(r.p, 0.5);
   assert.equal(r.verdict, 'act');
   assert.equal(r.factors.owner, 0.1);
 });
 
-test('值得接但没人叫：0.2 + 0.15 = 0.35，落在 maybe', () => {
+test('值得接但没人叫：0.2 落在 maybe，主人单说话 0.1 仍卡在 maybe 边界', () => {
   const r = computeAttendScore({ noteworthy: true }, {});
-  assert.equal(r.p, 0.35);
+  assert.equal(r.p, 0.2);
   assert.equal(r.verdict, 'maybe');
-  // 只有主人说话、没被叫：0.1 + 0.15 = 0.25 → dropBelow 是严格小于，所以仍是 maybe
+  // 只有主人说话、没被叫：0.1 → dropBelow 是严格小于，所以仍是 maybe
   const o = computeAttendScore({ owner: true, direct: false, noteworthy: false }, {});
-  assert.equal(o.p, 0.25);
+  assert.equal(o.p, 0.1);
   assert.equal(o.verdict, 'maybe');
 });
 
-test('额度因子：用完 = 0，用掉一半 = 0.075', () => {
+test('额度因子：有策略才参与，用完 = 0、用掉一半 = 0.075；没策略贡献 0', () => {
+  // 有策略（maxDay > 0）→ quotaActive
   const full = computeAttendScore({ direct: true, dayCount: 10, maxDay: 10 }, {});
+  assert.equal(full.inputs.quotaActive, true);
   assert.equal(full.inputs.quota, 0);
-  assert.equal(full.p, 0.4);
-  assert.equal(full.verdict, 'maybe', '额度用完时单靠 direct 顶不到 actAt');
+  assert.equal(full.factors.quota, 0, '额度用完时这一项必须是 0，不能倒扣');
+  assert.equal(full.p, 0.4, '这时剩下的只有 direct 本身');
   const half = computeAttendScore({ direct: true, dayCount: 5, maxDay: 10 }, {});
   assert.equal(half.inputs.quota, 0.5);
   assert.equal(half.factors.quota, 0.075);
   assert.equal(half.p, 0.475);
   // 超额（dayCount > maxDay）要夹到 0，不能变负数
   assert.equal(computeAttendScore({ dayCount: 30, maxDay: 10 }, {}).inputs.quota, 0);
+  // 没策略（maxDay = 0 / 缺省 / 负数）→ 这一项贡献 0，也不再把 quota 显示成 1
+  for (const ctx of [{}, { maxDay: 0 }, { maxDay: -5 }, { maxDay: 'abc' }]) {
+    const r = computeAttendScore(ctx, {});
+    assert.equal(r.inputs.quotaActive, false, JSON.stringify(ctx) + ' 应视为没有额度策略');
+    assert.equal(r.factors.quota, 0, JSON.stringify(ctx) + ' 不许常数抬升 0.15');
+    assert.equal(r.inputs.quota, 0);
+  }
 });
 
 test('间隔因子：按 gapRefMinutes 归一，封顶 1', () => {
@@ -116,7 +127,7 @@ test('疲劳：连续等了 6 次扣满 0.2，能把 direct 压回 maybe', () =>
   const r = computeAttendScore({ direct: true, waitStreak: 6 }, {});
   assert.equal(r.inputs.fatigue, 1);
   assert.equal(r.factors.fatigue, -0.2);
-  assert.equal(r.p, 0.35, '0.4 + 0.15 - 0.2');
+  assert.equal(r.p, 0.2, '0.4 - 0.2');
   assert.equal(r.verdict, 'maybe');
   assert.equal(computeAttendScore({ waitStreak: 3 }, {}).inputs.fatigue, 0.5, 'waitStreak/6 归一');
   assert.equal(computeAttendScore({ waitStreak: 99 }, {}).inputs.fatigue, 1, '封顶 1');
@@ -124,11 +135,11 @@ test('疲劳：连续等了 6 次扣满 0.2，能把 direct 压回 maybe', () =>
 
 test('阈值可调：actAt 抬高后同一分改判 maybe', () => {
   const r = computeAttendScore({ direct: true, owner: true }, { actAt: 0.9 });
-  assert.equal(r.p, 0.65);
+  assert.equal(r.p, 0.5);
   assert.equal(r.verdict, 'maybe');
-  // dropBelow 只影响「act 之外」的那半：0.35 本来 maybe，dropBelow 抬到 0.4 就判 quiet
+  // dropBelow 只影响「act 之外」的那半：0.2 本来 maybe，dropBelow 抬到 0.4 就判 quiet
   const q = computeAttendScore({ noteworthy: true }, { dropBelow: 0.4 });
-  assert.equal(q.p, 0.35);
+  assert.equal(q.p, 0.2);
   assert.equal(q.verdict, 'quiet', 'dropBelow 抬高后 maybe 变 quiet');
   // actAt 优先于 dropBelow：p 已经 >= actAt 时不会被 dropBelow 改写
   const both = computeAttendScore({ direct: true }, { dropBelow: 0.6 });
@@ -170,7 +181,7 @@ test('影子记录：字段固定，actual 只收布尔与串', () => {
   });
   assert.equal(rec.key, 'group:616202223');
   assert.equal(rec.reason, 'atMention');
-  assert.equal(rec.p, 0.55);
+  assert.equal(rec.p, 0.4);
   assert.equal(rec.verdict, 'act');
   assert.deepEqual(Object.keys(rec).sort(), ['actual', 'at', 'factors', 'inputs', 'key', 'p', 'reason', 'verdict']);
   assert.equal(rec.actual.blocked, false, '字符串 yes 不算 true');

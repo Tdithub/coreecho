@@ -1391,8 +1391,9 @@ function loadConfig() {
       attendGate: {
         enabled: true,
         shadow: true,
-        actAt: 0.55,
-        dropBelow: 0.25,
+        // 0.40 / 0.10 是历史影子数据的 parity 阈值（旧版含 quota 常数 0.15，故为 0.55 / 0.25）。
+        actAt: 0.40,
+        dropBelow: 0.10,
         gapRefMinutes: 10,
       },
       wait: {
@@ -13238,17 +13239,93 @@ const askWaiters = new Map(); // key -> { qq, at }
     return block;
   }
 
+  /**
+   * [localpatch:attend-gate] 「值不值得醒」影子的唯一计算点。
+   *
+   * 放在闸门之前调用：闸门拦掉的唤醒也会留下一条 actual.blocked=true 的样本，
+   * 于是「建议醒但没醒」和「建议醒且醒了」在同一个文件里可以直接对比。
+   * 只算分、不拦截、不读真实额度以外的外部状态；已关闭（enabled/shadow=false）时返回 null。
+   */
+  function computeAttendShadowRecord(key, reason, st) {
+    const gateCfg = cfg.socialV2?.attendGate ?? {};
+    if (gateCfg.enabled === false || gateCfg.shadow === false) return null;
+    // 额度因子：dayCount 取本会话近 24h 的真实唤醒次数。旧版这里写死 0/0，
+    // attend-gate 的 quota 恒等于 1（maxDay > 0 才算剩余额度），0.15 的权重变成常数抬升——
+    // act 占比因此从 55.8% 抬到 74.5%，阈值校准会被这项带偏。
+    // maxDay 由 socialV2.attendGate.maxWakesPerDay 给出；没配就是「没有额度策略」，quota 不参与打分。
+    const wakeTimes = Array.isArray(st.wakeTimes) ? st.wakeTimes : [];
+    const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
+    const dayCount = wakeTimes.filter((t) => Number(t) >= dayAgo).length;
+    const maxDay = Math.max(0, Number(gateCfg.maxWakesPerDay) || 0);
+    const lastWakeAt = wakeTimes.length ? Number(wakeTimes[wakeTimes.length - 1]) : 0;
+    const minutesSinceLastWake = lastWakeAt ? (Date.now() - lastWakeAt) / 60000 : 999;
+    const lastUnread = Array.isArray(st.unread) && st.unread.length ? st.unread[st.unread.length - 1] : null;
+    const lastText = String(lastUnread?.text ?? '');
+    const noteworthy = lastText
+      ? looksNoteworthyMessage(lastText, { names: [selfNickname, readRoleState().role] })
+      : false;
+    // directWake 在这里重算一份（与主流程同式），让被闸门拦掉的样本也有正确的 direct 因子。
+    const bypass = st.fishGuardBypass && Number(st.fishGuardBypass.until) > Date.now()
+      && Date.now() - Number(st.fishGuardBypass.at || 0) < 10 * 60 * 1000
+      && (st.fishGuardBypass.direct || st.fishGuardBypass.owner);
+    const profile = groupProfile(key, st);
+    const directWake = profile.large
+      ? (isHardDirectWakeReason(reason) || hasStrictDirectUnread(st.unread, { selfNickname }))
+      : (isSmallGroupDirectWake(reason) || fishGuardDirectUnread(st) || fishGuardOwnerUnread(st) || Boolean(bypass));
+    const score = computeAttendScore({
+      direct: directWake,
+      noteworthy,
+      owner: Boolean(fishGuardOwnerUnread(st)),
+      dayCount,
+      maxDay,
+      minutesSinceLastWake,
+      waitStreak: Number(st.lastWaitStreak) || 0,
+      reason,
+    }, gateCfg);
+    return {
+      at: new Date().toISOString(),
+      key,
+      reason,
+      p: score.p,
+      verdict: score.verdict,
+      factors: score.factors,
+      inputs: score.inputs,
+    };
+  }
+
   async function sendWakePromptV2(key, reason) {
     if (cfg.socialV2?.enabled === false) return;
     if (currentMode !== 'reserved2' || socialV2.paused) return;
     const stForGuard = getSocialV2State(key);
+    const st = stForGuard;
     const autoWake = ['proactiveCheck', 'timeout', 'replyCheck', 'history', 'bootstrap'].includes(String(reason));
+    // [localpatch:attend-gate] 影子先算一次，后面每个闸门在 return 前补一条「建议醒但被拦」的反事实样本。
+    // 旧版把记录点排在所有闸门之后、actual 还写死 blocked:false，于是永远看不到被拦的样本（11-27 之后归零）。
+    let attend = null;
+    try {
+      attend = computeAttendShadowRecord(key, reason, st);
+    } catch (error) {
+      log('[attend-gate] 影子记录异常：', error?.message ?? error);
+    }
+    const recordAttend = (blocked, blockReason) => {
+      if (!attend) return;
+      try {
+        appendAttendShadow({
+          ...attend,
+          at: new Date().toISOString(),
+          actual: { blocked: blocked === true, blockReason: String(blockReason || '') },
+        });
+      } catch (error) {
+        log('[attend-gate] 影子记录异常：', error?.message ?? error);
+      }
+    };
     const channel = qqSendChannelStatus();
     if (!channel.ok) {
       if (!stForGuard.channelGateLoggedAt || Date.now() - stForGuard.channelGateLoggedAt > 10 * 60 * 1000) {
         stForGuard.channelGateLoggedAt = Date.now();
         log(`[channel-gate] 跳过唤醒 ${key}（${reason}）：${channel.reason}；不创建 DSH 会话，避免空烧 token`);
       }
+      recordAttend(true, 'channel');
       return;
     }
     if (autoWake) {
@@ -13257,14 +13334,15 @@ const askWaiters = new Map(); // key -> { qq, at }
           stForGuard.channelGateLoggedAt = Date.now();
           log(`[channel-gate] 跳过唤醒 ${key}（${reason}）：发送失败后暂停中，约 ${Math.ceil((stForGuard.wakeSuspendedUntil - Date.now()) / 60000)} 分钟后重试`);
         }
+        recordAttend(true, 'suspended');
         return;
       }
     }
     if (!isSessionAllowedInCurrentMode(key)) {
       log(`[reserved2] 跳过唤醒 ${key}（${reason}）：会话已不在当前模式允许范围内`);
+      recordAttend(true, 'mode');
       return;
     }
-    const st = stForGuard;
     // 鱼群保护：定时器/主动机会在保护期内不唤醒；只有人类 @/名字/提问/拍一拍且已记录 bypass 才放行。
     const bypass = st.fishGuardBypass && Number(st.fishGuardBypass.until) > Date.now()
       && Date.now() - Number(st.fishGuardBypass.at || 0) < 10 * 60 * 1000
@@ -13275,55 +13353,16 @@ const askWaiters = new Map(); // key -> { qq, at }
     });
     if (fishWake.blocked) {
       log(`[鱼群保护] 跳过唤醒 ${key}（${reason}）：${fishGuardReasonText(fishWake) || '保护冷却中'}`);
+      recordAttend(true, 'fish');
       return;
     }
     const groupProfileNow = groupProfile(key, st);
     const directWake = groupProfileNow.large
       ? (isHardDirectWakeReason(reason) || hasStrictDirectUnread(st.unread, { selfNickname }))
       : (isSmallGroupDirectWake(reason) || fishGuardDirectUnread(st) || fishGuardOwnerUnread(st) || Boolean(bypass));
-    // [localpatch:attend-gate] 影子模式：算一个「值不值得醒」的分，只记录、不拦截。
-    try {
-      const gateCfg = cfg.socialV2?.attendGate ?? {};
-      if (gateCfg.enabled !== false && gateCfg.shadow !== false) {
-        // 额度因子：dayCount 取本会话近 24h 的真实唤醒次数。旧版这里写死 0/0，
-        // attend-gate 的 quota 就恒等于 1（maxDay > 0 才计算剩余额度），0.15 的权重
-        // 变成了常数抬升——act 占比因此从 55.8% 抬到 74.5%，阈值校准会被这项带偏。
-        // maxDay 由 socialV2.attendGate.maxWakesPerDay 给出；没配就仍是中性 1（目前没有额度策略）。
-        const wakeTimes = Array.isArray(st.wakeTimes) ? st.wakeTimes : [];
-        const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
-        const dayCount = wakeTimes.filter((t) => Number(t) >= dayAgo).length;
-        const maxDay = Math.max(0, Number(gateCfg.maxWakesPerDay) || 0);
-        const lastWakeAt = wakeTimes.length ? Number(wakeTimes[wakeTimes.length - 1]) : 0;
-        const minutesSinceLastWake = lastWakeAt ? (Date.now() - lastWakeAt) / 60000 : 999;
-        const lastUnread = Array.isArray(st.unread) && st.unread.length ? st.unread[st.unread.length - 1] : null;
-        const lastText = String(lastUnread?.text ?? '');
-        const noteworthy = lastText
-          ? looksNoteworthyMessage(lastText, { names: [selfNickname, readRoleState().role] })
-          : false;
-        const score = computeAttendScore({
-          direct: directWake,
-          noteworthy,
-          owner: Boolean(fishGuardOwnerUnread(st)),
-          dayCount,
-          maxDay,
-          minutesSinceLastWake,
-          waitStreak: Number(st.lastWaitStreak) || 0,
-          reason,
-        }, gateCfg);
-        appendAttendShadow({
-          at: new Date().toISOString(),
-          key,
-          reason,
-          p: score.p,
-          verdict: score.verdict,
-          factors: score.factors,
-          inputs: score.inputs,
-          actual: { blocked: false, blockReason: '' },
-        });
-      }
-    } catch (error) {
-      log('[attend-gate] 影子记录异常：', error?.message ?? error);
-    }
+    // [localpatch:attend-gate] 影子：四个闸门都过了，记一条「建议醒、也真的往里走」的样本。
+    // 分数与闸门前的反事实样本同源（computeAttendShadowRecord），所以两批数据可以直接对比。
+    recordAttend(false, '');
     // 防重入：如果该会话已经有一个 DSH turn 在进行中（AI 正在思考/调用工具），
     // 或已有排队/在途 prompt，则不再投递新的候选唤醒，避免“思维链进行中又塞入一个 question 唤醒”。
     if (isConversationBusyV2(key, st)) {
