@@ -200,7 +200,9 @@ Agent = 手（行动层 + 统一工具调度：13 通用工具 + QQ工具 + B站
 | §13 选择性编码（importance < theta 不编码） | ✅ core/memory-card.js selectiveEncoding |
 
 > 注：外层联动（scene/person-archive/encode-modulation/security-gate/retrieval-layers/memory-tier）已作为
-> **纯模块 + 测试**落地；真正接进 memory-card 维护/渲染/编码链路的「接线」仍是后续一步（默认关，零副作用）。
+> **纯模块 + 测试**落地，并由 `src/memory-orchestration.js` 编排门面串成「场景→人物→安全→调制→分层→归层」一个入口；
+> 宿主已做配置门控的**影子接线**（`config.orchestration.enabled`，默认关，跑一遍挂到维护返回值供诊断）。
+> 真正接进**逐会话渲染路径**（renderMemoryCard 每次按场景调编排）仍是最后一步，建议单独做。
 
 ---
 

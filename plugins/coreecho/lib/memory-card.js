@@ -28,6 +28,7 @@ import {
 import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.js?rev=20261203-v12-memory';
 import { readMoodValence } from '../../../core/index.js?rev=20261203-v12-memory';
 import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261203-v12-memory';
+import { orchestrateMemory } from '../../../src/memory-orchestration.js?rev=20261203-v12-memory';
 import { createCoreRuntime } from '../../../runtime/index.js';
 import { DSH_HOME } from './paths.js';
 
@@ -497,6 +498,29 @@ export function runMemoryCardMaintenance({ forceDecay = false, config = memoryCa
     } catch (e) {
       result.userModelError = String(e?.message ?? e);
     }
+    // [localpatch:memory-orchestration] 外层联动编排（诊断/影子模式）。
+    // 默认关（config.orchestration.enabled !== true 时零开销）。开启后按主人 + 私聊场景
+    // 跑一遍 场景→人物→安全→调制→分层→归层，把结果挂到返回值供日志/诊断，暂不改渲染行为。
+    let orchestration = null;
+    try {
+      if (config?.orchestration?.enabled === true) {
+        const records = (result.card?.records ?? []).map((r) => {
+          const t = r.createdAt ? Date.parse(r.createdAt) : NaN;
+          return {
+            id: r.id, weight: r.weight, private: r.private === true, scope: r.scope,
+            ageDays: Number.isFinite(t) ? Math.max(0, (now - t) / 86400000) : 0,
+          };
+        });
+        orchestration = orchestrateMemory({
+          config: { enabled: true, tier: config.orchestration.tier, budget: config.orchestration.budget },
+          sceneInput: { key: 'private:1', isPrivate: true },
+          personInput: { name: config.ownerLabel ?? '土豆', isOwner: true, relationTier: 4, likingNet: 1 },
+          records,
+        });
+      }
+    } catch (e) {
+      result.orchestrationError = String(e?.message ?? e);
+    }
     return {
       ok: true,
       changed: tick.changed,
@@ -510,6 +534,7 @@ export function runMemoryCardMaintenance({ forceDecay = false, config = memoryCa
       status: memoryCardStatusNow(config),
       fullStatus: result.full?.status ?? fullMemoryCardStatus(pathsNow(), config, now),
       userModel,
+      orchestration,
       card: result.card,
     };
   });

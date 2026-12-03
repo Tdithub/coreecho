@@ -1,0 +1,87 @@
+/**
+ * memory-orchestration.js — 外层联动的编排门面（接线层）。
+ *
+ * 把 6 个外层模块按设计稿的优先级顺序串成一个入口，宿主（DSH 插件 / 桌面）只调这一个函数：
+ *   人格(宿主自己拼) → 场景 → 人物档案 → 信息安全 → 三维调制 → 检索分层 → 三层归层。
+ *
+ * 为什么放 src/：core 是纯机制（不可反向依赖 src），而编排需要「宿主才知道」的
+ * scene key / person 身份表 / 注入预算 —— 这些是工程层概念，天然属于 src。
+ *
+ * 配置门控：config.enabled !== true 时零开销，返回 { enabled:false }。
+ */
+import { resolveScene } from './scene.js?rev=20261203-v12-memory';
+import { resolvePersonId, pickPersonArchive } from './person-archive.js?rev=20261203-v12-memory';
+import { securityDecision, recordVisible } from './security-gate.js?rev=20261203-v12-memory';
+import { modulateEmotionByRelation } from './encode-modulation.js?rev=20261203-v12-memory';
+import { composeRetrievalLayers } from './retrieval-layers.js?rev=20261203-v12-memory';
+import { assignMemoryTier, partitionByTier } from './memory-tier.js?rev=20261203-v12-memory';
+
+export const MEMORY_ORCHESTRATION_VERSION = 1;
+
+export const DEFAULT_ORCHESTRATION_CONFIG = Object.freeze({
+  enabled: false,
+  tier: Object.freeze({ activeDays: 7, activeMinW: 1.0, archiveMaxW: 0.3 }),
+  budget: Object.freeze({ stableMaxChars: 2400, recentMaxChars: 2600, totalMaxChars: 5000 }),
+});
+
+export function normalizeOrchestrationConfig(input = {}) {
+  const raw = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
+  return {
+    enabled: raw.enabled === true,
+    tier: raw.tier && typeof raw.tier === 'object' ? raw.tier : DEFAULT_ORCHESTRATION_CONFIG.tier,
+    budget: raw.budget && typeof raw.budget === 'object' ? raw.budget : DEFAULT_ORCHESTRATION_CONFIG.budget,
+  };
+}
+
+/**
+ * 一站式编排：场景 → 人物 → 安全过滤 → 三维调制 → 检索分层 → 三层归层。
+ * @param {object} opts {
+ *   sceneInput: { key, platform, isPrivate, isPet, isDesktop },
+ *   personInput: { qqUin, biliUid, name, aliases, isOwner, relationTier, likingNet, archives },
+ *   records: [],            // 记忆记录（含 weight/ageDays/private/scope）
+ *   emotion: { A, I, R },   // 待调制的三维（可选）
+ *   stable: string[], recent: string[],  // 检索分层原料（可选）
+ *   config: { enabled, tier, budget },
+ * }
+ */
+export function orchestrateMemory(opts = {}) {
+  const cfg = normalizeOrchestrationConfig(opts.config);
+  if (!cfg.enabled) return { enabled: false };
+
+  const scene = resolveScene(opts.sceneInput ?? {});
+  const personInput = opts.personInput ?? {};
+  const personId = resolvePersonId(personInput);
+  const archive = pickPersonArchive(personId, personInput.archives);
+  const relationTier = Math.max(0, Math.min(4, Math.round(Number(personInput.relationTier ?? archive?.relations?.tier ?? 0) || 0)));
+  const likingNet = Math.min(1, Math.max(-1, Number(personInput.likingNet ?? 0) || 0));
+
+  const decision = securityDecision({ scene, isOwner: personInput.isOwner === true, relationTier });
+  const records = Array.isArray(opts.records) ? opts.records : [];
+  const visible = records.filter((r) => recordVisible(r, decision));
+
+  const modulated = opts.emotion
+    ? modulateEmotionByRelation({ emotion: opts.emotion, relationTier, likingNet })
+    : null;
+
+  const layers = composeRetrievalLayers({
+    stable: opts.stable ?? [],
+    recent: opts.recent ?? [],
+    budget: cfg.budget,
+  });
+
+  const tiers = partitionByTier(visible, cfg.tier);
+
+  return {
+    enabled: true,
+    scene,
+    personId,
+    archive,
+    relationTier,
+    likingNet,
+    decision,
+    visible,
+    modulated,
+    layers,
+    tiers,
+  };
+}
