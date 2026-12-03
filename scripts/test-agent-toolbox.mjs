@@ -1,0 +1,75 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { TOOL_LIST, TOOL_NAMES, DANGEROUS_COMMAND_RE, resolveSafePath, runTool } from '../src/agent-toolbox.js';
+
+function memFs(initial = {}) {
+  const store = new Map(Object.entries(initial));
+  const fsMod = {
+    readFileSync: (f, enc) => { if (!store.has(f)) { const e = new Error('ENOENT'); e.code = 'ENOENT'; throw e; } return store.get(f); },
+    writeFileSync: (f, d) => store.set(f, d),
+    appendFileSync: (f, d) => store.set(f, (store.get(f) ?? '') + d),
+    readdirSync: (dir, opts) => Object.keys(initial).filter((k) => k.startsWith(dir + '/') || k === dir).map((k) => ({ name: k, isDirectory: () => false, isFile: () => true })),
+    mkdirSync: () => {},
+    renameSync: (from, to) => { store.set(to, store.get(from)); store.delete(from); },
+    unlinkSync: (f) => store.delete(f),
+    existsSync: (f) => store.has(f),
+  };
+  return { store, fsMod };
+}
+
+test('工具集共 13 个，覆盖文件/终端/网络/JSON/子任务/定时', () => {
+  assert.equal(TOOL_LIST.length, 13);
+  assert.deepEqual(TOOL_NAMES, ['read_file', 'write_file', 'edit_file', 'append_file', 'list_dir', 'grep_file', 'run_command', 'web_fetch', 'http_request', 'parse_json', 'write_json', 'call_llm', 'schedule']);
+});
+
+test('路径越界被拦截，文件工具只能落在 workspaceRoot 内', () => {
+  assert.equal(resolveSafePath('/ws', '/ws/a.txt'), '/ws/a.txt');
+  assert.equal(resolveSafePath('/ws', '../etc/passwd'), null);
+  assert.equal(resolveSafePath('/ws', '/etc/passwd'), null);
+});
+
+test('run_command 拦截危险命令', () => {
+  for (const cmd of ['rm -rf /', 'sudo rm x', 'mkfs.ext4 /dev/sda', 'dd if=/dev/zero', 'shutdown now', 'rm -r x']) {
+    assert.match(cmd, DANGEROUS_COMMAND_RE, `应拦截: ${cmd}`);
+  }
+  assert.doesNotMatch('ls -la', DANGEROUS_COMMAND_RE);
+  assert.doesNotMatch('node scripts/test.mjs', DANGEROUS_COMMAND_RE);
+});
+
+test('文件工具读写改追加都在注入 fs 上，且限界', async () => {
+  const { fsMod } = memFs({});
+  const root = '/ws';
+  const w = await runTool('write_file', { path: '/ws/a.txt', content: 'hello world' }, { fs: fsMod, workspaceRoot: root });
+  assert.equal(w.ok, true);
+  const r = await runTool('read_file', { path: 'a.txt', content: '' }, { fs: fsMod, workspaceRoot: root });
+  assert.equal(r.result, 'hello world');
+  const e = await runTool('edit_file', { path: 'a.txt', old: 'world', new: 'DSH' }, { fs: fsMod, workspaceRoot: root });
+  assert.equal(e.ok, true);
+  assert.equal((await runTool('read_file', { path: 'a.txt' }, { fs: fsMod, workspaceRoot: root })).result, 'hello DSH');
+  const app = await runTool('append_file', { path: 'a.txt', content: '!' }, { fs: fsMod, workspaceRoot: root });
+  assert.equal(app.ok, true);
+  assert.equal(fsMod.readFileSync('/ws/a.txt'), 'hello DSH!');
+  const bad = await runTool('read_file', { path: '../secret' }, { fs: fsMod, workspaceRoot: root });
+  assert.equal(bad.ok, false);
+});
+
+test('JSON 工具解析与序列化', async () => {
+  assert.deepEqual((await runTool('parse_json', { text: '{"a":1}' })).result, { a: 1 });
+  assert.equal((await runTool('parse_json', { text: 'not json' })).ok, false);
+  const { fsMod } = memFs({});
+  const wj = await runTool('write_json', { path: '/ws/o.json', value: { a: 1 } }, { fs: fsMod, workspaceRoot: '/ws' });
+  assert.equal(wj.ok, true);
+  assert.equal(JSON.parse(fsMod.readFileSync('/ws/o.json')).a, 1);
+});
+
+test('call_llm / schedule / run_command 委托注入的依赖', async () => {
+  const llm = await runTool('call_llm', { prompt: 'hi' }, { complete: async () => 'result' });
+  assert.equal(llm.result, 'result');
+  const sched = await runTool('schedule', { when: 'tomorrow', message: 'x' }, { scheduler: async (x) => ({ id: 1, ...x }) });
+  assert.equal(sched.result.id, 1);
+  const exec = await runTool('run_command', { command: 'echo hi' }, { exec: async (c) => ({ stdout: 'hi\n', stderr: '', code: 0 }), workspaceRoot: '/ws' });
+  assert.equal(exec.result.stdout, 'hi\n');
+  const denied = await runTool('run_command', { command: 'rm -rf /' }, { exec: async () => ({ stdout: '', stderr: '', code: 0 }), workspaceRoot: '/ws' });
+  assert.equal(denied.ok, false);
+  assert.match(denied.error, /危险命令/);
+});
