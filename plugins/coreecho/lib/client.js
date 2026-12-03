@@ -1284,14 +1284,6 @@ select.qbw-select option{background:var(--qbw-surface);color:var(--qbw-text)}
       }
     };
     const isOptionalCheck = (c) => c.optional === true || /（可选）$/.test(String(c.name ?? ""));
-    const checkRow = (c) => h(
-      "div",
-      { className: "qbw-kv", key: c.name },
-      h("span", null, `${c.level === "warn" ? "\u26A0\uFE0F" : c.ok ? "\u2713" : "\u2717"} ${c.name}`),
-      h("span", null, `${c.detail ?? ""}${c.fix ? ` \xB7 \u600E\u4E48\u8865\uFF1A${c.fix}` : ""}`)
-    );
-    const requiredChecks = (diag?.checks ?? []).filter((c) => !isOptionalCheck(c));
-    const optionalChecks = (diag?.checks ?? []).filter(isOptionalCheck);
     const shortPath = (raw) => {
       const s = String(raw ?? "");
       if (!s) return "\u2014";
@@ -1308,15 +1300,27 @@ select.qbw-select option{background:var(--qbw-surface);color:var(--qbw-text)}
       }
       clip.writeText(text).then(() => toast("\u2713 \u5DF2\u590D\u5236\u8DEF\u5F84"), () => toast("\u2717 \u590D\u5236\u5931\u8D25\uFF0C\u8BF7\u624B\u52A8\u9009\u4E2D"));
     };
-    const pathRows = Object.entries(diag?.paths ?? {}).map(([k, v]) => {
-      const full = String(v ?? "");
-      return h(
-        "div",
-        { className: "qbw-kv", key: k },
-        h("span", null, k),
-        h("span", { title: full, style: { cursor: "copy" }, onClick: () => copyPath(full) }, shortPath(full))
-      );
-    });
+    const isPathLike = (s) => /[\\/]/.test(s) && s.length > 28;
+    const valueEl = (text) => {
+      const s = String(text ?? "");
+      if (!isPathLike(s)) return h("span", null, s);
+      return h("span", { title: s, style: { cursor: "copy" }, onClick: () => copyPath(s) }, shortPath(s));
+    };
+    const checkGlyph = (c) => c.ok ? "\u2713" : c.level === "warn" || isOptionalCheck(c) ? "\u26A0\uFE0F" : "\u2717";
+    const checkRow = (c) => h(
+      "div",
+      { className: "qbw-kv", key: c.name },
+      h("span", null, `${checkGlyph(c)} ${c.name}`),
+      h("span", null, valueEl(c.detail ?? ""), c.fix ? ` \xB7 \u600E\u4E48\u8865\uFF1A${c.fix}` : "")
+    );
+    const requiredChecks = (diag?.checks ?? []).filter((c) => !isOptionalCheck(c));
+    const optionalChecks = (diag?.checks ?? []).filter(isOptionalCheck);
+    const pathRows = Object.entries(diag?.paths ?? {}).map(([k, v]) => h(
+      "div",
+      { className: "qbw-kv", key: k },
+      h("span", null, k),
+      h("span", null, valueEl(v))
+    ));
     const optionalCard = optionalChecks.length ? h(
       "div",
       { className: "qbw-card" },

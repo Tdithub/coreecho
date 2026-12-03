@@ -56,3 +56,13 @@ json(res, 200, { ok: requiredFailed === 0, requiredFailed, optionalWarn, checks:
 - **不影响主链**：这里的「主链」= 收发消息、语音合成、桥接状态；voxd 仍然必检，掉线照样红。
 - 桌宠那一处：右下角常驻的是 DSH 自带桌宠（`~/.dsh/pet.json` → `display.visible`），窗口窄了它必然压内容。关掉桌宠即可（`display.visible: false` 或在 DSH 设置里关），**不为它给面板加边距**——那是拿主界面去适配一个可关的装饰。
 - 教训：① 可选依赖不该出现在首屏告警里，它要么折叠、要么根本不发告警；② 一长串无空格的路径值，缩略 + 悬停 + 复制比折行有用；③ 健康判定要按「必检项」算，别靠名字里有没有「可选」两个字。
+
+### 追加（同日，第二遍复看之后）
+
+首版把缩略规则只用在「路径」卡，复看时发现**体检项的 detail 里也有长路径**（%USERPROFILE%\coreecho\src\bridge.js、…\tools\bili.mjs、…\char-mw5te5m9\persona.md），照样会断在词中间，只是断点不如路径卡扎眼。于是把规则提出来做成通用件：
+
+- `isPathLike(s)`：`/[\\/]/.test(s) && s.length > 28` —— 只有「像路径且确实长」才缩；短路径（`C:\Users\Muxi\coreecho`，22 字）原样显示，不为了整齐把能读全的值也截掉。
+- `valueEl(text)`：体检 detail 与路径卡共用同一个渲染函数，带 `title` 悬停看全、点一下复制。
+- `checkGlyph(c)`：`c.ok ? "✓" : (c.level === "warn" || isOptionalCheck(c) ? "⚠️" : "✗")` —— 可选组件缺了画 ⚠️ 不画 ✗。它只是「这条没装/没起」，画红叉会让人以为故障；既然已经折进「可选提示」卡，图标也该跟语义一致。
+
+复看结果（706 宽逐屏）：体检卡所有 detail 单行不破词；路径卡 pluginRoot 显示 `…\plugins\coreecho`，qqbotRoot 因不足 28 字保持全路径；可选卡折叠态只占一行标题。

@@ -119,11 +119,6 @@ export function DiagnosticsTab() {
   // 体检项分两档（2026-12-04 窄屏复看）：optional 的（没装的 ffmpeg、没起的本地音色端口这类
   // 可选组件）只算提示，折叠进「可选提示」；其余留在首屏。之前两条黄色提示把首屏占满了。
   const isOptionalCheck = (c) => c.optional === true || /（可选）$/.test(String(c.name ?? ""));
-  const checkRow = (c) => h("div", { className: "qbw-kv", key: c.name },
-    h("span", null, `${c.level === "warn" ? "⚠️" : c.ok ? "✓" : "✗"} ${c.name}`),
-    h("span", null, `${c.detail ?? ""}${c.fix ? ` · 怎么补：${c.fix}` : ""}`));
-  const requiredChecks = (diag?.checks ?? []).filter((c) => !isOptionalCheck(c));
-  const optionalChecks = (diag?.checks ?? []).filter(isOptionalCheck);
   // 长路径在窄屏会断在词中间（"bridge.j" / "s" 这种）。只显示末两段，悬停看全路径，点一下复制。
   const shortPath = (raw) => {
     const s = String(raw ?? "");
@@ -138,12 +133,24 @@ export function DiagnosticsTab() {
     if (!clip?.writeText) { toast("✗ 这个环境不能写剪贴板，请手动选中路径"); return; }
     clip.writeText(text).then(() => toast("✓ 已复制路径"), () => toast("✗ 复制失败，请手动选中"));
   };
-  const pathRows = Object.entries(diag?.paths ?? {}).map(([k, v]) => {
-    const full = String(v ?? "");
-    return h("div", { className: "qbw-kv", key: k },
-      h("span", null, k),
-      h("span", { title: full, style: { cursor: "copy" }, onClick: () => copyPath(full) }, shortPath(full)));
-  });
+  // 体检项的 detail 里也有长路径（%USERPROFILE%\coreecho\src\bridge.js），同样会断词，
+  // 所以缩略不只用在路径卡：任何像路径的长值都按同一套规则收起。
+  const isPathLike = (s) => /[\\/]/.test(s) && s.length > 28;
+  const valueEl = (text) => {
+    const s = String(text ?? "");
+    if (!isPathLike(s)) return h("span", null, s);
+    return h("span", { title: s, style: { cursor: "copy" }, onClick: () => copyPath(s) }, shortPath(s));
+  };
+  // 可选组件缺了画 ⚠️ 不画 ✗：它不是故障，只是「这条没装/没起」。
+  const checkGlyph = (c) => (c.ok ? "✓" : (c.level === "warn" || isOptionalCheck(c) ? "⚠️" : "✗"));
+  const checkRow = (c) => h("div", { className: "qbw-kv", key: c.name },
+    h("span", null, `${checkGlyph(c)} ${c.name}`),
+    h("span", null, valueEl(c.detail ?? ""), c.fix ? ` · 怎么补：${c.fix}` : ""));
+  const requiredChecks = (diag?.checks ?? []).filter((c) => !isOptionalCheck(c));
+  const optionalChecks = (diag?.checks ?? []).filter(isOptionalCheck);
+  const pathRows = Object.entries(diag?.paths ?? {}).map(([k, v]) => h("div", { className: "qbw-kv", key: k },
+    h("span", null, k),
+    h("span", null, valueEl(v))));
   const optionalCard = optionalChecks.length
     ? h("div", { className: "qbw-card" },
         h(Section, { title: `可选提示（${optionalChecks.length}）`, note: "不影响收发主链" }, optionalChecks.map(checkRow)))
