@@ -27,6 +27,7 @@ import {
 } from '../../../core/index.js?rev=20261203-v12-memory';
 import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.js?rev=20261203-v12-memory';
 import { readMoodValence } from '../../../core/index.js?rev=20261203-v12-memory';
+import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261203-v12-memory';
 import { createCoreRuntime } from '../../../runtime/index.js';
 import { DSH_HOME } from './paths.js';
 
@@ -480,6 +481,22 @@ export function runMemoryCardMaintenance({ forceDecay = false, config = memoryCa
     } catch (e) {
       result.forgettingShadowError = String(e?.message ?? e);
     }
+    // [localpatch:user-model] 定期重算“她自己写的用户认知卡”并注入提示词。
+    // 默认关（config.userModel.enabled !== true 时零开销）；开启后从跨会话记录重算、
+    // 原子写 user-model.json，并把渲染块幂等合并进 QQ / B站 提示词文件。
+    let userModel = null;
+    try {
+      if (config?.userModel?.enabled === true) {
+        const um = maintainUserModel({ paths: pathsNow(), card: result.card, config, now, fsMod: fs });
+        if (um.ok) {
+          mergeUserModelIntoPrompt(pathsNow().promptQq, um.qqBlock, fs);
+          mergeUserModelIntoPrompt(pathsNow().promptBili, um.biliBlock, fs);
+          userModel = { entries: um.entries, changed: um.changed };
+        }
+      }
+    } catch (e) {
+      result.userModelError = String(e?.message ?? e);
+    }
     return {
       ok: true,
       changed: tick.changed,
@@ -492,6 +509,7 @@ export function runMemoryCardMaintenance({ forceDecay = false, config = memoryCa
       addedFull: result.full?.added ?? 0,
       status: memoryCardStatusNow(config),
       fullStatus: result.full?.status ?? fullMemoryCardStatus(pathsNow(), config, now),
+      userModel,
       card: result.card,
     };
   });

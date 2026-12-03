@@ -184,6 +184,8 @@ const tests = [
   // [localpatch:three-pillars] 设计稿 v50 三支柱纯函数层（知识图 / 意志 recallFor / 情感多标签）
   // + 价值立场 stance + 上下文连续 + 人格卡候选审查。recall-purpose 引 stance、mind-model 引两者。
   'test-recall-purpose.mjs', 'test-mind-model.mjs', 'test-context-continuity.mjs', 'test-persona-review.mjs', 'test-cognition-line.mjs',
+  // [localpatch:user-model] 用户认知卡：跨会话聚合主人证据，稳定/近期/假设三分，范围阶梯与显式确认慢更新。
+  'test-user-model.mjs', 'test-user-model-maintain.mjs',
   // 分类优先情绪判定：模型只说 label，效价查表（修掉中性话的微负效价噪声）。
   'test-categorical-judge.mjs',
   // 检索回冲（§4.3）：盖到 touchMemories 命中时 W ← W + r·(1−W/W_MAX)，忘得越多回冲越猛（默认关）。
