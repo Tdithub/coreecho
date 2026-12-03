@@ -253,6 +253,16 @@ export function normalizeQuarantine(input = {}) {
   };
 }
 
+/** [localpatch:selective-encoding] §13 选择性编码收口：低于 theta 不编码（默认关）。 */
+export function normalizeSelectiveEncoding(input = {}) {
+  const d = DEFAULT_MEMORY_CARD_CONFIG.selectiveEncoding;
+  const raw = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
+  return {
+    enabled: raw.enabled === true,
+    theta: clampInt(raw.theta, d.theta, 1, 100),
+  };
+}
+
 export const DEFAULT_MEMORY_CARD_CONFIG = Object.freeze({
   enabled: true,
   /** 整张记忆卡（渲染后的 markdown）的软上限；0 = 不限制。超过只告警，不自动删。 */
@@ -303,6 +313,8 @@ export const DEFAULT_MEMORY_CARD_CONFIG = Object.freeze({
     privateGroupLimit: 8,
     privateGroupChars: 700,
   }),
+  // [localpatch:selective-encoding] §13 选择性编码：importance 低于阈值的消息不编码（默认关）。
+  selectiveEncoding: Object.freeze({ enabled: false, theta: 20 }),
   // [localpatch:emotion-weight] 情绪加权记忆（输入侧）。
   // 设计来源：情绪拆 V(效价)/A(唤醒)/I(强度) 三维；**权重只吃非负量**（I/A/R），
   // V 的符号只走检索偏置与抑制通路，绝不乘进权重。W 只做检索排序，不动 importance。
@@ -651,6 +663,8 @@ export function normalizeMemoryCardConfig(input = {}) {
     core: raw.core && typeof raw.core === 'object' && !Array.isArray(raw.core) ? raw.core : {},
     // [localpatch:bridge-cognition-line] 三支柱接线开关。不进白名单则 memoryCard.cognition 整段被吞。
     cognition: normalizeCognitionConfig(raw.cognition),
+    // [localpatch:selective-encoding] §13 选择性编码（必须在白名单里，否则 enabled 读不到）
+    selectiveEncoding: normalizeSelectiveEncoding(raw.selectiveEncoding),
   };
 }
 
@@ -2792,6 +2806,13 @@ export function addMemoryRecord(card, input, config = {}, now = Date.now()) {
   const cfg = normalizeMemoryCardConfig(config);
   const record = makeRecord(input, cfg, now);
   if (!record) return { added: false, record: null };
+  // [localpatch:selective-encoding] §13 选择性编码：importance 低于阈值就不编码（默认关）。
+  if (cfg.selectiveEncoding?.enabled === true) {
+    const theta = Number(cfg.selectiveEncoding.theta);
+    if (Number.isFinite(theta) && (Number(record.importance) || 0) < theta) {
+      return { added: false, record: null, skipped: 'low-salience' };
+    }
+  }
   const duplicate = findDuplicate(card, record);
   if (duplicate) {
     duplicate.lastSeenAt = iso(now);

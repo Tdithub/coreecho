@@ -187,16 +187,20 @@ Agent = 手（行动层 + 统一工具调度：13 通用工具 + QQ工具 + B站
 
 | 设计点 | 状态 |
 |---|---|
-| 时间线 7 天活跃层（显式化） | ⬜ |
-| 向量记忆：索引 → 低活跃存储层 + 语义索引（合并） | ⬜ |
-| W 驱动三层流动（活跃→向量→归档） | ⬜ |
-| 身份/好感 → 三维编码（边④） | ⬜ |
-| 场景/身份/关系 → 信息安全（边⑤） | ⬜ |
-| 检索分层：稳定锚恒定 + 近期按需（边⑧） | ⬜ |
-| 人物档案身份映射 + 认知卡泛化 + 好感统一 personId | ⬜ |
-| 场景层显式 scene 对象 | ⬜ |
+| 时间线 7 天活跃层（显式化） | ⚠️ memory-tier 有 activeDays=7，未接入 memory-card |
+| 向量记忆：索引 → 低活跃存储层 + 语义索引（合并） | ⚠️ memory-tier 有 vector 层，vector-memory.js 未升级 |
+| W 驱动三层流动（活跃→向量→归档） | ✅ src/memory-tier.js（纯模块） |
+| 身份/好感 → 三维编码（边④） | ✅ src/encode-modulation.js（纯模块） |
+| 场景/身份/关系 → 信息安全（边⑤） | ✅ src/security-gate.js（纯模块） |
+| 检索分层：稳定锚恒定 + 近期按需（边⑧） | ✅ src/retrieval-layers.js（纯模块） |
+| 人物档案身份映射 + 认知卡泛化 | ✅ src/person-archive.js（身份归一+按需加载+两张视图） |
+| 场景层显式 scene 对象 | ✅ src/scene.js |
 | Agent 统一工具层（QQ/B站工具注册进同一表） | ⬜ |
-| §14 时间链 + 因果链 + 预测 | ✅ 本轮落地（core/timeline.js） |
+| §14 时间链 + 因果链 + 预测 | ✅ core/timeline.js |
+| §13 选择性编码（importance < theta 不编码） | ✅ core/memory-card.js selectiveEncoding |
+
+> 注：外层联动（scene/person-archive/encode-modulation/security-gate/retrieval-layers/memory-tier）已作为
+> **纯模块 + 测试**落地；真正接进 memory-card 维护/渲染/编码链路的「接线」仍是后续一步（默认关，零副作用）。
 
 ---
 

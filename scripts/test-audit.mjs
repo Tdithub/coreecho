@@ -194,6 +194,10 @@ const tests = [
   'test-agent-runtime.mjs',
   // [localpatch:timeline] 设计稿 §14 时间链/因果链/预测：prev/next 时间链表 + caused_by 因果链 + predict 推演。
   'test-timeline.mjs',
+  // [localpatch:selective-encoding] §13 选择性编码：importance < theta 不编码（默认关）。
+  'test-selective-encoding.mjs',
+  // [localpatch:memory-outer] 记忆外层联动（场景层/人物档案/三维编码/信息安全/检索分层/三层存储）。
+  'test-scene.mjs', 'test-person-archive.mjs', 'test-encode-modulation.mjs', 'test-security-gate.mjs', 'test-retrieval-layers.mjs', 'test-memory-tier.mjs',
   // 分类优先情绪判定：模型只说 label，效价查表（修掉中性话的微负效价噪声）。
   'test-categorical-judge.mjs',
   // 检索回冲（§4.3）：盖到 touchMemories 命中时 W ← W + r·(1−W/W_MAX)，忘得越多回冲越猛（默认关）。
