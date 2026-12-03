@@ -6,7 +6,7 @@
 
 | 日期 | 案例 | 一句话 | 版本 |
 | --- | --- | --- | --- |
-| 2026-12-03 | [后台时不时闪一个控制台窗：缺 windowsHide 的子进程](./2026-12-03-console-window-flash.md) | 宿主是 GUI 进程（没有控制台），漏写 windowsHide 的子进程会让 Windows 新建控制台窗 → 桌面通知 / ffmpeg / netstat / tar / unzip 等 25 处都会闪；统一补参数，纯噪音修复 | 未发布 |
+| 2026-12-03 | [后台时不时闪一个控制台窗：缺 windowsHide 的子进程](./2026-12-03-console-window-flash.md) | 宿主是 GUI 进程（没有控制台），漏写 windowsHide 的子进程会让 Windows 新建控制台窗 → 桌面通知 / ffmpeg / netstat / tar / unzip 等 25 处都会闪；统一补参数，纯噪音修复；另一半来自任务计划的 `powershell.exe`（`-WindowStyle Hidden` 挡不住，改 `wscript.exe` 包一层）。 | 未发布 |
 | 2026-12-03 | [看图跟着对话当前模型走：常量表腐烂而非上游故障](./2026-12-03-vision-follows-conversation-model.md) | 候选表里钉的是 a6api 的 dodo + DODO_API_KEY，配置早换成 api.ideastead.com + GPT_API_KEY：key 取不到就在循环第一行 continue，日志里「三个供应商全失败」其实一个都没调用；改成读 DSH 的 providers 段现生成候选（对话模型→同家→他家，最多 4 个） | 未发布 |
 | 2026-12-03 | [云端 bge-m3 装上了却没用上：环境变量前缀两代不一致](./2026-12-03-embedding-cloud-prefix-mismatch.md) | 插件只发 COREECHO_EMBED_*，装机那份 runtime 包读 SURFCORE_EMBED_*，云端 endpoint/model/space/key 全丢 → 服务退回本地 ollama，报 vector.model-space-mismatch，向量召回实际失效；改成两套前缀同发并回填 5000 条索引 | 待发布 |
 | 2026-12-03 | [1.2.0：把 feat/emotion-v50 并入 dev（17 处冲突怎么解的）](./2026-12-03-emotion-v50-merge.md) | 一边搬路径、一边换令牌：整文件取 theirs 会静默丢掉 llm-line/review-line 的真实接线，git checkout -m 后逐块取才对；令牌统一 20261203-v12-memory | 1.2.0 |

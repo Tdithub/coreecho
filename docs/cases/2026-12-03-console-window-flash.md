@@ -50,3 +50,48 @@ CoreEcho 的运行时宿主是 `DeepSeek Harness.exe`（Electron 风格的 GUI �
 
 - 纯参数补充，无行为变化；出问题回滚只需去掉这些 `windowsHide: true`（不影响功能，只是会重新闪窗）。
 - 覆盖 `src/`（2 文件）、`plugins/coreecho/`（1 文件）、`plugins/coreecho-plus/`（6 文件）。
+
+## 六、追加：第二类来源——任务计划里的 powershell（`-WindowStyle Hidden` 挡不住）
+
+补完 25 处 `windowsHide` 并重启桥接后，用户仍报「刚刚又突然闪了」。换成窗口级探针
+（`state/win-flash-watch2.ps1`：每 100ms `EnumWindows` 枚举全部可见顶层窗口，记录
+APPEAR/GONE、class、pid、存活毫秒，并过滤 `DummyDWMListenerWindow` / `Shell_TrayWnd` /
+`WorkerW` 等系统噪音类）后抓到了确凿证据：
+
+| 时刻 | 存活 | pid | class |
+| --- | --- | --- | --- |
+| 08:40:01 | 359ms | — | ConsoleWindowClass |
+| 08:45:01.766 | 618ms | 142396 | ConsoleWindowClass |
+| 08:50:01.776 | 259ms | 143212 | ConsoleWindowClass |
+
+- **周期**：每 5 分钟一次，固定在整 5 分钟的 `:01–:02`。
+- **父进程**：pid 142396 的 ppid = **1668 svchost.exe（任务计划服务）**。
+- **命令行**：`powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "C:\Users\Muxi\.hindsight\watchdog.ps1"`。
+
+根因和上一节同源但更狠：**`-WindowStyle Hidden` 是进程起来之后才隐藏窗口的**，
+控制台窗口在这之前已经创建并显示过一帧——所以「带 Hidden」并不等于「不建窗口」。
+
+修法：让 **wscript.exe**（本身没有控制台）用 `WScript.Shell.Run(cmd, 0, True)`
+（第二个参数 0 = SW_HIDE）去调 powershell，控制台从头到尾不存在。两个任务的动作改成
+`C:\Windows\System32\wscript.exe "<vbs>"`：
+
+| 任务 | 启动器 | 目标脚本 |
+| --- | --- | --- |
+| `Hindsight Daemon Watchdog`（每 5 分钟） | `%USERPROFILE%\.hindsight\watchdog-hidden.vbs` | `.hindsight\watchdog.ps1` |
+| `SurfCore Daily Backup`（每天 0 点） | `%USERPROFILE%\.dsh\surfcore\scripts\backup\daily-backup-hidden.vbs` | `daily-backup.ps1` |
+
+启动器的可复现副本与重新应用步骤收在 [`scripts/windows/`](../../scripts/windows/README.md)；
+`Hindsight Daemon Watchdog` 的原始任务 XML 备份在 `state/hindsight-watchdog-task-backup.xml`。
+
+验证：
+
+- 手动 `Start-ScheduledTask` 与 08:55:02 的定时运行，探针日志里**均无** `ConsoleWindowClass` 记录。
+- `Get-ScheduledTaskInfo`：`LastRunTime 08:55:55`、`LastTaskResult 0`、`NextRunTime 09:00:00`
+  → 任务本身照常成功，只是不再建窗口。
+- `hindsight-api`（pid 115840）与它带的 python 子进程全部健在，`~/.hindsight/watchdog.log`
+  最后写于 2026-11-30 15:51（该脚本平时无事不写日志）。
+- 在 `~/.hindsight` 递归搜 `Register-ScheduledTask|schtasks|Daemon Watchdog` 只命中
+  `watchdog.ps1` 第一行的注释 → 没有安装器会重建这个任务，手改不会被覆盖回去。
+
+**给以后的话**：新增任何「定时跑 powershell」的计划任务，都要照这个模式包一层 wscript；
+`-WindowStyle Hidden` 只能让窗口「很快消失」，不能让它「不出现」。
