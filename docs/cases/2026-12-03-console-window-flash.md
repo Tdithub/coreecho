@@ -95,3 +95,21 @@ APPEAR/GONE、class、pid、存活毫秒，并过滤 `DummyDWMListenerWindow` / 
 
 **给以后的话**：新增任何「定时跑 powershell」的计划任务，都要照这个模式包一层 wscript；
 `-WindowStyle Hidden` 只能让窗口「很快消失」，不能让它「不出现」。
+
+## 七、第三类来源：QQ 客户端自己起的 powershell（非本项目代码，未改）
+
+闪窗修完两轮后，6 小时窗口级探针里还剩一类固定节拍：**整点过 12–14 秒**，父进程是 `QQ.exe`。
+
+| 时刻 | pid | ppid / 父进程 | 命令行 |
+| --- | --- | --- | --- |
+| 09:00:14 | 143700 | 14528 / QQ.exe | `powershell "Get-CimInstance -ClassName Win32_LogicalDisk \| Select-Object Caption, FreeSpace, Size"` |
+| 10:00:13 | 104980 | 14528 / QQ.exe | 同上 |
+| 11:00:12 | 145632 | 14528 / QQ.exe | 同上 |
+| 12:00:13 | 144684 | 14528 / QQ.exe | 同上 |
+| 13:00:14 | 144720 | 14528 / QQ.exe | 同上 |
+| 14:00:13 | 143284 | 14528 / QQ.exe | 同上 |
+
+- 每小时一次，只查 `Caption / FreeSpace / Size`（盘符与剩余空间），探针里 `win=` 为空 = 抓到的时候窗口已消失（存活极短）。
+- 本仓库全库搜 `Win32_LogicalDisk` **0 命中**（`src/`、`core/`、`plugins/`、`.dsh/surfcore`、`.hindsight`、DSH 安装目录、`~/.windows-mcp` 全无），所以**这不是我们发的**：是 QQ 自己的计划/遥测任务借 `QQ.exe` 当父进程拉起。
+- 结论：不在本项目可改范围。要消掉只有两条路——忍（每次约 0.2–0.5 秒），或者在 QQ 设置里关掉相关统计/计划任务。**我们没有替用户改第三方客户端。**
+- 排查手法留档：`state/console-watch2.ps1` 除了记命令行，还记 `ppid/父进程名/窗口句柄`（v2），这次就是靠 `ppid=14528/QQ.exe` 一眼定位到归属，而不是去翻代码。
