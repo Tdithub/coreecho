@@ -98,3 +98,47 @@ export async function readDiaryTool(args = {}, deps = {}) {
   if (!out.ok) return { ok: false, error: out.error };
   return { ok: true, result: renderDiary(out.entries, { limit: args?.limit, maxChars: args?.maxChars ?? 2000 }), meta: { path: out.path, count: out.entries.length } };
 }
+
+/**
+ * 日记冲动（软信号）：算「现在值不值得写一笔」，只做提示、不替她写。
+ * 写不写仍是她的决定——这个函数只把「有值得记的事」这个念头递到她面前。
+ */
+export const DEFAULT_DIARY_IMPULSE = Object.freeze({
+  strongEmotionThreshold: 0.6,        // 心境/情绪强度超过此值 → 冲动
+  importantEventThreshold: 60,        // 今天有 importance ≥ 此值的记忆 → 值得记
+  minIntervalMs: 6 * 3600 * 1000,     // 距上次写日记至少这么久才再提醒
+  eveningHour: 21,                    // 晚 21 点后算「睡前/夜深」
+  worthThreshold: 0.5,                // score ≥ 此值 → worthWriting
+});
+
+export function diaryImpulse({ mood = 0, recentRecords = [], lastDiaryAt = 0, now = Date.now(), config = DEFAULT_DIARY_IMPULSE } = {}) {
+  const c = { ...DEFAULT_DIARY_IMPULSE, ...(config && typeof config === 'object' ? config : {}) };
+  const reasons = [];
+  let score = 0;
+  const moodAbs = Math.abs(Number(mood) || 0);
+  if (moodAbs >= c.strongEmotionThreshold) { score += 0.4; reasons.push('强情绪'); }
+
+  const dayStart = new Date(now).setHours(0, 0, 0, 0);
+  const list = Array.isArray(recentRecords) ? recentRecords : [];
+  const today = list.filter((r) => (Date.parse(r?.createdAt) || 0) >= dayStart);
+  const important = today.filter((r) => (Number(r?.importance) || 0) >= c.importantEventThreshold);
+  const emotional = today.filter((r) => (Number(r?.eIntensity) || 0) >= c.strongEmotionThreshold);
+  if (important.length) { score += 0.4; reasons.push(`重要事件 ${important.length} 件`); }
+  else if (emotional.length) { score += 0.2; reasons.push(`情绪波动 ${emotional.length} 次`); }
+
+  const sinceLast = Math.max(0, (Number(now) || Date.now()) - (Number(lastDiaryAt) || 0));
+  if (sinceLast >= c.minIntervalMs) { score += 0.1; reasons.push('距上次已有一段'); }
+  const hour = new Date(now).getHours();
+  if (hour >= c.eveningHour || hour < 5) { score += 0.1; reasons.push('睡前/夜深'); }
+
+  score = Math.min(1, Math.round(score * 100) / 100);
+  const worthWriting = score >= c.worthThreshold;
+  return { worthWriting, score, reasons, sinceLastMs: sinceLast, todayImportant: important.length, todayEmotional: emotional.length };
+}
+
+/** 把冲动渲染成一句提示，递到她面前（不命令、只提示）。 */
+export function diaryPromptHint(impulse) {
+  if (!impulse || impulse.worthWriting !== true) return '';
+  const why = Array.isArray(impulse.reasons) && impulse.reasons.length ? `（${impulse.reasons.join(' + ')}）` : '';
+  return `你现在有写日记的冲动吗${why}？如果想，就用 write_diary 记一笔；不想写也可以不写。`;
+}

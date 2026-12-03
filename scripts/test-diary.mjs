@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveDiaryPath, normalizeDiaryEntry, readDiary, appendDiaryEntry, renderDiary, writeDiaryTool, readDiaryTool } from '../src/diary.js';
+import { resolveDiaryPath, normalizeDiaryEntry, readDiary, appendDiaryEntry, renderDiary, writeDiaryTool, readDiaryTool, diaryImpulse, diaryPromptHint } from '../src/diary.js';
 
 function memFs() {
   const store = new Map();
@@ -48,4 +48,23 @@ test('渲染 + 工具契约', async () => {
   assert.match(r.result, /想写就写/);
   const empty = await writeDiaryTool({ text: '  ' }, { dir, fs });
   assert.equal(empty.ok, false);
+});
+
+test('日记冲动：强情绪/重要事件触发软信号，平静无事则沉默', () => {
+  const now = new Date('2026-12-04T22:00:00').getTime();
+  const strong = diaryImpulse({
+    mood: 0.8,
+    recentRecords: [{ importance: 80, createdAt: new Date(now - 1000).toISOString() }],
+    lastDiaryAt: now - 8 * 3600 * 1000,
+    now,
+  });
+  assert.equal(strong.worthWriting, true);
+  assert.ok(strong.reasons.includes('强情绪'));
+
+  const quiet = diaryImpulse({ mood: 0.1, recentRecords: [], lastDiaryAt: now, now });
+  assert.equal(quiet.worthWriting, false);
+
+  const hint = diaryPromptHint(strong);
+  assert.match(hint, /写日记/);
+  assert.equal(diaryPromptHint(quiet), '');
 });

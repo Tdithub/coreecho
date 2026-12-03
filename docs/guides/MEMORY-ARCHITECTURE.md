@@ -298,3 +298,5 @@ src/diary.js       本子 + 笔：readDiary / appendDiaryEntry / renderDiary + w
 - 写日记的「动机」来自已有机理（purpose-engine / spontaneity / IMPULSE_PROB），不新造；
   写日记的「动作」是 writeDiaryTool / readDiaryTool —— 已**挂进 agent-toolbox**（13 通用 + 2 日记 = 15 工具），
   她经 `createAgent.tool('write_diary', …)` 随时可调，宿主注入 fs/diaryDir/now。
+- 「时机」是软信号不是定时器：`diaryImpulse`（强情绪/重要事件/距上次时长/睡前）算出
+  `worthWriting`，`diaryPromptHint` 渲染成一句提示递到她面前——写不写仍由她决定。
