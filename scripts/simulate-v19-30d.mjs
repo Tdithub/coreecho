@@ -29,6 +29,12 @@ const argOf = (name, fallback) => {
 };
 const DAYS = Math.max(1, Math.min(365, Number(argOf('days', 30)) || 30));
 const SEED = Number(argOf('seed', 20261122)) || 20261122;
+// [localpatch:v23] 卡片容量：默认沿用 normalizeMemoryCardConfig 的 600；
+//   实机是 2000，长跑要用 --maxRecords 2000 才贴近真实触顶时间。
+const MAX_RECORDS = Math.max(0, Number(argOf('maxRecords', 0)) || 0);
+// [localpatch:v23] 每天新事件条数：默认 8~14（原压测口径）；
+//   --perDay N 用来贴实机流量（本机真卡 28 天 2000 条 ≈ 71/天）。
+const PER_DAY = Math.max(0, Number(argOf('perDay', 0)) || 0);
 const VERBOSE = args.includes('--verbose');
 
 // ── 确定性 PRNG（mulberry32），让模拟可复现 ─────────────────────────────
@@ -111,6 +117,7 @@ const CONFIG = normalizeMemoryCardConfig({
   rerank: { enabled: true },
   reconsolidation: { enabled: true },
 });
+if (MAX_RECORDS) CONFIG.maxRecords = MAX_RECORDS;
 
 const metrics = {
   days: [],
@@ -124,7 +131,7 @@ const metrics = {
 function violation(msg) { metrics.violations.push(`[day ${metrics.days.length + 1}] ${msg}`); }
 
 // ── 主循环 ────────────────────────────────────────────────────────────
-console.log(`${DAYS} 天模拟：days=${DAYS} seed=${SEED} tmp=${tmp}`);
+console.log(`${DAYS} 天模拟：days=${DAYS} seed=${SEED} maxRecords=${CONFIG.maxRecords}${PER_DAY ? ` perDay≈${PER_DAY}` : ''} tmp=${tmp}`);
 console.log(`配置：emotionWeight/fade/satiation/peakEnd/spacing/recharge 全开，forgetting 实跑，assoc/schema/liking/metacognition 开`);
 
 // 累积「已进卡」的事件，供后续天次重复提及（触发间隔/回冲/检索）
@@ -134,8 +141,10 @@ let prevRecords = 0;
 for (let day = 0; day < DAYS; day += 1) {
   const now = DAY0 + day * DAY_MS + 20 * 3600_000; // 每天 20:00 维护
   const inboxLines = [];
-  // 每天 8~14 条新事件
-  const nNew = Math.floor(range(8, 15));
+  // 每天 8~14 条新事件（--perDay N 时改为 N×[0.7,1.3]，贴实机流量）
+  const nNew = PER_DAY
+    ? Math.max(1, Math.round(range(PER_DAY * 0.7, PER_DAY * 1.3)))
+    : Math.floor(range(8, 15));
   for (let i = 0; i < nNew; i += 1) {
     const ev = makeEvent(day, i);
     inboxLines.push(JSON.stringify(ev));
@@ -222,6 +231,10 @@ for (let day = 0; day < DAYS; day += 1) {
 
   const stale = records.filter((r) => r.forgetState === 'forgotten').length;
   const fading = records.filter((r) => r.forgetState === 'fading').length;
+  // [localpatch:v23] 可淘汰池：pinned / isInitial / owner 重要 之外的那部分。
+  //   实机 2000 条里只有 390 条（19.5%）可淘汰；模拟里这个比例决定「触顶后挤得动多少」。
+  const evictable = records.filter((r) => !r.pinned && !r.isInitial).length;
+  const initial = records.filter((r) => r.isInitial).length;
   metrics.totalForgotten = Math.max(metrics.totalForgotten, stale);
   metrics.totalFading = Math.max(metrics.totalFading, fading);
 
@@ -233,16 +246,17 @@ for (let day = 0; day < DAYS; day += 1) {
     fading, forgotten: stale, layeredCount,
     renderedChars: rendered.length,
     hydrated: addedNow,
+    evictable, initial,
   });
 
   if (VERBOSE || day === 0 || day === DAYS - 1) {
     const d = metrics.days[metrics.days.length - 1];
-    console.log(`day ${String(d.day).padStart(3)}  记录=${String(d.records).padStart(4)}  W=[${d.minW},${d.maxW}]  fading=${d.fading} forgotten=${d.forgotten}  注入=${d.layeredCount}条/${d.renderedChars}字  进卡=${d.hydrated}`);
+    console.log(`day ${String(d.day).padStart(3)}  记录=${String(d.records).padStart(4)}  W=[${d.minW},${d.maxW}]  fading=${d.fading} forgotten=${d.forgotten}  注入=${d.layeredCount}条/${d.renderedChars}字  进卡=${d.hydrated}  可淘汰=${d.evictable}`);
   }
   // 月度快照：一年模拟只看首尾会漏掉「什么时候触顶、什么时候开始挤掉旧记忆」
   if ((day + 1) % 30 === 0 || day === DAYS - 1) {
     const d = metrics.days[metrics.days.length - 1];
-    console.log(`  ── 第 ${d.day} 天：记录=${d.records} 累计进卡=${metrics.totalAdded} 累计淘汰=${metrics.totalEvicted} fading=${d.fading} forgotten=${d.forgotten} 注入=${d.layeredCount}条/${d.renderedChars}字`);
+    console.log(`  ── 第 ${d.day} 天：记录=${d.records} 累计进卡=${metrics.totalAdded} 累计淘汰=${metrics.totalEvicted} 初始=${d.initial} 可淘汰=${d.evictable}（${((d.evictable / Math.max(1, d.records)) * 100).toFixed(1)}%） fading=${d.fading} forgotten=${d.forgotten} 注入=${d.layeredCount}条/${d.renderedChars}字`);
   }
 }
 
