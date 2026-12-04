@@ -63,8 +63,8 @@ archive 层 已忘 → 归档 JSONL，不注入不检索
 | 开关 | 位置 | 默认 | 开启后 |
 | --- | --- | --- | --- |
 | `orchestration.enabled` | `memoryCard.orchestration` | false | 外层联动编排影子（场景→人物→安全→调制→分层→归层） |
-| `tier.enabled` | `memoryCard.tier` | false | W 分流：提示词只含 active 层 |
-| `selectiveEncoding.enabled` | `memoryCard.selectiveEncoding` | false | §13 低重要度消息不落卡 |
+| `tier.enabled` | `memoryCard.tier` | false | W 分流：提示词只含 active 层（默认 activeMinW=0.5） |
+| `selectiveEncoding.enabled` | `memoryCard.selectiveEncoding` | false | §13 低显著度消息不落卡（salience 0~1 < theta=0.3，需宿主传 input.salience） |
 | `encodeModulation.enabled` | `memoryCard.encodeModulation` | false | 边④：身份+好感→R/A 编码 |
 | `wakeDecision.enabled` | `socialV2.wakeDecision` | false | 醒/睡 LLM 决策（shadow 档；shadow=false 转否决闸） |
 | `tier` | `vectorMemory.tier` | ''（全部） | 配 `'vector'` 后向量只检索低活跃层 |

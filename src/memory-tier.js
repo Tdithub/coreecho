@@ -14,7 +14,7 @@ export const MEMORY_TIER_VERSION = 2;
 
 export const DEFAULT_TIER_CONFIG = Object.freeze({
   activeDays: 7,       // 活跃时间线窗口（天）
-  activeMinW: 1.0,     // 活跃期内权重低于此值也降层
+  activeMinW: 0.5,     // 活跃期内权重低于此值也降层（0.5：实测 2000 条只砍 33，比 1.0 合理）
   archiveMaxW: 0.3,    // 权重跌破此值 → 归档
 });
 

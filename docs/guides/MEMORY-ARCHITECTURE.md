@@ -202,7 +202,7 @@ Agent = 手（行动层 + 统一工具调度：13 通用工具 + QQ工具 + B站
 | 安全总闸（一键全断 + 自动熔断） | ✅ src/emergency-switch.js |
 | 静默降级日志 | ✅ src/degradation-log.js |
 | §14 时间链 + 因果链 + 预测 | ✅ core/timeline.js |
-| §13 选择性编码（importance < theta 不编码） | ✅ core/memory-card.js selectiveEncoding |
+| §13 选择性编码（salience < theta 不编码） | ✅ core/memory-card.js selectiveEncoding（input.salience，0~1） |
 | 舍入陷阱（weight 卡 θ2 永不 forgotten） | ✅ core/forgetting-curve.js round→floor |
 
 > 注：外层联动（scene/person-archive/encode-modulation/security-gate/retrieval-layers/memory-tier）已作为
@@ -233,7 +233,7 @@ salience < SALIENCE_THETA → 略过，不编码（选择性编码）
 ```
 
 - salience 计算 + 阈值：src/attention-gate.js（§9 7因子）+ src/perceive.js + src/brainline.js ✅
-- 「salience < theta → 不编码」已接进 makeRecord：core/memory-card.js `selectiveEncoding`（importance < theta 跳过，默认关）✅
+- 「salience < theta → 不编码」已接进 makeRecord：core/memory-card.js `selectiveEncoding`（**input.salience** < theta 跳过，salience 0~1、theta 默认 0.3，默认关）✅
 
 **§14 时间、因果与预测 —— 本轮补上 ✅（core/timeline.js）**
 

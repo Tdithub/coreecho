@@ -265,13 +265,13 @@ export function normalizeEncodeModulation(input = {}) {
   };
 }
 
-/** [localpatch:selective-encoding] §13 选择性编码收口：低于 theta 不编码（默认关）。 */
+/** [localpatch:selective-encoding] §13 选择性编码收口：salience < theta 不编码（默认关）。 */
 export function normalizeSelectiveEncoding(input = {}) {
   const d = DEFAULT_MEMORY_CARD_CONFIG.selectiveEncoding;
   const raw = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
   return {
     enabled: raw.enabled === true,
-    theta: clampInt(raw.theta, d.theta, 1, 100),
+    theta: clamp(Number.isFinite(Number(raw.theta)) ? Number(raw.theta) : d.theta, 0, 1),
   };
 }
 
@@ -325,8 +325,8 @@ export const DEFAULT_MEMORY_CARD_CONFIG = Object.freeze({
     privateGroupLimit: 8,
     privateGroupChars: 700,
   }),
-  // [localpatch:selective-encoding] §13 选择性编码：importance 低于阈值的消息不编码（默认关）。
-  selectiveEncoding: Object.freeze({ enabled: false, theta: 20 }),
+  // [localpatch:selective-encoding] §13 选择性编码：salience（感知显著度 0~1）低于阈值不编码（默认关）。
+  selectiveEncoding: Object.freeze({ enabled: false, theta: 0.3 }),
   // [localpatch:encode-modulation] 边④：身份 + 好感 → 三维编码（R↑亲近 / A↑威胁）。默认关。
   encodeModulation: Object.freeze({ enabled: false, rRelation: 0.2, rLiking: 0.2, aThreat: 0.3 }),
   // [localpatch:emotion-weight] 情绪加权记忆（输入侧）。
@@ -2840,7 +2840,11 @@ export function addMemoryRecord(card, input, config = {}, now = Date.now()) {
   // [localpatch:selective-encoding] §13 选择性编码：importance 低于阈值就不编码（默认关）。
   if (cfg.selectiveEncoding?.enabled === true) {
     const theta = Number(cfg.selectiveEncoding.theta);
-    if (Number.isFinite(theta) && (Number(record.importance) || 0) < theta) {
+    // §13 设计稿：salience < SALIENCE_THETA → 略过。salience 是感知层（attention-gate）的 0~1 量，
+    // 由调用方经 input.salience 注入（perceive 已算好）；不是记录字段 importance（37~100，量纲不同）。
+    // 没传 salience（旧调用方）时不筛——宁可多记，不能拿错量去挡。
+    const salience = Number.isFinite(Number(input.salience)) ? Number(input.salience) : null;
+    if (salience != null && salience < theta) {
       return { added: false, record: null, skipped: 'low-salience' };
     }
   }
