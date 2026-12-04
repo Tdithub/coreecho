@@ -253,6 +253,18 @@ export function normalizeQuarantine(input = {}) {
   };
 }
 
+/** [localpatch:encode-modulation] 边④收口：身份+好感→三维（默认关）。 */
+export function normalizeEncodeModulation(input = {}) {
+  const d = DEFAULT_MEMORY_CARD_CONFIG.encodeModulation;
+  const raw = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
+  return {
+    enabled: raw.enabled === true,
+    rRelation: clamp(Number.isFinite(Number(raw.rRelation)) ? Number(raw.rRelation) : d.rRelation, 0, 1),
+    rLiking: clamp(Number.isFinite(Number(raw.rLiking)) ? Number(raw.rLiking) : d.rLiking, 0, 1),
+    aThreat: clamp(Number.isFinite(Number(raw.aThreat)) ? Number(raw.aThreat) : d.aThreat, 0, 1),
+  };
+}
+
 /** [localpatch:selective-encoding] §13 选择性编码收口：低于 theta 不编码（默认关）。 */
 export function normalizeSelectiveEncoding(input = {}) {
   const d = DEFAULT_MEMORY_CARD_CONFIG.selectiveEncoding;
@@ -315,6 +327,8 @@ export const DEFAULT_MEMORY_CARD_CONFIG = Object.freeze({
   }),
   // [localpatch:selective-encoding] §13 选择性编码：importance 低于阈值的消息不编码（默认关）。
   selectiveEncoding: Object.freeze({ enabled: false, theta: 20 }),
+  // [localpatch:encode-modulation] 边④：身份 + 好感 → 三维编码（R↑亲近 / A↑威胁）。默认关。
+  encodeModulation: Object.freeze({ enabled: false, rRelation: 0.2, rLiking: 0.2, aThreat: 0.3 }),
   // [localpatch:emotion-weight] 情绪加权记忆（输入侧）。
   // 设计来源：情绪拆 V(效价)/A(唤醒)/I(强度) 三维；**权重只吃非负量**（I/A/R），
   // V 的符号只走检索偏置与抑制通路，绝不乘进权重。W 只做检索排序，不动 importance。
@@ -665,6 +679,8 @@ export function normalizeMemoryCardConfig(input = {}) {
     cognition: normalizeCognitionConfig(raw.cognition),
     // [localpatch:selective-encoding] §13 选择性编码（必须在白名单里，否则 enabled 读不到）
     selectiveEncoding: normalizeSelectiveEncoding(raw.selectiveEncoding),
+    // [localpatch:encode-modulation] 边④（必须在白名单里，否则 enabled 读不到）
+    encodeModulation: normalizeEncodeModulation(raw.encodeModulation),
     // [localpatch:memory-orchestration] 编排开关（白名单透传：核心不归一，宿主用 normalizeOrchestrationConfig 归一）。
     // 不写进白名单，config.orchestration 会被整段吞掉 → 宿主影子块读不到 → 与 recordFilter 两处不一致。
     orchestration: raw.orchestration && typeof raw.orchestration === 'object' && !Array.isArray(raw.orchestration) ? raw.orchestration : {},
@@ -2688,6 +2704,18 @@ function makeRecord(input, config, now) {
   // [localpatch:neutral-zero-valence] 中性归零：模型给中性日常话的微小效价不许落卡
   // （好感 net / 抑制项都会把它放大，见 zeroNeutralValence 的注释）。
   emo = zeroNeutralValence(emo);
+  // [localpatch:encode-modulation] 边④：身份 + 好感 → 三维编码（R↑亲近 / A↑威胁）。默认关。
+  // 关系档位(0..4)越高、好感越正 → 关联度 R 越强（记得牢）；好感越负 → 唤醒 A 越强（抓注意）。
+  // 由调用方把 relationTier / likingNet 作为 input 传进来（宿主算好后注入），核心不自己算关系/好感。
+  if (cfg.encodeModulation?.enabled === true && emo) {
+    const tier = clamp(Number(input.relationTier) || 0, 0, 4) / 4;
+    const like = clamp(Number(input.likingNet) || 0, -1, 1);
+    const m = cfg.encodeModulation;
+    // 内部 emo 用短名 R/A（computeWeight0 读 scored.R / scored.A）。
+    const R2 = clamp(Number(emo.R) + m.rRelation * tier + m.rLiking * Math.max(0, like), 0, 1);
+    const A2 = clamp(Number(emo.A) + m.aThreat * Math.max(0, -like), 0, 1);
+    emo = { ...emo, R: R2, A: A2, modulated: true };
+  }
   const weight = emo ? computeWeight0(emo, cfg) : 0;
   // [localpatch:metacognition] 元认知：每条记忆都带「知识来源 + 置信度」（大纲 §10）。
   // 来源是纯规则分类（亲历 / 推断 / 转述），置信度初值按来源查表；字段始终落盘。

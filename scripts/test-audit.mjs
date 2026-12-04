@@ -210,6 +210,8 @@ const tests = [
   'test-wake-local.mjs',
   // [localpatch:info-flow] 终端信息流：场景+时间+来源+人格场景+工具策略。
   'test-info-flow.mjs',
+  // [localpatch:encode-modulation] 边④三维编码接线（身份+好感→R/A）。
+  'test-encode-modulation-wiring.mjs',
   // 分类优先情绪判定：模型只说 label，效价查表（修掉中性话的微负效价噪声）。
   'test-categorical-judge.mjs',
   // 检索回冲（§4.3）：盖到 touchMemories 命中时 W ← W + r·(1−W/W_MAX)，忘得越多回冲越猛（默认关）。
