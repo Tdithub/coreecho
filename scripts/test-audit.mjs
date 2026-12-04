@@ -216,6 +216,8 @@ const tests = [
   'test-tool-registry.mjs',
   // [localpatch:vector-tier] 向量低活跃存储层：tier 透传 + 检索过滤。
   'test-vector-tier.mjs',
+  // [localpatch:round-trap] 舍入陷阱修复：权重能跌破 θ2 到达 forgotten。
+  'test-round-trap.mjs',
   // 分类优先情绪判定：模型只说 label，效价查表（修掉中性话的微负效价噪声）。
   'test-categorical-judge.mjs',
   // 检索回冲（§4.3）：盖到 touchMemories 命中时 W ← W + r·(1−W/W_MAX)，忘得越多回冲越猛（默认关）。
