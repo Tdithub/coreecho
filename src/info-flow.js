@@ -54,3 +54,17 @@ export function sceneToolPolicy(scene) {
   };
   return (tool) => allow(String(tool?.category ?? 'generic'));
 }
+
+/**
+ * 按场景过滤工具列表（含 QQ/B站 工具面 + 通用工具）。返回 { allowed, denied, policy } 供诊断。
+ * tool.category 约定：'generic'（通用）/ 'qq' / 'bili' / 'search' / 'cua'；缺省按 generic。
+ */
+export function filterToolsByScene(scene, tools) {
+  const policy = sceneToolPolicy(scene);
+  const list = Array.isArray(tools) ? tools : [];
+  return {
+    allowed: list.filter(policy),
+    denied: list.filter((t) => !policy(t)),
+    policy,
+  };
+}

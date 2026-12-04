@@ -13328,7 +13328,7 @@ const askWaiters = new Map(); // key -> { qq, at }
     const lastText = String(lastUnread?.text ?? '');
     if (!lastText) return;
     const complete = buildLocalComplete({ endpoint, model });
-    decideWake({ message: lastText, complete, config: { enabled: true, shadow: wc.shadow !== false } })
+    decideWake({ message: lastText, key, complete, config: { enabled: true, shadow: wc.shadow !== false } })
       .then((d) => log(`[wake-decision] ${key}（${reason}）LLM：${d.wake === true ? '醒' : d.wake === false ? '不醒' : '无法判断'}（${String(d.answer ?? '').slice(0, 40)}）`))
       .catch((e) => log('[wake-decision] 影子异常：', e?.message ?? e));
   }
@@ -13375,7 +13375,7 @@ const askWaiters = new Map(); // key -> { qq, at }
       const lastText = String(lastUnread?.text ?? '');
       if (model && lastText) {
         try {
-          const d = await decideWake({ message: lastText, complete: buildLocalComplete({ endpoint, model }), config: { enabled: true, shadow: false } });
+          const d = await decideWake({ message: lastText, key, complete: buildLocalComplete({ endpoint, model }), config: { enabled: true, shadow: false } });
           if (d.wake === false) {
             recordAttend(true, 'llm-veto');
             return;

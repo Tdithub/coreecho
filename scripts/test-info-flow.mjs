@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveInfoFlow, sceneToolPolicy } from '../src/info-flow.js';
+import { resolveInfoFlow, sceneToolPolicy, filterToolsByScene } from '../src/info-flow.js';
 
 test('信息流解析：场景 + 人格场景 + 安全 + 时间', () => {
   const f = resolveInfoFlow({ key: 'private:123', platform: 'qq', message: '在吗', now: 1700000000000, isOwner: true, relationTier: 4, source: 'qq' });
@@ -32,4 +32,16 @@ test('场景 → 工具策略：群聊只 qq+通用，B站只 bili+通用，桌�
   const priv = sceneToolPolicy({ venue: 'qq-private' });
   assert.equal(priv({ category: 'search' }), true);
   assert.equal(priv({ category: 'bili' }), false, '私聊不能用 B站工具');
+});
+
+test('按场景过滤工具列表：群聊只留 qq+通用，其余进 denied', () => {
+  const tools = [
+    { name: 'qq_send_message', category: 'qq' },
+    { name: 'read_file', category: 'generic' },
+    { name: 'bili_comment', category: 'bili' },
+    { name: 'web_search', category: 'search' },
+  ];
+  const out = filterToolsByScene({ venue: 'qq-group' }, tools);
+  assert.deepEqual(out.allowed.map((t) => t.name).sort(), ['qq_send_message', 'read_file']);
+  assert.deepEqual(out.denied.map((t) => t.name), ['bili_comment', 'web_search']);
 });
