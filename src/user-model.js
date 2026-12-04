@@ -78,6 +78,8 @@ export function normalizeUserModel(raw) {
     evidenceIds: (Array.isArray(e?.evidenceIds) ? e.evidenceIds : []).map(String).filter(Boolean).slice(0, 50),
     scope: ['qq', 'bili', 'shared', 'pet', 'global'].includes(e?.scope) ? e.scope : 'global',
     source: String(e?.source ?? 'derived').slice(0, 20),
+    // 逐字引文：设计里「引文必须来自记忆原文」的凭据，读写往返不能丢（2026-12-04 修）。
+    quote: String(e?.quote ?? '').slice(0, 600),
     firstSeenAt: String(e?.firstSeenAt ?? ''),
     lastSeenAt: String(e?.lastSeenAt ?? ''),
     occurrences: Math.max(0, Math.round(Number(e?.occurrences) || 0)),

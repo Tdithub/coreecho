@@ -28,6 +28,7 @@ import {
 import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.js?rev=20261204-v13';
 import { readMoodValence } from '../../../core/index.js?rev=20261204-v13';
 import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261204-v13';
+import { mineUserEntries } from '../../../src/user-model-miner.js?rev=20261204-v13';
 import { diaryImpulse, diaryPromptHint } from '../../../src/diary.js?rev=20261204-v13';
 import { emergencyState } from '../../../src/emergency-switch.js?rev=20261204-v13';
 import { recentDegradations } from '../../../src/degradation-log.js?rev=20261204-v13';
@@ -600,11 +601,19 @@ export function runMemoryCardMaintenance({ forceDecay = false, config = memoryCa
     let userModel = null;
     try {
       if (config?.userModel?.enabled === true) {
-        const um = maintainUserModel({ paths: pathsNow(), card: result.card, config, now, fsMod: fs });
+        // 生产者：从跨会话记录里挖「明确说法」（喜欢/讨厌/住在/别…），只出带逐字引文的条目。
+        // 挖到的先按 id 合并进卡，再由 maintainUserModel 统一评级——stable 要有 ≥2 条证据且跨 ≥7 天。
+        let mined = null;
+        try {
+          mined = mineUserEntries({ records: result.card?.records ?? [], config: config?.userModel ?? {}, now });
+        } catch (e) {
+          result.userModelMineError = String(e?.message ?? e);
+        }
+        const um = maintainUserModel({ paths: pathsNow(), card: result.card, config, now, fsMod: fs, minedEntries: mined?.entries ?? null });
         if (um.ok) {
           mergeUserModelIntoPrompt(pathsNow().promptQq, um.qqBlock, fs);
           mergeUserModelIntoPrompt(pathsNow().promptBili, um.biliBlock, fs);
-          userModel = { entries: um.entries, changed: um.changed };
+          userModel = { entries: um.entries, changed: um.changed, mined: mined?.stats ?? null };
         }
       }
     } catch (e) {

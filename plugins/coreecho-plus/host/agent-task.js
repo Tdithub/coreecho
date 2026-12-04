@@ -22,6 +22,7 @@ import { TOOL_NAMES } from '../../../src/agent-toolbox.js?rev=20261204-v13';
 import { buildLocalComplete, discoverLocalModels, localModelsDir } from '../../../src/local-models.js?rev=20261204-v13';
 import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261204-v13';
 import { KG_MAX_TRIPLES, KnowledgeGraph, cognize, kgSnapshot, learnFromRecords } from '../../../core/mind-model.js?rev=20261204-v13';
+import { readUserModel } from '../../../src/user-model.js?rev=20261204-v13';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 
@@ -74,6 +75,7 @@ export function buildAgentSystem({
   personaText = '',
   now = Date.now(),
   scene = '',
+  facts = null,
 } = {}) {
   const pool = Array.isArray(records) ? records : cardRecords();
   const who = String(target ?? '').trim();
@@ -93,6 +95,10 @@ export function buildAgentSystem({
   if (cognition?.recalled?.length) {
     lines.push(`【你记得的几件事】\n${cognition.recalled.slice(0, 4).map((t) => `- ${String(t).slice(0, 60)}`).join('\n')}`);
   }
+  const known = Array.isArray(facts) ? facts.filter(Boolean).slice(0, 6) : userModelFacts(6);
+  if (known.length) {
+    lines.push(`【我知道的关于你】\n${known.map((t) => `- ${String(t).slice(0, 60)}`).join('\n')}`);
+  }
   if (knowledge && (knowledge.是一种?.length || knowledge.可以?.length)) {
     const parts = [];
     if (knowledge.是一种?.length) parts.push(`${who}是一种${knowledge.是一种.join('、')}`);
@@ -111,6 +117,30 @@ export function buildAgentSystem({
     cognition: cognition ? { recalled: cognition.recalled ?? [], mood: cognition.mood ?? null, knowledge, stance: cognition.stance } : null,
   };
 }
+
+/**
+ * 用户认知卡里的「稳定说法」：她关于主人长期相处下形成的判断（user-model.json）。
+ * 为什么优先于三元组：三元组要「X是一种Y」的句式，真实聊天几乎不这么说；
+ * 用户认知卡是规则从同一个人跨会话的话里挖出来的，且每条都带逐字引文，更可信。
+ */
+export function userModelFacts(limit = 6, dirOverride = null) {
+  try {
+    const dir = dirOverride || activeMemoryPaths().dir;
+    if (!dir) return [];
+    const model = readUserModel(path.join(dir, 'user-model.json'), fs);
+    const entries = Array.isArray(model?.entries) ? model.entries : [];
+    const rank = { stable: 0, recent: 1 };
+    return entries
+      .filter((e) => e?.status === 'stable' || e?.status === 'recent')
+      .sort((a, b) => (rank[a.status] - rank[b.status]) || ((b.occurrences || 0) - (a.occurrences || 0)))
+      .slice(0, Math.max(1, limit))
+      .map((e) => String(e.label || e.statement || '').trim())
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 
 function shadowLogFile(override) {
   if (override === '') return '';

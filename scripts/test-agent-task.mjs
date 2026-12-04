@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildAgentSystem, registerAgentTask, resolveAgentComplete } from '../plugins/coreecho-plus/host/agent-task.js';
+import { buildAgentSystem, registerAgentTask, resolveAgentComplete, userModelFacts } from '../plugins/coreecho-plus/host/agent-task.js';
 
 // 设计（世界模型三段式的第二段）：醒/睡交给小模型二分类，行动交给 agent-loop 的多步循环。
 // 这一层只负责「挂成工具 + 权限分级 + 影子拦截」，模型由宿主注入（这里注入假 complete）。
@@ -137,6 +137,30 @@ const makeCtx = () => {
   const bare = buildAgentSystem({ request: '随便看看', records: [] });
   assert.ok(bare.system.includes('【输出】'));
   assert.equal(bare.cognition?.knowledge ?? null, null);
+
+  // 用户认知卡：稳定的说法进「我知道的关于你」，从磁盘读（user-model.json）。
+  const umDir = path.join(tmp, 'um');
+  fs.mkdirSync(umDir, { recursive: true });
+  fs.writeFileSync(path.join(umDir, 'user-model.json'), JSON.stringify({
+    version: 1,
+    subject: { id: 'owner', name: '主人' },
+    updatedAt: '2026-12-04T00:00:00.000Z',
+    entries: [
+      { id: 'um-preference-a', kind: 'preference', label: '喜欢门德尔松', statement: '喜欢门德尔松', status: 'stable', confidence: 0.8, evidenceIds: ['r1'], occurrences: 2, spanDays: 18, quote: '我最近很喜欢听门德尔松的钢琴曲' },
+      { id: 'um-dislike-b', kind: 'dislike', label: '不喜欢太吵', statement: '不喜欢太吵', status: 'recent', confidence: 0.7, evidenceIds: ['r3'], occurrences: 1, spanDays: 0, quote: '我不喜欢太喧闹的场合' },
+      { id: 'um-hyp', kind: 'fact', label: '也许是程序员', statement: '也许是程序员', status: 'hypothesis', confidence: 0.4, evidenceIds: [], occurrences: 0, spanDays: 0, quote: '' },
+    ],
+    tensions: [],
+  }), 'utf8');
+  const facts = userModelFacts(6, umDir);
+  assert.equal(facts.length, 2, `只取 stable/recent（假设不生效），实际 ${JSON.stringify(facts)}`);
+  assert.equal(facts[0], '喜欢门德尔松', 'stable 排前面');
+  const withFacts = buildAgentSystem({ request: '放首歌', target: 'owner', records: [], facts, now: 0 });
+  assert.ok(withFacts.system.includes('【我知道的关于你】'), withFacts.system);
+  assert.ok(withFacts.system.includes('- 喜欢门德尔松'));
+  assert.ok(!withFacts.system.includes('也许是程序员'), '假设不进提示词');
+  const noFacts = buildAgentSystem({ request: '放首歌', records: [], facts: [] });
+  assert.ok(!noFacts.system.includes('【我知道的关于你】'), '没有事实时不留空标题');
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });

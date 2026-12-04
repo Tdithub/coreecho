@@ -27,19 +27,35 @@ export function userModelPath(paths) {
   return path.join(paths.dir || path.dirname(paths.promptQq || ''), 'user-model.json');
 }
 
-/** 从记忆卡重算并落盘用户认知卡；返回渲染块与条目数。 */
-export function maintainUserModel({ paths, card, config = {}, now = Date.now(), fsMod } = {}) {
+/** 从记忆卡重算并落盘用户认知卡；返回渲染块与条目数。
+ *
+ * minedEntries：可选的「规则挖矿」候选（src/user-model-miner.js）。
+ *   · 已确认（source='confirmed'）的条目永远优先，挖矿结果不得覆盖；
+ *   · 其余条目按 id 合并——挖矿结果更新证据，模型提案（hypothesis）保持原样直到被确认。
+ */
+export function maintainUserModel({ paths, card, config = {}, now = Date.now(), fsMod, minedEntries = null } = {}) {
   const file = userModelPath(paths);
   if (!file || !fsMod) return { ok: false, reason: 'missing-path-or-fs' };
   const records = Array.isArray(card?.records) ? card.records : [];
   const inventory = buildSignalInventory(records, 'owner', now);
   const prev = readUserModel(file, fsMod);
   const umCfg = config.userModel;
-  const entries = prev.entries.map((entry) => {
+  const minedList = Array.isArray(minedEntries) ? minedEntries : null;
+  const minedIds = new Set((minedList ?? []).map((e) => e.id));
+  // 挖矿结果是「这一轮的全量真话」：上一轮的挖矿条目如果这轮不成立（比如规则收紧了、
+  // 那句话被遗忘/被删），必须一起消失；人确认的和模型提案的不受此规则影响。
+  const base = minedList ? prev.entries.filter((e) => e.source !== 'mined' || minedIds.has(e.id)) : prev.entries;
+  const byId = new Map(base.map((entry) => [entry.id, entry]));
+  for (const mined of (minedList ?? [])) {
+    const old = byId.get(mined.id);
+    if (old && old.source === 'confirmed') continue; // 人确认过的说法，不被规则挖矿改写
+    byId.set(mined.id, { ...mined, source: 'mined' });
+  }
+  const entries = [...byId.values()].map((entry) => {
     if (entry.status === 'hypothesis') return entry; // 假设不确认不生效
     const assessed = assessStability(entry, inventory.signals, now, umCfg);
     const status = assessed.status === 'stable' ? 'stable' : 'recent'; // 已确认不回退到 hypothesis
-    return { ...assessed, status, source: entry.source === 'confirmed' ? 'confirmed' : entry.source };
+    return { ...assessed, status, source: entry.source === 'confirmed' ? 'confirmed' : (entry.source ?? 'derived') };
   });
   const model = normalizeUserModel({ ...prev, entries, updatedAt: new Date(now).toISOString() });
   const saved = writeUserModel(file, model, fsMod);
@@ -56,14 +72,18 @@ export function mergeUserModelIntoPrompt(promptFile, block, fsMod) {
   if (!promptFile || !fsMod) return { ok: false, reason: 'missing-file-or-fs' };
   let text = '';
   try { text = fsMod.readFileSync(promptFile, 'utf8'); } catch { text = ''; }
+  const original = text;
   const re = new RegExp(`\\n?${esc(UM_START)}[\\s\\S]*?${esc(UM_END)}`, 'g');
   text = text.replace(re, '');
   if (!block || !String(block).trim()) {
     if (!text.trim()) return { ok: true, unchanged: true };
+    // 只有真的删掉了标记段才写盘（保住「空转不重写」的节流契约）。
+    if (text === original) return { ok: true, unchanged: true };
     try { fsMod.writeFileSync(promptFile, text, 'utf8'); return { ok: true }; } catch (e) { return { ok: false, reason: String(e?.message ?? e) }; }
   }
   const section = `\n${UM_START}\n【关于你·她自己写的】\n${block}\n${UM_END}\n`;
   const merged = `${text.replace(/\s+$/, '')}${section}`.trim() + '\n';
+  if (merged === original) return { ok: true, unchanged: true };
   const tmp = `${promptFile}.tmp-${process.pid}-${Date.now()}`;
   try {
     fsMod.writeFileSync(tmp, merged, 'utf8');

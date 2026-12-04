@@ -185,7 +185,7 @@ const tests = [
   // + 价值立场 stance + 上下文连续 + 人格卡候选审查。recall-purpose 引 stance、mind-model 引两者。
   'test-recall-purpose.mjs', 'test-mind-model.mjs', 'test-context-continuity.mjs', 'test-persona-review.mjs', 'test-cognition-line.mjs',
   // [localpatch:user-model] 用户认知卡：跨会话聚合主人证据，稳定/近期/假设三分，范围阶梯与显式确认慢更新。
-  'test-user-model.mjs', 'test-user-model-maintain.mjs',
+  'test-user-model.mjs', 'test-user-model-maintain.mjs', 'test-user-model-miner.mjs',
   // [localpatch:agent-toolbox] 助手工具层 + 行动层多步循环（设计稿 v44–v48）：13 工具安全执行器 + agentic 循环。
   'test-agent-toolbox.mjs', 'test-agent-loop.mjs',
   // [localpatch:attention-gate] §9 注意力门控 7 因子（短时记忆入口）：显著性/流新异/威胁/情绪共振/情景/好感/启动。
