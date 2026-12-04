@@ -195,6 +195,7 @@ const tests = [
   'test-agent-runtime.mjs',
   // [localpatch:agent-task] 行动层挂成工具：影子默认（只记它想调哪个工具）、权限分级、模型走本地注册表。
   'test-agent-task.mjs',
+  'test-agent-shadow-report.mjs',
   // [localpatch:timeline] 设计稿 §14 时间链/因果链/预测：prev/next 时间链表 + caused_by 因果链 + predict 推演。
   'test-timeline.mjs',
   // [localpatch:selective-encoding] §13 选择性编码：importance < theta 不编码（默认关）。

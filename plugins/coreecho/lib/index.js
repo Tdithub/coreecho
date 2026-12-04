@@ -89,6 +89,7 @@ import {
   listVectorMemoryRecords, rebuildAllVectorIndexes, rebuildVectorMemory, runVectorMemoryMaintenance as runVectorMemoryMaintenanceNow,
   searchVectorMemoryRecords, startVectorMemoryTimer, vectorMemoryIdle, vectorMemorySnapshot, vectorMemoryStatusNow,
 } from './vector-memory.js';
+import { startAgentShadowReportTimer } from './agent-shadow-report.js';
 import {
   embeddingPacksStatus, getCloudProviderProfile, getEmbeddingPackJob, registerAllInstalledModels, removeEmbeddingPack,
   saveCloudPackConfig, activateCloudProvider, selectEmbeddingPack, startEmbeddingPackInstall, startEmbeddingRuntime, stopEmbeddingRuntime,
@@ -622,6 +623,8 @@ export function apply(ctx) {
   let brainlineGistStart = null;
   let brainlineGistTimer = null;
   let vectorMemoryTimer = null;
+  // 行动层影子样本的每日摘要（只在有样本时才有输出）。
+  let agentShadowTimer = null;
   let characterTimer = null;
 
   // 闸门事件中心：桥接负责写，插件负责展示/确认；同一份文件、同一套分级。
@@ -1002,6 +1005,8 @@ export function apply(ctx) {
   brainlineSeedTimer.unref?.();
   // 向量记忆：独立存储/独立开关，默认与记忆卡并行写入；memory.mode 只影响读取。
   vectorMemoryTimer = startVectorMemoryTimer({ log: pluginLog });
+  // 行动层影子样本：每天把「交没交出去、挑了什么工具」压成一份摘要；没样本时自己安静。
+  agentShadowTimer = startAgentShadowReportTimer({ log: pluginLog });
 
   // 角色自动存档：启动 10 秒后跑一次，之后每 6 小时检查（每天最多一份 + 11 个年龄档轮换）。
   const runCharacterAutoSave = () => {
@@ -3841,6 +3846,7 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ${writeOut('$
     if (brainlineGistStart) clearTimeout(brainlineGistStart);
     if (brainlineGistTimer) clearInterval(brainlineGistTimer);
     try { vectorMemoryTimer?.stop?.(); } catch {}
+    try { agentShadowTimer?.stop?.(); } catch {}
     try { closeAllQrLogins(); } catch {}
     if (characterTimer) clearInterval(characterTimer);
     // 砍链一刀：原 if (syncTimer) clearInterval(syncTimer) 随链删除。
