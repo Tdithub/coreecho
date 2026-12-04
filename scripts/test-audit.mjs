@@ -190,6 +190,7 @@ const tests = [
   'test-agent-toolbox.mjs', 'test-agent-loop.mjs',
   // [localpatch:attention-gate] §9 注意力门控 7 因子（短时记忆入口）：显著性/流新异/威胁/情绪共振/情景/好感/启动。
   'test-attention-gate.mjs', 'test-attend-gate.mjs',
+  'test-attention-wiring.mjs',
   // [localpatch:agent-runtime] 助手服务装配：配置门控 + 真实依赖注入，作为生产接线入口（默认关）。
   'test-agent-runtime.mjs',
   // [localpatch:timeline] 设计稿 §14 时间链/因果链/预测：prev/next 时间链表 + caused_by 因果链 + predict 推演。

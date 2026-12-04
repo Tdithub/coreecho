@@ -170,6 +170,8 @@ import { handleSocialV2SendRoutes } from '../plugins/coreecho-plus/lib/routes-so
 import { handleSocialV2SessionRoutes } from '../plugins/coreecho-plus/lib/routes-socialv2-session.js?rev=20261204-v13';
 import { handleSocialRoutes } from '../plugins/coreecho-plus/lib/routes-social.js?rev=20261204-v13';
 import { fetchVideoInfo } from '../plugins/coreecho-plus/lib/bili-api.js?rev=20261204-v13';
+import { attentionFactors, attentionImportance, DEFAULT_ATTN_THETA } from './attention-gate.js?rev=20261204-v1';
+import { resolveInfoFlow } from './info-flow.js?rev=20261204-v1';
 import {
   loadSlang,
   saveSlang,
@@ -14369,6 +14371,8 @@ const askWaiters = new Map(); // key -> { qq, at }
         if (kind === 'group' && !direct && !looksNoteworthyMessage(text, { names: [selfNickname, readRoleState().role] })) return;
         if (kind === 'private' && text.length < 8) return;
       }
+      const gateResult = attentionGateForMemory({ text, key: conversationKey, kind, isOwner, direct: direct || isOwner });
+      if (gateResult.enabled === true && gateResult.pass !== true) return;
       appendMemoryInboxEvent(MEMORY_CARD_PATHS, {
         at: Number(event.time) ? Number(event.time) * 1000 : Date.now(),
           messageId: String(event.message_id ?? event.messageId ?? ''),
@@ -14389,6 +14393,28 @@ const askWaiters = new Map(); // key -> { qq, at }
   }
 
   // 她自己的发言：写进记忆 inbox；插件会尽量并进最近一条主人记录（一问一答）。
+  // [wiring:attention-gate] §9：这条事件值不值得进短期记忆（WM）。
+  // 默认 shadow：只把分数与判定写进日志，不改变行为；memoryCard.attentionGate.enabled=true 才真的挡。
+  function attentionGateForMemory({ text, key, kind, isOwner, direct }) {
+    try {
+      const gate = loadConfig().memoryCard?.attentionGate ?? {};
+      if (gate.enabled !== true && gate.shadow !== true) return { pass: true, enabled: false };
+      const stream = (recentChat.get(key) ?? []).slice(-8).map((m) => ({ text: String(m.text ?? '') })).filter((m) => m.text);
+      const factors = attentionFactors({ event: { text }, stream });
+      const score = attentionImportance(factors);
+      const theta = Number(gate.theta) > 0 ? Number(gate.theta) : DEFAULT_ATTN_THETA;
+      // 主人说话、被直接叫到：记忆的价值不在「新奇」，在「是谁」。
+      const pass = isOwner === true || direct === true || score >= theta;
+      let scene = "";
+      try { scene = resolveInfoFlow({ key, platform: kind, message: text, isOwner }).scene; } catch {}
+      const verdict = pass ? "进 WM" : (gate.enabled === true ? "挡下" : "挡下（影子，不生效）");
+      const scenePart = scene ? (" · scene=" + scene) : "";
+      logThrottled("attend-gate:" + key, 5 * 60_000,
+        "[attend-gate] " + key + " 重要性 " + score.toFixed(3) + "（阈值 " + theta + "）→ " + verdict + scenePart);
+      return { pass, enabled: gate.enabled === true, score, scene };
+    } catch { return { pass: true, enabled: false }; }
+  }
+
   function recordSelfMemoryEvent(key, text) {
     try {
       const body = String(text ?? '').trim();
@@ -14411,7 +14437,7 @@ const askWaiters = new Map(); // key -> { qq, at }
     } catch {}
   }
 
-  // QQ 消息 → DSH prompt
+// QQ 消息 → DSH prompt
   async function handleIncoming(kind, id, event, cfg) {
     const key = convKey(kind, id);
     // 群画像：成员数缓存用于小群/大群分层；失败不影响消息处理。
