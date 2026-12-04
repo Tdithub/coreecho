@@ -13365,6 +13365,26 @@ const askWaiters = new Map(); // key -> { qq, at }
         log('[attend-gate] 影子记录异常：', error?.message ?? error);
       }
     };
+    // [localpatch:wake-decision] 真正接：shadow=false 时 LLM 决策作否决闸（不醒就拦，醒仍走规则）。
+    // 决策异常时放行给规则（fail-closed 只在这层，异常不吞掉正常唤醒）。
+    if (cfg.socialV2?.wakeDecision?.enabled === true && cfg.socialV2.wakeDecision.shadow === false) {
+      const wc = cfg.socialV2.wakeDecision;
+      const endpoint = String(wc.endpoint ?? '').trim() || 'http://127.0.0.1:11434/v1/chat/completions';
+      const model = String(wc.model ?? '').trim();
+      const lastUnread = Array.isArray(st.unread) && st.unread.length ? st.unread[st.unread.length - 1] : null;
+      const lastText = String(lastUnread?.text ?? '');
+      if (model && lastText) {
+        try {
+          const d = await decideWake({ message: lastText, complete: buildLocalComplete({ endpoint, model }), config: { enabled: true, shadow: false } });
+          if (d.wake === false) {
+            recordAttend(true, 'llm-veto');
+            return;
+          }
+        } catch (e) {
+          log('[wake-decision] 决策异常，放行给规则：', e?.message ?? e);
+        }
+      }
+    }
     const channel = qqSendChannelStatus();
     if (!channel.ok) {
       if (!stForGuard.channelGateLoggedAt || Date.now() - stForGuard.channelGateLoggedAt > 10 * 60 * 1000) {
