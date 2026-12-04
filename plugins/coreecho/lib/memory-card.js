@@ -586,6 +586,9 @@ export function runMemoryCardMaintenance({ forceDecay = false, config = memoryCa
       addedBili: result.bili,
       addedQq: result.qq,
       addedPet: result.pet ?? 0,
+      // [localpatch:low-salience-count] 本轮被选择性编码挡下的条数 + 当时的阈值（只用于日志说明）。
+      skippedLowSalience: result.skippedLowSalience ?? 0,
+      selectiveEncodingTheta: normalizeMemoryCardConfig(config).selectiveEncoding?.theta,
       addedFull: result.full?.added ?? 0,
       status: memoryCardStatusNow(config),
       fullStatus: result.full?.status ?? fullMemoryCardStatus(pathsNow(), config, now),
@@ -775,6 +778,11 @@ export function startMemoryCardTimer({ log = () => {}, callBridge, onIngested } 
       if (result.changed) {
         // maxChars 为 0 表示「不限」，直接印 0 会让日志永远显示「162977/0 字」，像卡坏了。
         log(`记忆卡已整理：新增 B站 ${result.addedBili ?? 0} 条 / QQ ${result.addedQq ?? 0} 条${result.addedPet ? ` / 桌宠 ${result.addedPet} 条` : ''}，当前 ${result.status.percent}%（${result.status.chars}/${result.status.maxChars || '不限'} 字）`);
+      }
+      // [localpatch:low-salience-count] 被选择性编码挡下的条数单独记一行：只在真挡了东西时打，
+      // 默认（selectiveEncoding 关）永远不出现。以前这类丢弃完全静默，用户只能猜「为什么这句没进记忆」。
+      if (result.skippedLowSalience > 0) {
+        log(`记忆卡跳过低显著性：${result.skippedLowSalience} 条（importance 低于 selectiveEncoding.theta=${result.selectiveEncodingTheta ?? '?'}）`);
       }
       // [localpatch:sleep-product-injection] 睡眠巩固以前没有任何出口，跑没跑只能翻卡文件；
       // 真跑过的那一次单独记一行，方便回看「今晚有没有整理记忆、重放了几条」。
