@@ -30,23 +30,34 @@ export const TOOL_LEVELS = Object.freeze({
 
 /** 13 个工具的定义表（name + 参数 + 权限级 + 一句话说明）。 */
 export const TOOL_LIST = Object.freeze([
-  { name: 'read_file', level: 'read', desc: '读取文件内容', params: ['path'] },
-  { name: 'write_file', level: 'write', desc: '写入文件（覆盖）', params: ['path', 'content'] },
-  { name: 'edit_file', level: 'write', desc: '替换文件中的字面文本', params: ['path', 'old', 'new'] },
-  { name: 'append_file', level: 'write', desc: '追加文本到文件', params: ['path', 'content'] },
-  { name: 'list_dir', level: 'read', desc: '列出目录条目', params: ['path'] },
-  { name: 'grep_file', level: 'read', desc: '按正则搜索文件内容', params: ['path', 'pattern'] },
-  { name: 'run_command', level: 'terminal', desc: '执行终端命令', params: ['command'] },
-  { name: 'web_fetch', level: 'network', desc: '抓取网页文本', params: ['url'] },
-  { name: 'http_request', level: 'network', desc: '发 HTTP 请求', params: ['url', 'method', 'body'] },
-  { name: 'parse_json', level: 'read', desc: '解析 JSON 字符串', params: ['text'] },
-  { name: 'write_json', level: 'write', desc: '把对象序列化后写文件', params: ['path', 'value'] },
-  { name: 'call_llm', level: 'llm', desc: '调用子模型处理子任务', params: ['prompt'] },
-  { name: 'schedule', level: 'schedule', desc: '创建定时任务', params: ['when', 'message'] },
+  { name: 'read_file', level: 'read', category: 'generic', desc: '读取文件内容', params: ['path'] },
+  { name: 'write_file', level: 'write', category: 'generic', desc: '写入文件（覆盖）', params: ['path', 'content'] },
+  { name: 'edit_file', level: 'write', category: 'generic', desc: '替换文件中的字面文本', params: ['path', 'old', 'new'] },
+  { name: 'append_file', level: 'write', category: 'generic', desc: '追加文本到文件', params: ['path', 'content'] },
+  { name: 'list_dir', level: 'read', category: 'generic', desc: '列出目录条目', params: ['path'] },
+  { name: 'grep_file', level: 'read', category: 'generic', desc: '按正则搜索文件内容', params: ['path', 'pattern'] },
+  { name: 'run_command', level: 'terminal', category: 'generic', desc: '执行终端命令', params: ['command'] },
+  { name: 'web_fetch', level: 'network', category: 'generic', desc: '抓取网页文本', params: ['url'] },
+  { name: 'http_request', level: 'network', category: 'generic', desc: '发 HTTP 请求', params: ['url', 'method', 'body'] },
+  { name: 'parse_json', level: 'read', category: 'generic', desc: '解析 JSON 字符串', params: ['text'] },
+  { name: 'write_json', level: 'write', category: 'generic', desc: '把对象序列化后写文件', params: ['path', 'value'] },
+  { name: 'call_llm', level: 'llm', category: 'generic', desc: '调用子模型处理子任务', params: ['prompt'] },
+  { name: 'schedule', level: 'schedule', category: 'generic', desc: '创建定时任务', params: ['when', 'message'] },
   // [localpatch:diary] 她的日记本（自我叙述）：写不写由她自己决定，系统只挂两支「笔」。
-  { name: 'write_diary', level: 'write', desc: '写日记（她决定写什么、写多少）', params: ['text', 'mood'] },
-  { name: 'read_diary', level: 'read', desc: '读自己的日记', params: ['limit'] },
+  { name: 'write_diary', level: 'write', category: 'generic', desc: '写日记（她决定写什么、写多少）', params: ['text', 'mood'] },
+  { name: 'read_diary', level: 'read', category: 'generic', desc: '读自己的日记', params: ['limit'] },
 ]);
+
+// 工具箱的分类映射（info-flow 的 sceneToolPolicy 按 category 判场景）。
+// 今天这 15 件都是本地通用工具，一律 generic；QQ/B站 的平台工具进来时各自标 qq / bili，
+// 场景闸才有东西可拦（qq-group 只放 qq+generic、bili 只放 bili+generic）。
+export const TOOL_CATEGORY_BY_NAME = Object.freeze(
+  Object.fromEntries(TOOL_LIST.map((tool) => [tool.name, tool.category])),
+);
+
+export function categoryOf(name) {
+  return TOOL_CATEGORY_BY_NAME[name] ?? 'generic';
+}
 
 export const TOOL_NAMES = Object.freeze(TOOL_LIST.map((t) => t.name));
 export const TOOL_LEVEL_BY_NAME = Object.freeze(Object.fromEntries(TOOL_LIST.map((t) => [t.name, t.level])));

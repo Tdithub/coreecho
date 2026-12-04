@@ -448,10 +448,8 @@ function appendForgettingShadow(would, now) {
 /**
  * 日记冲动提示（MEMORY-ARCHITECTURE §16 / CHANGELOG 1.3.0）：
  * 冲动是**软信号**——算出来只往提示词里递一句「想写就写」，不替她写，也不定时逼她写。
- * 块用注释标记幂等合并，和 user-model 的注入块同一个套路。
+ * 递法是单独一个小文件（diary-hint.md），由桥接拼提示词时追加；不碰 prompt-qq.md 的节流契约。
  */
-const DIARY_HINT_START = '<!-- diary-hint:start -->';
-const DIARY_HINT_END = '<!-- diary-hint:end -->';
 
 /** 上一次写日记的时间（diary.jsonl 最后一条的 at；读不到就看文件 mtime）。 */
 export function lastDiaryAt(diaryFile) {
@@ -472,24 +470,30 @@ export function lastDiaryAt(diaryFile) {
   }
 }
 
-/** 把日记提示幂等合并进提示词文件；hint 为空则把旧块摘掉。内容没变就不写（mtime 不能当心跳）。 */
-export function mergeDiaryHintIntoPrompt(promptFile, hint, fsMod) {
-  if (!promptFile || !fsMod) return { ok: false, reason: 'missing-file-or-fs' };
-  let text = '';
-  try { text = fsMod.readFileSync(promptFile, 'utf8'); } catch { text = ''; }
-  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(`\\n?${esc(DIARY_HINT_START)}[\\s\\S]*?${esc(DIARY_HINT_END)}`, 'g');
-  const stripped = text.replace(re, '');
-  const block = String(hint ?? '').trim();
-  const next = block
-    ? `${stripped.replace(/\s+$/, '')}\n${DIARY_HINT_START}\n${block}\n${DIARY_HINT_END}\n`.trim() + '\n'
-    : stripped;
-  if (next === text) return { ok: true, unchanged: true };
-  if (!next.trim()) {
-    try { fsMod.writeFileSync(promptFile, next, 'utf8'); return { ok: true }; } catch (e) { return { ok: false, reason: String(e?.message ?? e) }; }
+/**
+ * 日记提示单独落一个小文件（`<char>/memory/diary-hint.md`），由桥接拼提示词时追加。
+ * 为什么不写进 prompt-qq.md：那份文件是「空转不许重写」的节流契约（mtime 不能当心跳），
+ * 冲动分每天都会变一点，混进去会让节流失效；单独文件按内容比较，没变就不碰磁盘。
+ */
+export function diaryHintFile(dir) {
+  return dir ? path.join(dir, 'diary-hint.md') : '';
+}
+
+/** 写日记提示；hint 为空删文件；内容没变就不写。 */
+export function writeDiaryHint(dir, hint, fsMod) {
+  const file = diaryHintFile(dir);
+  if (!file || !fsMod) return { ok: false, reason: 'missing-dir-or-fs' };
+  const next = String(hint ?? '').trim();
+  let prev = null;
+  try { prev = String(fsMod.readFileSync(file, 'utf8') ?? '').trim(); } catch { prev = null; }
+  if (!next) {
+    if (prev === null) return { ok: true, unchanged: true };
+    try { fsMod.rmSync ? fsMod.rmSync(file, { force: true }) : fsMod.unlinkSync(file); return { ok: true }; } catch (e) { return { ok: false, reason: String(e?.message ?? e) }; }
   }
+  if (prev === next) return { ok: true, unchanged: true };
   try {
-    fsMod.writeFileSync(promptFile, next, 'utf8');
+    fsMod.mkdirSync?.(dir, { recursive: true });
+    fsMod.writeFileSync(file, `${next}\n`, 'utf8');
     return { ok: true };
   } catch (e) {
     return { ok: false, reason: String(e?.message ?? e) };
@@ -622,9 +626,13 @@ export function runMemoryCardMaintenance({ forceDecay = false, config = memoryCa
           config: diaryCfg.impulse,
         });
         const hint = impulse?.worthWriting ? diaryPromptHint(impulse) : '';
-        mergeDiaryHintIntoPrompt(pathsNow().promptQq, hint, fs);
-        mergeDiaryHintIntoPrompt(pathsNow().promptBili, hint, fs);
-        diaryHint = { worthWriting: impulse?.worthWriting === true, score: impulse?.score ?? 0, reasons: impulse?.reasons ?? [] };
+        const written = writeDiaryHint(pathsNow().dir, hint, fs);
+        diaryHint = {
+          worthWriting: impulse?.worthWriting === true,
+          score: impulse?.score ?? 0,
+          reasons: impulse?.reasons ?? [],
+          hintChanged: written?.unchanged !== true,
+        };
       }
     } catch (e) {
       result.diaryHintError = String(e?.message ?? e);

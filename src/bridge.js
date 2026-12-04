@@ -11398,9 +11398,19 @@ async function describeImageForModel(buffer, mimeType) {
     }
     try {
       const stat = fs.statSync(MEMORY_CARD_PATHS.promptQq);
-      const sig = `${stat.mtimeMs}:${stat.size}`;
+      // 日记提示单独一个文件（memory-card 空转不重写 prompt 文件的节流契约），拼在这里。
+      let hintText = '';
+      let hintSig = '';
+      try {
+        const hintFile = path.join(path.dirname(MEMORY_CARD_PATHS.promptQq), 'diary-hint.md');
+        const hintStat = fs.statSync(hintFile);
+        hintSig = `${hintStat.mtimeMs}:${hintStat.size}`;
+        hintText = fs.readFileSync(hintFile, 'utf8').trim();
+      } catch { hintText = ''; }
+      const sig = `${stat.mtimeMs}:${stat.size}:${hintSig}`;
       if (memoryCardPromptCache.key === sig) return memoryCardPromptCache.text;
-      const text = fs.readFileSync(MEMORY_CARD_PATHS.promptQq, 'utf8').trim();
+      const base = fs.readFileSync(MEMORY_CARD_PATHS.promptQq, 'utf8').trim();
+      const text = [base, hintText].filter(Boolean).join('\n\n');
       memoryCardPromptCache = { key: sig, text };
       return text;
     } catch {

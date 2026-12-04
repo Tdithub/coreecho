@@ -30,6 +30,7 @@ import {
 import { registerCua } from '../../coreecho-plus/host/cua.js';
 import { registerDispatch } from '../../coreecho-plus/host/dispatch.js';
 import { registerDiary } from '../../coreecho-plus/host/diary.js';
+import { registerAgentTask } from '../../coreecho-plus/host/agent-task.js';
 import { registerCoopanion } from '../../coreecho-plus/host/coopanion.js';
 import { registerOptionalTools } from './register-optional-tools.js';
 import { resolvePersonaFile } from './persona.js';
@@ -3826,6 +3827,7 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ${writeOut('$
     registerDispatch,
     registerCoopanion,
     registerDiary,
+  registerAgentTask,
     qqbotRoot: QQBOT_ROOT,
   });
 

@@ -12,6 +12,7 @@ export function registerOptionalTools({
   registerDispatch,
   registerCoopanion,
   registerDiary,
+  registerAgentTask,
   qqbotRoot,
 }) {
   // CUA computer operation provider; disabled means no provider or tool is registered.
@@ -54,5 +55,22 @@ export function registerOptionalTools({
     }
   } catch (error) {
     pluginLog('[diary] 注册失败：', String(error?.message ?? error));
+  }
+
+  // 行动层入口（世界模型三段式的第二段）：默认关；开着且 shadow 时只记「它想调哪个工具」不执行。
+  try {
+    if (typeof registerAgentTask === 'function') {
+      const agentCfg = readUnified().config?.agent ?? {};
+      registerAgentTask(ctx, {
+        enabled: agentCfg.enabled === true,
+        shadow: agentCfg.shadow !== false,
+        maxSteps: agentCfg.maxSteps || 1,
+        allowedLevels: Array.isArray(agentCfg.allowedLevels) && agentCfg.allowedLevels.length ? agentCfg.allowedLevels : ['read'],
+        model: agentCfg.model || '',
+        log: (m) => pluginLog(m),
+      });
+    }
+  } catch (error) {
+    pluginLog('[agent-task] 注册失败：', String(error?.message ?? error));
   }
 }

@@ -57,6 +57,7 @@ export async function runAgentLoop({
   system = '',
   deps = {},
   allowedLevels = DEFAULT_ALLOWED_LEVELS,
+  execTool = runTool,
 } = {}) {
   if (typeof complete !== 'function') return { status: 'model-unavailable', answer: '', steps: [] };
   const steps = [];
@@ -90,7 +91,7 @@ export async function runAgentLoop({
         steps.push({ step: i, tool: parsed.tool, args: parsed.args, denied: level });
         continue;
       }
-      const result = await runTool(parsed.tool, parsed.args, deps);
+      const result = await execTool(parsed.tool, parsed.args, deps);
       messages.push({ role: 'assistant', content: JSON.stringify({ tool: parsed.tool, args: parsed.args }) });
       messages.push({ role: 'tool', content: JSON.stringify(result) });
       steps.push({ step: i, tool: parsed.tool, args: parsed.args, result });
@@ -118,6 +119,7 @@ export async function assistant({
   maxSteps = DEFAULT_MAX_STEPS,
   allowedLevels = DEFAULT_ALLOWED_LEVELS,
   system = '',
+  execTool = null,
 } = {}) {
   const cognition = cognize(request, purpose, memories, V_cur, target, { personaText });
   const loop = await runAgentLoop({
@@ -130,6 +132,7 @@ export async function assistant({
     system,
     deps,
     allowedLevels,
+    ...(execTool ? { execTool } : {}),
   });
   return { ...loop, cognition };
 }

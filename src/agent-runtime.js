@@ -68,6 +68,7 @@ export function createAgent(config = {}, deps = {}) {
       maxSteps: opts.maxSteps ?? cfg.maxSteps,
       allowedLevels: opts.allowedLevels ?? cfg.allowedLevels,
       system: opts.system ?? '',
+      execTool: typeof deps.execTool === 'function' ? deps.execTool : null,
     });
   }
 

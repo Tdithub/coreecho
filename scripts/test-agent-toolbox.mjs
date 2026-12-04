@@ -85,3 +85,13 @@ test('call_llm / schedule / run_command 委托注入的依赖', async () => {
   assert.equal(denied.ok, false);
   assert.match(denied.error, /危险命令/);
 });
+
+test('工具分类映射：sceneToolPolicy 按 category 判场景，今天这 15 件都是 generic', async () => {
+  const { TOOL_CATEGORY_BY_NAME, categoryOf } = await import('../src/agent-toolbox.js');
+  assert.equal(Object.keys(TOOL_CATEGORY_BY_NAME).length, TOOL_LIST.length, '每个工具都要有 category');
+  for (const tool of TOOL_LIST) {
+    assert.equal(typeof tool.category, 'string');
+    assert.equal(categoryOf(tool.name), 'generic', `${tool.name} 是本地通用工具，应归 generic`);
+  }
+  assert.equal(categoryOf('不存在的工具'), 'generic', '未知工具兜底 generic，不让场景闸误杀');
+});
