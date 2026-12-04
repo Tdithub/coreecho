@@ -90,3 +90,33 @@ recordDegradation(STATE_DIR, { kind: 'oom', detail: '……' }, fs);
 - 本地模型文件放 `<state>/local-models/`（`models.json` 注册），`buildLocalComplete` 自动生成 complete；
 - 默认 `enabled:false`，先观察 `[wake-decision]` 日志里她「会怎么醒」，再决定要不要替掉规则 attend-gate。
 - **注意**：embedding 模型（bge/qwen3-embedding）不能当 LLM——它只出向量，不做生成。
+
+## 4. selectiveEncoding 的 salience 注入（§13 选择性编码，待接线）
+
+**背景**：`selectiveEncoding` 已从「importance 量纲」改回设计稿原意的「salience 量纲」
+（§13：`salience < SALIENCE_THETA → 略过`）。salience 是感知层 attention-gate 的 0~1 量，
+`perceive.js` 已算好；但当前架构里 salience 是在 `onIngested` 钩子（**摄取之后**）算的，
+而选择性编码的判定在 `addMemoryRecord`（**摄取之前**）——所以现在这个开关是 **fail-open**（没传 salience 就不筛）。
+
+**要做的**：让 salience 在 ingest 之前可用，再经 `input.salience` 传进 `addMemoryRecord`。
+
+```js
+// 目标：perceive 在 ingest 之前对 inbox 行算 salience，把 salience 写进 item，
+//       ingestInboxLines 里把 item.salience 透传给 addMemoryRecord（4 个调用点补一行）：
+addMemoryRecord(card, {
+  // ...现有字段
+  salience: Number.isFinite(Number(item.salience)) ? Number(item.salience) : undefined,
+}, cfg, now);
+```
+
+**两种接法（二选一）：**
+
+```text
+A. 前置感知（推荐）：runMemoryCardMaintenance 里，在 ingestInboxLines 之前对 inbox 行跑
+   perceive → 得到 salience → 写回 item.salience → 再 ingest。改动集中在宿主，core 只补透传。
+B. 桥接算好：QQ 桥接进程写 inbox 时就把 salience 算好写进 JSON 行（桥接需引入 perceive 依赖）。
+```
+
+**接线前行为**：`selectiveEncoding.enabled=true` 但不传 `input.salience` → 不筛（宁可多记）。
+**接好后的语义**：salience < theta（默认 0.3）→ `{ added:false, skipped:'low-salience' }`，不入卡。
+
