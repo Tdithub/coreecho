@@ -8,8 +8,7 @@
 import fs from 'node:fs';
 import { tap as obsTap, recent as obsRecent, summary as obsSummary } from './ops-log.js?rev=20261204-v13'; // [localpatch:obs-inrepo] 仓库内模块，不再用仓库外的绝对路径 import
 import { parseImageDimensions, checkImageSendable, createProviderCooldown } from './vision-guard.js?rev=20261204-v13'; // [localpatch:vision-guard] 看图前先看图能不能送、这家还能不能叫
-import { findProfileDir, joinChatEndpoint, loadProviders, planDescribeCandidates } from './vision-providers.js?rev=20261204-v13'; // [localpatch:vision-follows-model] 看图用哪个模型：从 DSH 供应商配置现读，跟着对话当前模型走
-import { recordDegradation } from './degradation-log.js?rev=20261204-v13'; // [localpatch:degradation-log] 静默降级可观测 + 安全总闸的高危事件计数（B7/B8）
+import { findProfileDir, loadProviders, planDescribeCandidates } from './vision-providers.js?rev=20261204-v13'; // [localpatch:vision-follows-model] 看图用哪个模型：从 DSH 供应商配置现读，跟着对话当前模型走
 import os from 'node:os';
 import http from 'node:http';
 import path from 'node:path';
@@ -131,9 +130,7 @@ import {
 // [localpatch:attend-gate] 统一门控（影子模式：只记录不生效）
 import { computeAttendScore } from './attend-gate.js?rev=20261204-v13';
 import { decideWake } from './wake-decision.js?rev=20261204-v13';
-// [localpatch:wake-model] 「醒/不醒」判定的两路模型：本地小模型（18901）优先，DSH 云模型兜底。
-// 旧实现写死 11434 + 27B 模型名，本机 11434 上没有生成模型 —— 开关打开也永远不生效。
-import { buildWakeComplete } from './wake-model.js?rev=20261204-v13';
+import { buildLocalComplete } from './local-models.js?rev=20261204-v13';
 import {
   createVectorRecallCache, effectiveVectorMemoryConfig, embedTexts, finalizeVectorHits,
   normalizeVectorMemoryConfig, readVectorIndex, renderVectorRecallBlock, resolveVectorMemoryPaths,
@@ -153,8 +150,7 @@ import {
   buildReplyStateLine, buildWaitNote, replyStateOf, snapshotReplyState,
 } from './reply-ledger.js?rev=20261204-v13'; // [localpatch:reply-ledger]
 import { dedupeSessionMappings } from './session-map.js?rev=20261204-v13';
-import { checkProfileMcp, presetMismatch, retryWithBackoff } from './dsh-health.js?rev=20261204-v14';
-import { mergeExistingLeaves } from './config-overlay.js?rev=20261204-v1';
+import { checkProfileMcp, presetMismatch } from './dsh-health.js?rev=20261204-v13';
 import { createContextTelemetry } from './context-telemetry.js?rev=20261204-v13';
 import { createBiliDynamicsSync } from '../plugins/coreecho-plus/lib/bili-dynamics.js?rev=20261204-v13';
 import { createBiliShareScheduler } from '../plugins/coreecho-plus/lib/bili-share-scheduler.js?rev=20261204-v13';
@@ -170,8 +166,6 @@ import { handleSocialV2SendRoutes } from '../plugins/coreecho-plus/lib/routes-so
 import { handleSocialV2SessionRoutes } from '../plugins/coreecho-plus/lib/routes-socialv2-session.js?rev=20261204-v13';
 import { handleSocialRoutes } from '../plugins/coreecho-plus/lib/routes-social.js?rev=20261204-v13';
 import { fetchVideoInfo } from '../plugins/coreecho-plus/lib/bili-api.js?rev=20261204-v13';
-import { attentionFactors, attentionImportance, DEFAULT_ATTN_THETA } from './attention-gate.js?rev=20261204-v1';
-import { resolveInfoFlow } from './info-flow.js?rev=20261204-v1';
 import {
   loadSlang,
   saveSlang,
@@ -203,7 +197,6 @@ import {
   ensureStickerIndex,
   rankStickers
 } from '../plugins/coreecho-plus/lib/sticker-semantics.js?rev=20261204-v13';
-import { discoverLocalModels, localModelsDir } from './local-models.js?rev=20261204-v1';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -1187,34 +1180,10 @@ function normalizeIdList(value) {
 }
 
 // ── 配置 ────────────────────────────────────────────────────────────────────
-/**
- * 把设置页（合体配置）里的 socialV2 覆盖到桥接配置上（2026-12-04）。
- *
- * 两份配置 schema 不同：桥接这份有 dsh/snowluma/social/socialV2.wake…，设置页那份有
- * persona/memoryCard/vectorMemory/platforms…。交集（socialV2.voice / turnGuard / media /
- * sticker / wake 的一部分）以前只有桥接这份生效，用户在设置页改完「没反应」。
- * 这里只覆盖桥接这份**已经存在**的叶子，别的键一个都不加（见 src/config-overlay.js）。
- */
-function overlayUnifiedSocialV2(file) {
-  const unifiedFile = path.join(DSH_HOME, 'coreecho', 'config.json');
-  if (!fs.existsSync(unifiedFile)) return null;
-  let live;
-  try { live = JSON.parse(fs.readFileSync(unifiedFile, 'utf8')); } catch { return null; }
-  if (!live || typeof live !== 'object' || !live.socialV2 || typeof live.socialV2 !== 'object') return null;
-  const { value, overridden } = mergeExistingLeaves(file.socialV2 ?? {}, live.socialV2);
-  if (!overridden.length) return null;
-  file.socialV2 = value;
-  const shown = overridden.slice(0, 8).join(', ');
-  log(`[config] 设置页配置覆盖 socialV2 ${overridden.length} 项：${shown}${overridden.length > 8 ? ' …' : ''}（来源 ${unifiedFile}）`);
-  return overridden;
-}
-
 function loadConfig() {
   const p = path.join(ROOT, 'config.json');
   const file = readJsonSafe(p, null, true);
   if (!file || typeof file !== 'object' || Array.isArray(file)) throw new Error(`配置格式错误：${p}`);
-  // 设置页写的是 ~/.dsh/coreecho/config.json，桥接读的是本文件：交集里的键以设置页为准。
-  try { overlayUnifiedSocialV2(file); } catch (error) { log(`[config] 合体配置覆盖失败（继续）：${error?.message ?? error}`); }
   const cfg = {
     dsh: {
       baseUrl: 'http://127.0.0.1:3080',
@@ -1969,39 +1938,6 @@ function log(...args) {
   // [localpatch:obs] 关键事件进第二本账（失败静默）
   try { obsTap(line); } catch {}
   appendBridgeLog(`${line}\n`);
-}
-
-/**
- * 记一笔降级/高危事件（[localpatch:degradation-log]）。
- *
- * 三条约束，缺一条这个账本就是负资产：
- *   1. **写 COREECHO_DIR，不写 STATE_DIR**：读取端是 DSH 宿主插件
- *      （plugins/coreecho/lib/memory-card.js 的 emergencyState 与诊断），它的 state 根是
- *      `<DSH_HOME>/coreecho`。写进 bridge 自己的 STATE_DIR（ROOT/state）等于写进另一本账，
- *      插件永远读到空数组，autoTrip 依旧形同虚设。
- *   2. **限速**：同一个 kind 默认 10 分钟只记一笔。上游 catch 是每轮唤醒都会踩的，
- *      不限制的话一次空间不匹配 10 分钟能刷上百条——反而自己把 autoTrip 阈值凑满了。
- *   3. **绝不抛**：这里是日志路径，磁盘满/权限错都不能把降级点变成新的故障点。
- *
- * @param {string} kind 见 src/degradation-log.js DEGRADATION_KINDS
- * @param {string} detail 人能看懂的上下文（会脱敏 + 截断）
- * @param {number} throttleMs 同一 kind 的最小间隔；0 = 不限制（进程级致命事件用）
- */
-const degradationOnceAt = new Map();
-function noteDegradation(kind, detail = '', throttleMs = 10 * 60_000) {
-  try {
-    const tag = String(kind ?? 'unknown');
-    const now = Date.now();
-    const last = degradationOnceAt.get(tag) ?? 0;
-    if (throttleMs > 0 && now - last < throttleMs) return false;
-    degradationOnceAt.set(tag, now);
-    let safeDetail = '';
-    try { safeDetail = redactSensitiveText(String(detail ?? '')).slice(0, 500); } catch { safeDetail = String(detail ?? '').slice(0, 500); }
-    const result = recordDegradation(COREECHO_DIR, { kind: tag, detail: safeDetail }, fs, now);
-    return result?.ok === true;
-  } catch {
-    return false;
-  }
 }
 
 // 主人特权操作审计（单写者：桥接；插件只读）。写入失败不阻塞业务，health 由 /api/status 暴露。
@@ -3644,22 +3580,6 @@ async function main() {
     }
   }
 
-  // 会话审计专用：DSH 刚就绪时 sessions.list 偶尔要 20s+（2026-12-04 的 04:37 / 12:08
-  // 各超时一次，15s 一刀把「preset 不一致的会话该重建」整段跳过了）。放宽到 30s 并重试 3 次。
-  const SESSION_AUDIT_TIMEOUT_MS = 30000;
-  async function listSessionsForAudit(label = 'sessions.list') {
-    return retryWithBackoff(
-      () => withTimeout(api.sessions.list({}), SESSION_AUDIT_TIMEOUT_MS, label),
-      {
-        attempts: 3,
-        delays: [4000, 12000],
-        onRetry: (error, attempt, delay) => log(
-          `[dsh-health] ${label} 第 ${attempt} 次失败（${error?.message ?? error}），${Math.round(delay / 1000)}s 后重试`,
-        ),
-      },
-    );
-  }
-
   // ── 跟随 DSH 默认模型（QQ 聊天 / QQ 黑话学习共用的那条）───────────────────
   // default 就是 agentDefaultModel.currentSelection()：装了默认模型插件时是用户固定下来的值。
   // 缓存 15s：ensureChatModel 每条消息都会调用，modelCatalog 会列全部 provider，并不便宜。
@@ -4374,33 +4294,6 @@ async function main() {
     setInterval(checkDsh, 5000);
   }
 
-  // [localpatch:degradation-log] 内存看门狗：OOM 是 24/7 进程最典型的死法，而它死前往往
-  // 没有异常、没有日志——只是某天开始每两小时被启动器重启一次。这个定时器是唯一能在
-  // 「还没死」的时候留下证据的地方。
-  //
-  // 阈值取 RSS 1.5 GB。实测正常水位：桥接 90–150 MB，billion-context/MCP 子进程不计入本进程。
-  // 1.5 GB 已经意味着某处（多半是正则）吃了十倍于正常的内存，此时记一笔 oom 事件，
-  // 让 emergency 的 autoTrip 有机会在真正崩掉之前把危险路径关掉。
-  // 10 分钟一轮：OOM 是慢变量，不需要更密；noteDegradation 自带同 kind 限速。
-  let memoryWatchStarted = false;
-  const MEMORY_WATCH_INTERVAL_MS = 10 * 60_000;
-  const MEMORY_WATCH_RSS_LIMIT = 1536 * 1024 * 1024;
-  function checkMemory() {
-    try {
-      const rss = Number(process.memoryUsage?.()?.rss) || 0;
-      if (!rss || rss < MEMORY_WATCH_RSS_LIMIT) return;
-      const mb = Math.round(rss / (1024 * 1024));
-      log(`⚠️ 内存水位异常：RSS ${mb}MB（阈值 ${Math.round(MEMORY_WATCH_RSS_LIMIT / (1024 * 1024))}MB）`);
-      noteDegradation('oom', `rss=${mb}MB`);
-    } catch {}
-  }
-  function startMemoryWatch() {
-    if (memoryWatchStarted) return;
-    memoryWatchStarted = true;
-    checkMemory();
-    setInterval(checkMemory, MEMORY_WATCH_INTERVAL_MS);
-  }
-
   // ── SnowLuma 上游健康：**连上了 ≠ 收得到** ──────────────────────────────────
   //
   // 为什么必须有这一段（这是一个真实存在的、被误诊过的失败形态）：
@@ -4545,7 +4438,7 @@ async function main() {
       log(`[dsh-health] profile 检查失败（继续）：${error?.message ?? error}`);
     }
     try {
-      const list = unwrap(await listSessionsForAudit('sessions.list'), 'session.list');
+      const list = unwrap(await withTimeout(api.sessions.list({}), DSH_CONTROL_TIMEOUT_MS, 'sessions.list'), 'session.list');
       const byId = new Map((list.items ?? []).map((item) => [item.sessionId, item]));
       let rebuilt = 0;
       const details = [];
@@ -8519,15 +8412,6 @@ async function describeImageForModel(buffer, mimeType) {
     const hasKnownToken = [...KNOWN_AGENT_TOKENS].some((t) => t && String(text ?? '').includes(t));
     if (shouldAuditKey(key) && (SENSITIVE_RE.test(text) || hasKnownToken)) {
       log(`⚠️ 回复被安全策略拦截 (${key})，疑似包含敏感信息${hasKnownToken ? '（含会话令牌）' : ''}`);
-      // [localpatch:degradation-log] 疑似泄露记进高危账本：不记原文，只记「哪个会话、哪一类」。
-      //
-      // 限速刻意设成 1 小时：这里拦下的是**已被拦住的尝试**，不是真的漏出去了——
-      // 用它把记忆注入熔断掉是打错了靶子（2026-12-04 实测同一会话半小时内被拦 3 次，
-      // 按 10 分钟限速会立刻凑满 autoTrip 阈值，记忆卡每个小时被清一次）。
-      // 保留 1 小时一笔是让账本如实记下「模型在反复尝试发凭据」这个信号，
-      // 而真正能让总闸跳闸的应该只有 oom / crash-loop 这种「进程本身要坏」的事件。
-      noteDegradation('sensitive-leak',
-        `outbound-blocked key=${key}${hasKnownToken ? ' known-token' : ''}`, 60 * 60_000);
       appendActivity(`${key} agent 回复被拦截（疑似敏感信息${hasKnownToken ? '/会话令牌' : ''}）`);
       if (cfg.security?.interceptNotify !== false) {
         await sendToQQ(key, '⚠️ 本条回复因疑似包含敏感信息（路径/凭据/会话令牌）被安全策略拦截，已记录并通知管理员。');
@@ -11398,19 +11282,9 @@ async function describeImageForModel(buffer, mimeType) {
     }
     try {
       const stat = fs.statSync(MEMORY_CARD_PATHS.promptQq);
-      // 日记提示单独一个文件（memory-card 空转不重写 prompt 文件的节流契约），拼在这里。
-      let hintText = '';
-      let hintSig = '';
-      try {
-        const hintFile = path.join(path.dirname(MEMORY_CARD_PATHS.promptQq), 'diary-hint.md');
-        const hintStat = fs.statSync(hintFile);
-        hintSig = `${hintStat.mtimeMs}:${hintStat.size}`;
-        hintText = fs.readFileSync(hintFile, 'utf8').trim();
-      } catch { hintText = ''; }
-      const sig = `${stat.mtimeMs}:${stat.size}:${hintSig}`;
+      const sig = `${stat.mtimeMs}:${stat.size}`;
       if (memoryCardPromptCache.key === sig) return memoryCardPromptCache.text;
-      const base = fs.readFileSync(MEMORY_CARD_PATHS.promptQq, 'utf8').trim();
-      const text = [base, hintText].filter(Boolean).join('\n\n');
+      const text = fs.readFileSync(MEMORY_CARD_PATHS.promptQq, 'utf8').trim();
       memoryCardPromptCache = { key: sig, text };
       return text;
     } catch {
@@ -11619,10 +11493,6 @@ async function describeImageForModel(buffer, mimeType) {
     } catch (error) {
       logThrottled('core:semantic', 10 * 60_000,
         `[CORE 语义召回] 取相关度失败（本轮退回字面匹配）：${error?.code ?? 'core.semantic-failed'} ${error?.message ?? error}`);
-      // [localpatch:degradation-log] 空间不匹配是「静默退回字面匹配」的根因，必须落账。
-      if (error?.code === 'vector.model-space-mismatch') {
-        noteDegradation('embedding-model-space-mismatch', `core-semantic: ${error?.message ?? error}`);
-      }
       return null;
     }
   }
@@ -11679,9 +11549,6 @@ async function describeImageForModel(buffer, mimeType) {
     if (index.manifest.modelSpace !== vectorConfig.modelSpace) {
       logThrottled(`vector-memory:space:${key}`, 10 * 60_000,
         `[向量记忆] 索引空间 ${index.manifest.modelSpace} 与配置 ${vectorConfig.modelSpace} 不一致；请重建索引`);
-      // [localpatch:degradation-log] 预检拦下的是同一类降级（只比 catch 早一步），一并落账。
-      noteDegradation('embedding-model-space-mismatch',
-        `vector-recall: index=${index.manifest.modelSpace} config=${vectorConfig.modelSpace}`);
       return '';
     }
     try {
@@ -11721,10 +11588,6 @@ async function describeImageForModel(buffer, mimeType) {
     } catch (error) {
       logThrottled(`vector-memory:recall:${key}`, 10 * 60_000,
         `[向量记忆] 检索失败（${error?.code ?? 'vector.recall-failed'}）：${error?.message ?? error}`);
-      // [localpatch:degradation-log] 同上：catch 侧的 model-space-mismatch 也要记账。
-      if (error?.code === 'vector.model-space-mismatch') {
-        noteDegradation('embedding-model-space-mismatch', `vector-recall: ${error?.message ?? error}`);
-      }
       return '';
     }
   }
@@ -13453,73 +13316,20 @@ const askWaiters = new Map(); // key -> { qq, at }
   /**
    * [localpatch:wake-decision] 「醒/睡」的 LLM 影子决策，与规则 attend-gate 并跑。
    * config.socialV2.wakeDecision.enabled 才跑；fire-and-forget，只记日志、不改变现有唤醒行为。
-   * 模型两路并列：本地小模型（18901）优先 → DSH 云模型兜底，见 src/wake-model.js。
+   * 本地 27B / 云模型经 buildLocalComplete 注入；观察一阵后再决定要不要替掉规则门控。
    */
-  // [wiring:local-models] 本地模型文件夹（<state>/local-models/models.json）优先于配置里那一路。
-  // 注册表里按名字登记的模型给了 endpoint 就以注册表为准：换模型 = 改一个 JSON，不用改 config。
-  function wakeDecisionConfig() {
-    const base = cfg.socialV2?.wakeDecision ?? {};
-    try {
-      const dir = process.env.COREECHO_LOCAL_MODELS_DIR || localModelsDir(STATE_DIR);
-      const found = discoverLocalModels(dir, fs);
-      const models = Array.isArray(found?.models) ? found.models : [];
-      if (!models.length) return base;
-      const local = { ...(base.local ?? {}) };
-      const want = String(local.model ?? '').trim();
-      const hit = want
-        ? models.find((m) => m.name === want || m.model === want)
-        : (models.length === 1 ? models[0] : null);
-      if (!hit || !hit.endpoint || !(hit.model || hit.name)) return base;
-      logThrottled('local-models:' + hit.name, 30 * 60_000,
-        '[local-models] 模型文件夹接管本地那一路：' + hit.name + ' → ' + hit.endpoint + '（' + (hit.model || hit.name) + '）');
-      return { ...base, local: { ...local, endpoint: hit.endpoint, model: hit.model || hit.name } };
-    } catch { return base; }
-  }
-
-  function wakeDecisionComplete() {
-    return buildWakeComplete({
-      config: wakeDecisionConfig(),
-      providers: describeProviders(),
-      preferred: describePreferred(),
-      credentialValue,
-      joinChatEndpoint,
-      fetchImpl: fetch,
-    });
-  }
-  function wakeDecisionLastText(st) {
-    const lastUnread = Array.isArray(st?.unread) && st.unread.length ? st.unread[st.unread.length - 1] : null;
-    return String(lastUnread?.text ?? '');
-  }
-  // 落点表一变化就记一条；每轮只记「这一回是谁答的」，避免刷屏。
-  let wakeLaneLoggedKey = '';
-  function logWakeLane(complete) {
-    try {
-      const d = typeof complete?.describe === 'function' ? complete.describe() : null;
-      if (!d) return;
-      const key = d.lanes.map((c) => c.lane + ':' + c.name).join(',') + '|' + d.skipped.map((s) => s.reason).join(',');
-      if (key === wakeLaneLoggedKey) return;
-      wakeLaneLoggedKey = key;
-      log('[wake-decision] 判定落点：' + (complete.lastLane || '全部失败')
-        + '（本地 ' + (d.lanes.filter((c) => c.lane === 'local').map((c) => c.name).join(',') || '关')
-        + '；云 ' + (d.lanes.filter((c) => c.lane === 'cloud').map((c) => c.name).join(',') || '无')
-        + (d.skipped.length ? '；跳过 ' + d.skipped.slice(0, 4).map((s) => s.name + '=' + s.reason).join(',') : '') + '）');
-    } catch { /* 日志失败不影响判定 */ }
-  }
   function recordWakeDecisionShadow(key, reason, st) {
     const wc = cfg.socialV2?.wakeDecision ?? {};
     if (wc.enabled !== true) return;
-    const lastText = wakeDecisionLastText(st);
+    const endpoint = String(wc.endpoint ?? '').trim() || 'http://127.0.0.1:11434/v1/chat/completions';
+    const model = String(wc.model ?? '').trim();
+    if (!model) return;
+    const lastUnread = Array.isArray(st.unread) && st.unread.length ? st.unread[st.unread.length - 1] : null;
+    const lastText = String(lastUnread?.text ?? '');
     if (!lastText) return;
-    const complete = wakeDecisionComplete();
-    if (!complete.describe().lanes.length) {
-      log('[wake-decision] 没有可用落点（本地关了、云也没有带凭据的供应商），跳过');
-      return;
-    }
-    decideWake({ message: lastText, complete, config: { enabled: true, shadow: wc.shadow !== false } })
-      .then((d) => {
-        logWakeLane(complete);
-        log(`[wake-decision] ${key}（${reason}）LLM：${d.wake === true ? '醒' : d.wake === false ? '不醒' : '无法判断'}（${String(d.answer ?? '').slice(0, 40)}）由 ${complete.lastLane || '?'}`);
-      })
+    const complete = buildLocalComplete({ endpoint, model });
+    decideWake({ message: lastText, key, complete, config: { enabled: true, shadow: wc.shadow !== false } })
+      .then((d) => log(`[wake-decision] ${key}（${reason}）LLM：${d.wake === true ? '醒' : d.wake === false ? '不醒' : '无法判断'}（${String(d.answer ?? '').slice(0, 40)}）`))
       .catch((e) => log('[wake-decision] 影子异常：', e?.message ?? e));
   }
 
@@ -13558,21 +13368,20 @@ const askWaiters = new Map(); // key -> { qq, at }
     // [localpatch:wake-decision] 真正接：shadow=false 时 LLM 决策作否决闸（不醒就拦，醒仍走规则）。
     // 决策异常时放行给规则（fail-closed 只在这层，异常不吞掉正常唤醒）。
     if (cfg.socialV2?.wakeDecision?.enabled === true && cfg.socialV2.wakeDecision.shadow === false) {
-      const lastText = wakeDecisionLastText(st);
-      if (lastText) {
-        const complete = wakeDecisionComplete();
-        if (complete.describe().lanes.length) {
-          try {
-            const d = await decideWake({ message: lastText, complete, config: { enabled: true, shadow: false } });
-            logWakeLane(complete);
-            if (d.wake === false) {
-              recordAttend(true, 'llm-veto');
-              return;
-            }
-          } catch (e) {
-            // 全部落点失败（本地没起、云也没通）：放行给规则门控，别因为模型问题把人叫不醒。
-            log('[wake-decision] 决策异常，放行给规则：', e?.message ?? e);
+      const wc = cfg.socialV2.wakeDecision;
+      const endpoint = String(wc.endpoint ?? '').trim() || 'http://127.0.0.1:11434/v1/chat/completions';
+      const model = String(wc.model ?? '').trim();
+      const lastUnread = Array.isArray(st.unread) && st.unread.length ? st.unread[st.unread.length - 1] : null;
+      const lastText = String(lastUnread?.text ?? '');
+      if (model && lastText) {
+        try {
+          const d = await decideWake({ message: lastText, key, complete: buildLocalComplete({ endpoint, model }), config: { enabled: true, shadow: false } });
+          if (d.wake === false) {
+            recordAttend(true, 'llm-veto');
+            return;
           }
+        } catch (e) {
+          log('[wake-decision] 决策异常，放行给规则：', e?.message ?? e);
         }
       }
     }
@@ -14403,8 +14212,6 @@ const askWaiters = new Map(); // key -> { qq, at }
         if (kind === 'group' && !direct && !looksNoteworthyMessage(text, { names: [selfNickname, readRoleState().role] })) return;
         if (kind === 'private' && text.length < 8) return;
       }
-      const gateResult = attentionGateForMemory({ text, key: conversationKey, kind, isOwner, direct: direct || isOwner });
-      if (gateResult.enabled === true && gateResult.pass !== true) return;
       appendMemoryInboxEvent(MEMORY_CARD_PATHS, {
         at: Number(event.time) ? Number(event.time) * 1000 : Date.now(),
           messageId: String(event.message_id ?? event.messageId ?? ''),
@@ -14425,28 +14232,6 @@ const askWaiters = new Map(); // key -> { qq, at }
   }
 
   // 她自己的发言：写进记忆 inbox；插件会尽量并进最近一条主人记录（一问一答）。
-  // [wiring:attention-gate] §9：这条事件值不值得进短期记忆（WM）。
-  // 默认 shadow：只把分数与判定写进日志，不改变行为；memoryCard.attentionGate.enabled=true 才真的挡。
-  function attentionGateForMemory({ text, key, kind, isOwner, direct }) {
-    try {
-      const gate = loadConfig().memoryCard?.attentionGate ?? {};
-      if (gate.enabled !== true && gate.shadow !== true) return { pass: true, enabled: false };
-      const stream = (recentChat.get(key) ?? []).slice(-8).map((m) => ({ text: String(m.text ?? '') })).filter((m) => m.text);
-      const factors = attentionFactors({ event: { text }, stream });
-      const score = attentionImportance(factors);
-      const theta = Number(gate.theta) > 0 ? Number(gate.theta) : DEFAULT_ATTN_THETA;
-      // 主人说话、被直接叫到：记忆的价值不在「新奇」，在「是谁」。
-      const pass = isOwner === true || direct === true || score >= theta;
-      let scene = "";
-      try { scene = resolveInfoFlow({ key, platform: kind, message: text, isOwner }).scene; } catch {}
-      const verdict = pass ? "进 WM" : (gate.enabled === true ? "挡下" : "挡下（影子，不生效）");
-      const scenePart = scene ? (" · scene=" + scene) : "";
-      logThrottled("attend-gate:" + key, 5 * 60_000,
-        "[attend-gate] " + key + " 重要性 " + score.toFixed(3) + "（阈值 " + theta + "）→ " + verdict + scenePart);
-      return { pass, enabled: gate.enabled === true, score, scene };
-    } catch { return { pass: true, enabled: false }; }
-  }
-
   function recordSelfMemoryEvent(key, text) {
     try {
       const body = String(text ?? '').trim();
@@ -14469,7 +14254,7 @@ const askWaiters = new Map(); // key -> { qq, at }
     } catch {}
   }
 
-// QQ 消息 → DSH prompt
+  // QQ 消息 → DSH prompt
   async function handleIncoming(kind, id, event, cfg) {
     const key = convKey(kind, id);
     // 群画像：成员数缓存用于小群/大群分层；失败不影响消息处理。
@@ -16194,7 +15979,6 @@ const askWaiters = new Map(); // key -> { qq, at }
 
   startDshWatch();
   startSnowlumaWatch();
-  startMemoryWatch();
   startConsoleServer();
 
   await pumpMux();
@@ -16214,8 +15998,6 @@ process.on('SIGTERM', () => {
 process.on('unhandledRejection', (error) => {
   // 打出 stack：只记 message 的话，「偶发一次」和「已经坏了六小时」看起来一模一样。
   log('未处理异常:', error?.stack ?? error?.message ?? error);
-  // [localpatch:degradation-log] 未处理拒绝不进 crash-loop 账本：它不致命，进程还活着。
-  // 频繁的 unhandledRejection 通常意味着某个 await 漏了 catch，交给 bridge.log 足够。
 });
 /**
  * 未捕获异常兜底。
@@ -16228,13 +16010,6 @@ process.on('unhandledRejection', (error) => {
  */
 process.on('uncaughtException', (error) => {
   try { log('致命异常（进程即将退出）:', error?.stack ?? error?.message ?? error); } catch {}
-  // [localpatch:degradation-log] 记成 crash-loop：启动器 5 秒重启一次时，这一笔是
-  // 「进程自己在崩」而不是「DSH 重启中」的唯一证据。不限速——每次崩溃都要留痕
-  // （真死循环时也就是 n 条小记录，比丢证据划算）。
-  try {
-    noteDegradation('crash-loop',
-      `uncaughtException: ${error?.message ?? error}`, 0);
-  } catch {}
   try { saveState(); } catch {}
   releaseLock();
   process.exit(1);

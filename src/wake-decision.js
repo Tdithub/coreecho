@@ -12,6 +12,7 @@
  */
 import { queryCore } from '../core/core-terminal.js?rev=20261204-v13';
 import { cognize } from '../core/mind-model.js?rev=20261204-v13';
+import { resolveInfoFlow } from './info-flow.js?rev=20261204-v13';
 
 export const WAKE_DECISION_VERSION = 1;
 
@@ -31,10 +32,15 @@ export function normalizeWakeDecisionConfig(input = {}) {
 }
 
 /** 把感知 + 世界模型拼成给 LLM 的短 prompt（不含敏感正文，只给结构化信号）。 */
-export function buildWakePrompt({ message = '', scene = null, tone = null, memories = [], cognition = null } = {}) {
+export function buildWakePrompt({ message = '', scene = null, personaScene = null, time = null, tone = null, memories = [], cognition = null } = {}) {
   const lines = [];
   lines.push(`消息：${String(message ?? '').slice(0, 200)}`);
   if (scene) lines.push(`场景：${scene.venue ?? ''}（${scene.privacy ?? ''}）`);
+  if (personaScene && personaScene !== scene?.venue) lines.push(`人格场景：${personaScene}`);
+  if (time) {
+    const d = new Date(Number(time));
+    if (!Number.isNaN(d.getTime())) lines.push(`时间：${d.toISOString()}`);
+  }
   if (tone) lines.push(`语气：${tone.tone ?? tone.label ?? ''}`);
   const brief = (Array.isArray(memories) ? memories : []).slice(0, 3).map((m) => String(m.title ?? m.text ?? '').slice(0, 60));
   if (brief.length) lines.push(`相关记忆：${brief.join(' / ')}`);
@@ -75,9 +81,22 @@ export async function decideWake(opts = {}) {
   let cognition = null;
   try { cognition = cognize(opts.message, opts.purpose ?? 'decide', opts.memories ?? [], opts.V_cur ?? 0, opts.target ?? null, { personaText: opts.personaText ?? '' }); } catch {}
 
+  // 统一信息流：场景 + 时间 + 来源（QQ 私聊/群聊、B站、桌宠），供 prompt 与工具策略共用。
+  const flow = resolveInfoFlow({
+    key: opts.key,
+    platform: opts.platform,
+    message: opts.message,
+    now: opts.now,
+    isOwner: opts.isOwner,
+    relationTier: opts.relationTier,
+    source: opts.source,
+  });
+
   const prompt = buildWakePrompt({
     message: opts.message,
-    scene: opts.context?.scene,
+    scene: flow.scene,
+    personaScene: flow.personaScene,
+    time: flow.time,
     tone: signals?.tone,
     memories: signals?.memories ?? opts.memories ?? [],
     cognition,
@@ -95,5 +114,6 @@ export async function decideWake(opts = {}) {
     signals,
     cognition,
     answer,
+    flow,
   };
 }

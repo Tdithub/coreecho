@@ -434,7 +434,10 @@ export function stepForgetting(record, { ageDays = 0, steps = 1 } = {}, cfg = DE
   }, c);
   // 地板只兜底、不抬升：已经低于地板的（历史数据/手工改过）保持原值，不凭空涨回去。
   const floored = permanent ? Math.max(decayed, Math.min(floor, before)) : decayed;
-  const rounded = Math.round(floored * 1000) / 1000;
+  // [localpatch:round-trap] 用 floor 而不是 round：round 到 3 位会在 θ2 边界卡死
+  // （0.050×0.99=0.0495 → round 回 0.050，永远到不了 forgotten）。floor 单调不减，
+  // 权重必能跌破 θ2，避免「该忘的卡在 faded 不动」。
+  const rounded = Math.floor(floored * 1000) / 1000;
   const { state, streak } = permanent
     ? { state: 'active', streak: 0 }
     : nextDecayState(rounded, record?.fadeStreak, c, record?.eValenceNeg);

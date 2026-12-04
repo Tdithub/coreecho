@@ -183,28 +183,35 @@ Agent = 手（行动层 + 统一工具调度：13 通用工具 + QQ工具 + B站
 
 ---
 
-## 13. 待办清单（更新版）
+## 13. 待办清单（更新版 · 2026-12-04，rev 20261204-v13）
 
 | 设计点 | 状态 |
 |---|---|
-| 时间线 7 天活跃层（显式化） | ⚠️ memory-tier 有 activeDays=7，未接入 memory-card |
-| 向量记忆：索引 → 低活跃存储层 + 语义索引（合并） | ⚠️ memory-tier 有 vector 层，vector-memory.js 未升级 |
-| W 驱动三层流动（活跃→向量→归档） | ✅ src/memory-tier.js（纯模块） |
-| 身份/好感 → 三维编码（边④） | ✅ src/encode-modulation.js（纯模块） |
+| 时间线 7 天活跃层（显式化） | ✅ tierRecordFilter 接进渲染（config.memoryCard.tier.enabled） |
+| 向量记忆：索引 → 低活跃存储层 + 语义索引（合并） | ✅ vector-memory.js tier 透传 + tierEntryFilter（config.tier='vector'） |
+| W 驱动三层流动（活跃→向量→归档） | ✅ src/memory-tier.js（纯模块 + 永久恒 active + 渲染分流） |
+| 身份/好感 → 三维编码（边④） | ✅ core/memory-card.js encodeModulation 接进 makeRecord（默认关） |
 | 场景/身份/关系 → 信息安全（边⑤） | ✅ src/security-gate.js（纯模块） |
 | 检索分层：稳定锚恒定 + 近期按需（边⑧） | ✅ src/retrieval-layers.js（纯模块） |
 | 人物档案身份映射 + 认知卡泛化 | ✅ src/person-archive.js（身份归一+按需加载+两张视图） |
 | 场景层显式 scene 对象 | ✅ src/scene.js |
-| Agent 统一工具层（QQ/B站工具注册进同一表） | ⬜ |
+| Agent 统一工具层（QQ/B站工具注册进同一表） | ✅ src/tool-registry.js（按名字归类 + 场景过滤） |
+| 醒/睡 LLM 决策（实时门控） | ✅ src/wake-decision.js + bridge 影子/否决闸 |
+| 终端信息流入口（场景+时间+来源） | ✅ src/info-flow.js |
+| 本地模型文件夹（自由放模型） | ✅ src/local-models.js |
+| 安全总闸（一键全断 + 自动熔断） | ✅ src/emergency-switch.js |
+| 静默降级日志 | ✅ src/degradation-log.js |
 | §14 时间链 + 因果链 + 预测 | ✅ core/timeline.js |
-| §13 选择性编码（importance < theta 不编码） | ✅ core/memory-card.js selectiveEncoding |
+| §13 选择性编码（salience < theta 不编码） | ✅ core/memory-card.js selectiveEncoding（input.salience，0~1） |
+| 舍入陷阱（weight 卡 θ2 永不 forgotten） | ✅ core/forgetting-curve.js round→floor |
 
 > 注：外层联动（scene/person-archive/encode-modulation/security-gate/retrieval-layers/memory-tier）已作为
 > **纯模块 + 测试**落地，并由 `src/memory-orchestration.js` 编排门面串成「场景→人物→安全→调制→分层→归层」一个入口；
 > 宿主已做配置门控接线：`config.orchestration.enabled=true` 时，经 `runtimeSharing.recordFilter` 把
-> `securityRecordFilter` 注入 `sectionize`（逐会话渲染挂点）——私密/桌宠记录不进公开场景（B站/群聊）。
+> `securityRecordFilter` + `tierRecordFilter` 合成注入 `sectionize`（逐会话渲染挂点）——私密/桌宠记录不进公开场景（B站/群聊），
+> active 层进提示词、vector 层走语义检索、archive 层归档。
 > 逐场景的**场景判定**（qq-private/group/bili/pet）由 `securityRecordFilter` 按 platform+conversationKey 解析；
-> 需在真机桥接的逐会话渲染侧核对后启用。
+> 需在真机桥接的逐会话渲染侧核对后启用。测试基线见 `docs/TESTING-CHECKLIST.md`。
 
 ---
 
@@ -226,7 +233,7 @@ salience < SALIENCE_THETA → 略过，不编码（选择性编码）
 ```
 
 - salience 计算 + 阈值：src/attention-gate.js（§9 7因子）+ src/perceive.js + src/brainline.js ✅
-- 「salience < theta → 不编码」已接进 makeRecord：core/memory-card.js `selectiveEncoding`（importance < theta 跳过，默认关）✅
+- 「salience < theta → 不编码」已接进 makeRecord：core/memory-card.js `selectiveEncoding`（**input.salience** < theta 跳过，salience 0~1、theta 默认 0.3，默认关）✅
 
 **§14 时间、因果与预测 —— 本轮补上 ✅（core/timeline.js）**
 

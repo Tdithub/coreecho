@@ -19,7 +19,7 @@ import { recordDegradation } from './degradation-log.js?rev=20261204-v13';
 // 调用向量召回/embedding 的地方，catch 里：
 catch (err) {
   if (err?.code === 'vector.model-space-mismatch') {
-    recordDegradation(STATE_DIR, {
+    recordDegradation(COREECHO_DIR, {          // ⚠️ 必须是 COREECHO_DIR，见下「目录陷阱」
       kind: 'embedding-model-space-mismatch',
       detail: String(err?.message ?? ''),
     }, fs);
@@ -27,6 +27,12 @@ catch (err) {
   // 原有降级逻辑（退回关键词/情绪召回）……
 }
 ```
+
+> **目录陷阱（照抄必踩）**：降级日志的写入目录和读取目录必须一致，都是 `COREECHO_DIR`
+> （`path.join(DSH_HOME, 'coreecho')`）。**照抄 `STATE_DIR` 会导致 `recentDegradations` 读到空数组、
+> `emergencyState` 的 autoTrip 恒 0**——不是没记，是记到了另一个目录、读者看不到。
+> bridge 里已有现成包装 `noteDegradation()`（限速 + 脱敏 + 写 COREECHO_DIR + 绝不抛），
+> 优先用它，别自己拼 `recordDegradation`。
 
 - 类别已定义在 `src/degradation-log.js` 的 `DEGRADATION_KINDS`。
 - 已接好的参考：`src/vision-providers.js` 的 `planDescribeCandidates(onDegradation)`（看图目标不可用即记）。
@@ -44,7 +50,7 @@ catch (err) {
 import { recordDegradation } from './degradation-log.js?rev=20261204-v13';
 
 // OOM / 疑似密钥泄露 / 正则死循环 等高危点，记成 high-risk 事件：
-recordDegradation(STATE_DIR, { kind: 'oom', detail: '……' }, fs);
+recordDegradation(COREECHO_DIR, { kind: 'oom', detail: '……' }, fs);   // ⚠️ 用 COREECHO_DIR，不是 STATE_DIR
 // kind ∈ HIGH_RISK_KINDS：'oom' | 'sensitive-leak' | 'regex-loop' | 'crash-loop'
 ```
 
@@ -90,71 +96,33 @@ recordDegradation(STATE_DIR, { kind: 'oom', detail: '……' }, fs);
 - 本地模型文件放 `<state>/local-models/`（`models.json` 注册），`buildLocalComplete` 自动生成 complete；
 - 默认 `enabled:false`，先观察 `[wake-decision]` 日志里她「会怎么醒」，再决定要不要替掉规则 attend-gate。
 - **注意**：embedding 模型（bge/qwen3-embedding）不能当 LLM——它只出向量，不做生成。
----
 
-## 真机侧实施记录（2026-12-04 10:2x，维护侧回执）
+## 4. selectiveEncoding 的 salience 注入（§13 选择性编码，待接线）
 
-两处接线**已完成并跑过全量审计**（267/280 passed，13 条 live/skip），实现与本文档原方案的三处偏离，都是有理由的：
+**背景**：`selectiveEncoding` 已从「importance 量纲」改回设计稿原意的「salience 量纲」
+（§13：`salience < SALIENCE_THETA → 略过`）。salience 是感知层 attention-gate 的 0~1 量，
+`perceive.js` 已算好；但当前架构里 salience 是在 `onIngested` 钩子（**摄取之后**）算的，
+而选择性编码的判定在 `addMemoryRecord`（**摄取之前**）——所以现在这个开关是 **fail-open**（没传 salience 就不筛）。
 
-1. **写入目录用 `COREECHO_DIR` 而不是 `STATE_DIR`**（文档原写 `STATE_DIR`）。
-   读取端是 DSH 宿主插件，它的 state 根是 `<DSH_HOME>/coreecho`；bridge 自己的 `STATE_DIR`
-   是 `<repo>/state`，两边不是同一个目录。写错边插件永远读空。已用单测钉住路径。
-2. **加了同 kind 限速**（默认 10 分钟，`sensitive-leak` 1 小时，`crash-loop` 不限）。
-   B7 的 catch 是每轮唤醒都会踩的，不限速会把账本刷爆、自己凑满 autoTrip 阈值。
-3. **`countHighRisk` 兼容 ISO 字符串时间戳**（新增 `eventTimeMs`）。
-   账户落盘写的是 ISO 字符串，原来用 `Number(e.at)` 判窗口会得 NaN → 恒 0，
-   自动熔断读真实日志后永远不触发（单测全用数字 at，所以一直是绿的）。已补回归用例。
+**要做的**：让 salience 在 ingest 之前可用，再经 `input.salience` 传进 `addMemoryRecord`。
 
-已接的点：
-- `src/bridge.js` `coreSemanticScoreMap` catch、`vectorRecallBlockForWake` 索引空间预检 + catch
-  → `embedding-model-space-mismatch`
-- `auditAndSend` 敏感拦截 → `sensitive-leak`
-- `process.on('uncaughtException')` → `crash-loop`
-- 新增 `startMemoryWatch()`：10 分钟查一次 RSS，超 1.5GB → `oom`
-- `plugins/coreecho/lib/memory-card.js` 的 `emergencyState` 改成读真实事件（`readRecentDegradations`），
-  并在总闸关闭时**补清按会话群块**（`memory-card-prompt-qq-groups.json`）——
-  原来只在「关记忆卡」分支清，reserved2 下桥接只要 map 存在就直接用、不回退全局块，
-  等于总闸关了群里还在注入旧记忆。
-
-`DEGRADATION_KINDS` 已补登 `oom / sensitive-leak / regex-loop / crash-loop`（与
-`HIGH_RISK_KINDS` 同名），让「降级日志 = 一本账」，避免接线时误判「不在清单就不记」。
-
----
-
-## 4. 醒/睡门控换成两路模型（2026-12-04 12:0x，维护侧）
-
-§3 写的那份配置指向 `127.0.0.1:11434` + `qwen2.5-27b`，**在本机是开不起来的**：
-11434 根本没有监听（ollama 的 `serve` 在 **11435**，上面只有 `bge-m3` 这一个 embedding 模型，
-生成不了字）；27B 也不可能跑在 4GB 显存上。所以 `enabled:true` 只会每轮刷失败日志。
-
-现在改成两路并列，**本地优先、云兜底**（`src/wake-model.js`，零 import、依赖全注入）：
-
-1. **本地小模型**：`D:\软件\数据文件\llm\llama\llama-server.exe -m qwen2.5-1.5b-instruct-q4_k_m.gguf
-   --host 127.0.0.1 --port 18901`。18901 本来就是仓内既有约定（`src/gist.js` 的
-   `DEFAULT_GIST_CONFIG` 也指它），不是新开的口子。
-2. **DSH 云模型**：从 `~/.dsh/profiles/<name>/cordis.patch.yml` 的 providers 段现读
-   （与看图同一套：`planDescribeCandidates` 的邻居 `planCloudCandidates`），凭据走
-   `~/.dsh/.credentials.yaml`。默认跟着「对话当前模型」（`describePreferred()`）。
-
-```jsonc
-// config.json → socialV2.wakeDecision（shadow=true 时只记日志，不改变行为）
-{
-  "enabled": true,
-  "shadow": true,
-  "local": { "enabled": true, "endpoint": "http://127.0.0.1:18901/v1/chat/completions",
-             "model": "qwen2.5-1.5b", "timeoutMs": 8000 },
-  "cloud": { "enabled": true, "provider": "chengxuji", "model": "deepseek-v4.1-flash",
-             "timeoutMs": 12000, "maxCandidates": 3 }
-}
+```js
+// 目标：perceive 在 ingest 之前对 inbox 行算 salience，把 salience 写进 item，
+//       ingestInboxLines 里把 item.salience 透传给 addMemoryRecord（4 个调用点补一行）：
+addMemoryRecord(card, {
+  // ...现有字段
+  salience: Number.isFinite(Number(item.salience)) ? Number(item.salience) : undefined,
+}, cfg, now);
 ```
 
-- 旧写法（顶层 `endpoint`/`model`）仍然认，等价于「本地那一路」，不会因为配置没改就静默失效。
-- `cloud.maxCandidates` 默认 3：本地挂掉时才走云，一家 12s 超时；DSH 供应商表里有几十个模型，
-  不限个数等于一次唤醒卡十分钟。
-- 日志（`state/bridge.log`）：
-  - 落点表变化时一条：`[wake-decision] 判定落点：local/qwen2.5-1.5b（本地 …；云 …；跳过 cloud+=over-cap:59）`
-  - 每次判定一条：`[wake-decision] group:xxx（backlog）LLM：不醒（不醒）由 local/qwen2.5-1.5b`
-- 全部落点都失败时**放行给规则门控**（不因为模型问题把该醒的人叫不醒），只记一条异常。
-- 单测：`scripts/test-wake-model.mjs`（10 例，钉住「缺省不是 11434」「本地通了不碰云」
-  「本地失败落到云」「没凭据不占落点」「云最多 3 家」）。
-- 实测：本地 1.5B 判一次约 0.6s，云端 chengxuji 约 5.7s。
+**两种接法（二选一）：**
+
+```text
+A. 前置感知（推荐）：runMemoryCardMaintenance 里，在 ingestInboxLines 之前对 inbox 行跑
+   perceive → 得到 salience → 写回 item.salience → 再 ingest。改动集中在宿主，core 只补透传。
+B. 桥接算好：QQ 桥接进程写 inbox 时就把 salience 算好写进 JSON 行（桥接需引入 perceive 依赖）。
+```
+
+**接线前行为**：`selectiveEncoding.enabled=true` 但不传 `input.salience` → 不筛（宁可多记）。
+**接好后的语义**：salience < theta（默认 0.3）→ `{ added:false, skipped:'low-salience' }`，不入卡。
+

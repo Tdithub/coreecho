@@ -168,7 +168,7 @@ export function normalizeCurve(input) {
       .sort((a, b) => a.minutes - b.minutes)
     : d.hitAnchors.map((x) => ({ ...x }));
   return {
-    capacityMax: clampInt(src.capacityMax, d.capacityMax, 100, 5000),
+    capacityMax: clampInt(src.capacityMax, d.capacityMax, 100, 2000),
     fadeArchiveBelow: num(src.fadeArchiveBelow, d.fadeArchiveBelow, 0, 1),
     // [localpatch:peel-floor] 段内剥边底线：夹到 [0,1]，1 = 完全不剥边（见 DEFAULT_CURVE 注释）
     peelFloor: num(src.peelFloor, d.peelFloor, 0, 1),
@@ -253,40 +253,25 @@ export function normalizeQuarantine(input = {}) {
   };
 }
 
-/** [localpatch:selective-encoding] §13 选择性编码收口：低于 theta 不编码（默认关）。 */
+/** [localpatch:encode-modulation] 边④收口：身份+好感→三维（默认关）。 */
+export function normalizeEncodeModulation(input = {}) {
+  const d = DEFAULT_MEMORY_CARD_CONFIG.encodeModulation;
+  const raw = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
+  return {
+    enabled: raw.enabled === true,
+    rRelation: clamp(Number.isFinite(Number(raw.rRelation)) ? Number(raw.rRelation) : d.rRelation, 0, 1),
+    rLiking: clamp(Number.isFinite(Number(raw.rLiking)) ? Number(raw.rLiking) : d.rLiking, 0, 1),
+    aThreat: clamp(Number.isFinite(Number(raw.aThreat)) ? Number(raw.aThreat) : d.aThreat, 0, 1),
+  };
+}
+
+/** [localpatch:selective-encoding] §13 选择性编码收口：salience < theta 不编码（默认关）。 */
 export function normalizeSelectiveEncoding(input = {}) {
   const d = DEFAULT_MEMORY_CARD_CONFIG.selectiveEncoding;
   const raw = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
   return {
     enabled: raw.enabled === true,
-    theta: clampInt(raw.theta, d.theta, 1, 100),
-  };
-}
-
-/** [localpatch:tier-gate] W 分层闸门收口：浮点参数走 clamp，坏值回默认，绝不让 NaN 进比较。 */
-export function normalizeTierConfig(input = {}) {
-  const d = DEFAULT_MEMORY_CARD_CONFIG.tier;
-  const raw = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
-  const num = (value, fallback) => {
-    // null / '' 是「没配」，不是 0：Number(null) === 0 会让 archiveMaxW 变成 0，
-    // 于是「所有记忆都算归档层」。缺省一律回默认。
-    if (value === null || value === undefined || value === '') return fallback;
-    const n = Number(value);
-    return Number.isFinite(n) ? n : fallback;
-  };
-  let activeMinW = clamp(num(raw.activeMinW, d.activeMinW), 0, 10);
-  let archiveMaxW = clamp(num(raw.archiveMaxW, d.archiveMaxW), 0, 10);
-  // 归档线必须低于活跃线，否则同一条记忆既算活跃又算归档（分档结果取决于遍历顺序）。
-  // 配反了就整体回默认，比强行交换更好查——配错是用户的意图，猜只会掩盖。
-  if (archiveMaxW >= activeMinW) {
-    activeMinW = d.activeMinW;
-    archiveMaxW = d.archiveMaxW;
-  }
-  return {
-    enabled: raw.enabled === true,
-    activeDays: clampInt(raw.activeDays, d.activeDays, 1, 365),
-    activeMinW,
-    archiveMaxW,
+    theta: clamp(Number.isFinite(Number(raw.theta)) ? Number(raw.theta) : d.theta, 0, 1),
   };
 }
 
@@ -340,21 +325,10 @@ export const DEFAULT_MEMORY_CARD_CONFIG = Object.freeze({
     privateGroupLimit: 8,
     privateGroupChars: 700,
   }),
-  // [localpatch:selective-encoding] §13 选择性编码：importance 低于阈值的消息不编码（默认关）。
-  selectiveEncoding: Object.freeze({ enabled: false, theta: 20 }),
-  // [localpatch:tier-gate] W 分层闸门（src/memory-tier.js / memory-orchestration.js 的 tierRecordFilter）。
-  // 默认关：不开时零行为变化。键名必须与 tierRecordFilter 的入参一致（activeDays / activeMinW / archiveMaxW），
-  // 否则宿主传进来的分层参数读不到、全程按默认分档。
-  // 之前这段没进 normalizeMemoryCardConfig 的白名单，config.json 里的 memoryCard.tier 保存一次就被整段吞掉
-  // （设置页写了「开了」、重启后消失）——2026-12-04 审计确认，补进白名单。
-  tier: Object.freeze({
-    enabled: false,
-    /** 最近 N 天内且 W ≥ activeMinW 的记为活跃层。 */
-    activeDays: 7,
-    activeMinW: 1.0,
-    /** W ≤ archiveMaxW 的记为归档层。 */
-    archiveMaxW: 0.3,
-  }),
+  // [localpatch:selective-encoding] §13 选择性编码：salience（感知显著度 0~1）低于阈值不编码（默认关）。
+  selectiveEncoding: Object.freeze({ enabled: false, theta: 0.3 }),
+  // [localpatch:encode-modulation] 边④：身份 + 好感 → 三维编码（R↑亲近 / A↑威胁）。默认关。
+  encodeModulation: Object.freeze({ enabled: false, rRelation: 0.2, rLiking: 0.2, aThreat: 0.3 }),
   // [localpatch:emotion-weight] 情绪加权记忆（输入侧）。
   // 设计来源：情绪拆 V(效价)/A(唤醒)/I(强度) 三维；**权重只吃非负量**（I/A/R），
   // V 的符号只走检索偏置与抑制通路，绝不乘进权重。W 只做检索排序，不动 importance。
@@ -654,11 +628,7 @@ export function normalizeMemoryCardConfig(input = {}) {
     autoCompact: bool(raw.autoCompact, DEFAULT_MEMORY_CARD_CONFIG.autoCompact),
     notifyOwner: bool(raw.notifyOwner, DEFAULT_MEMORY_CARD_CONFIG.notifyOwner),
     includeQqInBili: bool(raw.includeQqInBili, DEFAULT_MEMORY_CARD_CONFIG.includeQqInBili),
-    // [localpatch:v23-capacity] 上限从 2000 提到 5000：2000 是 2026-11 的现场实测值，
-    // 不是设计常量（migrate-config.mjs 同一句注释）。按实机 ~71 条/天的流量，2000 只够
-    // 四个月；5000 才把「记忆长度」拉到一年以上。代价是整卡 JSON 每次维护全量重写，
-    // 卡片文件从 ~6MB 涨到 ~16MB —— 见 docs/cases 里容量那一节。
-    maxRecords: clampInt(raw.maxRecords, DEFAULT_MEMORY_CARD_CONFIG.maxRecords, 100, 5000),
+    maxRecords: clampInt(raw.maxRecords, DEFAULT_MEMORY_CARD_CONFIG.maxRecords, 100, 2000),
     // [localpatch:curve-config] 曲线参数（漏进白名单就永远读默认值）
     curve: normalizeCurve(raw.curve),
     // [localpatch:person-decay] 分档衰减系数（同样必须进白名单，否则调用方传的一律被吞）
@@ -709,8 +679,8 @@ export function normalizeMemoryCardConfig(input = {}) {
     cognition: normalizeCognitionConfig(raw.cognition),
     // [localpatch:selective-encoding] §13 选择性编码（必须在白名单里，否则 enabled 读不到）
     selectiveEncoding: normalizeSelectiveEncoding(raw.selectiveEncoding),
-    // [localpatch:tier-gate] W 分层闸门（同样必须在白名单里，否则 config.memoryCard.tier 保存即丢）
-    tier: normalizeTierConfig(raw.tier),
+    // [localpatch:encode-modulation] 边④（必须在白名单里，否则 enabled 读不到）
+    encodeModulation: normalizeEncodeModulation(raw.encodeModulation),
     // [localpatch:memory-orchestration] 编排开关（白名单透传：核心不归一，宿主用 normalizeOrchestrationConfig 归一）。
     // 不写进白名单，config.orchestration 会被整段吞掉 → 宿主影子块读不到 → 与 recordFilter 两处不一致。
     orchestration: raw.orchestration && typeof raw.orchestration === 'object' && !Array.isArray(raw.orchestration) ? raw.orchestration : {},
@@ -1130,18 +1100,17 @@ export function createEmptyCard(now = Date.now()) {
   };
 }
 
-/** 读盘 + 结构收敛；坏文件返回 null（调用方会新建，不覆盖原文件，先由保存方备份）。
- *  maxRecords 可选：显式传进来时按它截（维护路径必须传，否则 5000 上限会被这里的 2000 挡住）。 */
-export function loadMemoryCard(paths, { maxRecords = null } = {}) {
+/** 读盘 + 结构收敛；坏文件返回 null（调用方会新建，不覆盖原文件，先由保存方备份）。 */
+export function loadMemoryCard(paths) {
   try {
     const raw = fs.readFileSync(paths.json, 'utf8');
-    return normalizeCard(JSON.parse(raw), { maxRecords });
+    return normalizeCard(JSON.parse(raw));
   } catch {
     return null;
   }
 }
 
-export function normalizeCard(raw, { maxRecords = null } = {}) {
+export function normalizeCard(raw) {
   const base = createEmptyCard();
   const input = asObject(raw);
   const card = {
@@ -1177,15 +1146,10 @@ export function normalizeCard(raw, { maxRecords = null } = {}) {
     const rec = normalizeRecord(item);
     if (rec) card.records.push(rec);
   }
-  // [localpatch:v23-capacity] 截断线跟 cfg.maxRecords 走，不再是写死的 2000。
-  // 不传 maxRecords 时**不截**（读路径只读不改，静默丢记录比多留记录更糟）；
-  // 只有维护路径（maintainMemoryCard）会传 cfg.maxRecords，那里本来就有容量语义。
-  const hasCap = Number.isFinite(Number(maxRecords)) && Number(maxRecords) > 0;
-  const recordCap = hasCap ? Math.max(100, Number(maxRecords)) : Infinity;
-  if (card.records.length > recordCap) {
+  if (card.records.length > 2000) {
     // 超大手写/迁移卡：先保 pinned（最早的事、主人锚点），再留最近的部分。
     const pinned = card.records.filter((record) => record.pinned);
-    const rest = card.records.filter((record) => !record.pinned).slice(-Math.max(0, recordCap - pinned.length));
+    const rest = card.records.filter((record) => !record.pinned).slice(-Math.max(0, 2000 - pinned.length));
     card.records = [...pinned, ...rest].sort((a, b) => timeOf(a.createdAt, 0) - timeOf(b.createdAt, 0));
   }
   // 旧卡没有「最初」字段：读盘时按首次主人互动补齐（确定性，不会每次刷新随机变）。
@@ -2740,6 +2704,18 @@ function makeRecord(input, config, now) {
   // [localpatch:neutral-zero-valence] 中性归零：模型给中性日常话的微小效价不许落卡
   // （好感 net / 抑制项都会把它放大，见 zeroNeutralValence 的注释）。
   emo = zeroNeutralValence(emo);
+  // [localpatch:encode-modulation] 边④：身份 + 好感 → 三维编码（R↑亲近 / A↑威胁）。默认关。
+  // 关系档位(0..4)越高、好感越正 → 关联度 R 越强（记得牢）；好感越负 → 唤醒 A 越强（抓注意）。
+  // 由调用方把 relationTier / likingNet 作为 input 传进来（宿主算好后注入），核心不自己算关系/好感。
+  if (cfg.encodeModulation?.enabled === true && emo) {
+    const tier = clamp(Number(input.relationTier) || 0, 0, 4) / 4;
+    const like = clamp(Number(input.likingNet) || 0, -1, 1);
+    const m = cfg.encodeModulation;
+    // 内部 emo 用短名 R/A（computeWeight0 读 scored.R / scored.A）。
+    const R2 = clamp(Number(emo.R) + m.rRelation * tier + m.rLiking * Math.max(0, like), 0, 1);
+    const A2 = clamp(Number(emo.A) + m.aThreat * Math.max(0, -like), 0, 1);
+    emo = { ...emo, R: R2, A: A2, modulated: true };
+  }
   const weight = emo ? computeWeight0(emo, cfg) : 0;
   // [localpatch:metacognition] 元认知：每条记忆都带「知识来源 + 置信度」（大纲 §10）。
   // 来源是纯规则分类（亲历 / 推断 / 转述），置信度初值按来源查表；字段始终落盘。
@@ -2864,7 +2840,11 @@ export function addMemoryRecord(card, input, config = {}, now = Date.now()) {
   // [localpatch:selective-encoding] §13 选择性编码：importance 低于阈值就不编码（默认关）。
   if (cfg.selectiveEncoding?.enabled === true) {
     const theta = Number(cfg.selectiveEncoding.theta);
-    if (Number.isFinite(theta) && (Number(record.importance) || 0) < theta) {
+    // §13 设计稿：salience < SALIENCE_THETA → 略过。salience 是感知层（attention-gate）的 0~1 量，
+    // 由调用方经 input.salience 注入（perceive 已算好）；不是记录字段 importance（37~100，量纲不同）。
+    // 没传 salience（旧调用方）时不筛——宁可多记，不能拿错量去挡。
+    const salience = Number.isFinite(Number(input.salience)) ? Number(input.salience) : null;
+    if (salience != null && salience < theta) {
       return { added: false, record: null, skipped: 'low-salience' };
     }
   }
@@ -3805,11 +3785,6 @@ export function ingestInboxLines(card, lines, config = {}, now = Date.now(), moo
   let added = 0;
   let addedPet = 0;
   let touched = 0;
-  // [localpatch:low-salience-count] 被选择性编码挡下的条数。
-  // 以前 addMemoryRecord 只回 { added:false, skipped:'low-salience' }，调用方看一眼就丢，
-  // 于是「为什么这条群消息没进卡」在日志/状态里完全不可查（2026-12-04 审计）。
-  // 这里逐条累计，最终挂到 card.stats.skippedLowSalience 与维护返回值上。
-  let skippedLowSalience = 0;
   const seen = new Set(card.meta.inboxSeen);
   for (const line of lines) {
     const raw = String(line ?? '').trim();
@@ -3871,7 +3846,6 @@ export function ingestInboxLines(card, lines, config = {}, now = Date.now(), moo
           // 小屋字条是她主动留下的、带照顾意味的话，给较高重要度，别一进卡就被容量裁剪挤掉
           manualImportance: isNote ? 66 : 30,
         }, cfg, now);
-        if (result.skipped === 'low-salience') skippedLowSalience += 1;
         if (result.added) {
           added += 1;
           addedPet += 1;
@@ -3902,7 +3876,6 @@ export function ingestInboxLines(card, lines, config = {}, now = Date.now(), moo
         conversationKey: 'pet',
         tags: ['pet', 'owner'],
       }, cfg, now);
-      if (result.skipped === 'low-salience') skippedLowSalience += 1;
       if (result.added) {
         added += 1;
         addedPet += 1;
@@ -3952,7 +3925,6 @@ export function ingestInboxLines(card, lines, config = {}, now = Date.now(), moo
         tags: ['qq', 'self'],
         manualImportance: 35,
       }, cfg, now);
-      if (result.skipped === 'low-salience') skippedLowSalience += 1;
       if (result.added) {
         added += 1;
         touched += touchMemories(card, text, at, cfg, mood);
@@ -4014,7 +3986,6 @@ export function ingestInboxLines(card, lines, config = {}, now = Date.now(), moo
       ...(Number(item.messageTs) ? { messageTs: Number(item.messageTs) } : {}),
       tags: isOwner ? ['owner'] : [],
     }, cfg, now);
-    if (result.skipped === 'low-salience') skippedLowSalience += 1;
     if (result.added) {
       added += 1;
       if (isFirst && result.record) {
@@ -4040,20 +4011,13 @@ export function ingestInboxLines(card, lines, config = {}, now = Date.now(), moo
     if (addedPet) card.stats.fromPet = (Number(card.stats.fromPet) || 0) + addedPet;
     card.stats.lastIngestAt = iso(now);
   }
-  // [localpatch:low-salience-count] 累计到卡上的永久计数（跨轮不丢），便于设置页/状态接口展示
-  // 「有多少条被选择性编码挡在外面」。只在真的挡了东西时才写盘，避免白改 updatedAt。
-  if (skippedLowSalience > 0) {
-    card.stats.skippedLowSalience = (Number(card.stats.skippedLowSalience) || 0) + skippedLowSalience;
-  }
-  return { added, addedPet, touched, skippedLowSalience };
+  return { added, addedPet, touched };
 }
 
 /** 一批 B站 bili-memory.json entries → 记忆记录。sourceId 去重，重复刷新不重复写。 */
 export function ingestBiliEntries(card, entries, config = {}, now = Date.now()) {
   const cfg = normalizeMemoryCardConfig(config);
   let added = 0;
-  // [localpatch:low-salience-count] 同 QQ 侧：被选择性编码挡掉的条数必须能看见。
-  let skippedLowSalience = 0;
   const seen = new Set(card.meta.sourceSeen);
   const list = asArray(entries);
   for (const entry of list) {
@@ -4091,7 +4055,6 @@ export function ingestBiliEntries(card, entries, config = {}, now = Date.now()) 
       scope: 'bili',
       platform: 'bili',
     }, cfg, now);
-    if (result.skipped === 'low-salience') skippedLowSalience += 1;
     if (result.added) added += 1;
   }
   card.meta.sourceSeen = [...seen].slice(-5000);
@@ -4099,10 +4062,7 @@ export function ingestBiliEntries(card, entries, config = {}, now = Date.now()) 
     card.stats.fromBili = (Number(card.stats.fromBili) || 0) + added;
     card.stats.lastIngestAt = iso(now);
   }
-  if (skippedLowSalience > 0) {
-    card.stats.skippedLowSalience = (Number(card.stats.skippedLowSalience) || 0) + skippedLowSalience;
-  }
-  return { added, skippedLowSalience };
+  return { added };
 }
 
 function ownerImportant(record, cfg) {
@@ -5254,9 +5214,7 @@ export function saveMemoryCardOutputs(paths, card, config = {}, now = Date.now()
   //   检索副作用（RIF/共检索强化）一天在 maintainMemoryCard 里结算一次，这里只出文本。
   const promptQq = renderMemoryCard(card, { config: cfg, platform: 'qq', maxChars: cfg.injectMaxChars.qq, now, runtimeSharing, report: qqReport, mood, learn: false });
   const biliReport = {};
-  // [localpatch:privacy-parity] B站 块也必须吃 runtimeSharing：QQ 块（上一行）传了，这里原来漏了，
-  // 于是 recordFilter / 隔离策略只在 QQ 侧生效，B站 侧拿到的是默认 sharing（2026-12-04 审计 B3）。
-  const promptBili = renderMemoryCard(card, { config: cfg, platform: 'bili', maxChars: cfg.injectMaxChars.bili, now, runtimeSharing, report: biliReport, mood, learn: false });
+  const promptBili = renderMemoryCard(card, { config: cfg, platform: 'bili', maxChars: cfg.injectMaxChars.bili, now, report: biliReport, mood, learn: false });
   if (doLog) {
     appendInjectionLog(paths, makeEntry('qq', '', qqReport), cfg);
     appendInjectionLog(paths, makeEntry('bili', '', biliReport), cfg);
@@ -5349,7 +5307,7 @@ export function maintainMemoryCard({
 } = {}) {
   const cfg = normalizeMemoryCardConfig(config);
   const fullCfg = normalizeMemoryCardConfig(fullConfig ?? config);
-  let card = loadMemoryCard(paths, { maxRecords: cfg.maxRecords }) || createEmptyCard(now);
+  let card = loadMemoryCard(paths) || createEmptyCard(now);
   let changed = false;
   // [localpatch:mood-single-writer] 心境有两个来源：宿主传的 mood（mood.json 七档的投影，先验）
   // 与卡里持久化的 V_cur（回想闭环真正在维护的那一份）。卡里有值就以卡为准 —— 否则
@@ -5362,11 +5320,6 @@ export function maintainMemoryCard({
   if (bili.added) changed = true;
   const qq = ingestInboxLines(card, inboxLines, cfg, now, effectiveMood);
   if (qq.added) changed = true;
-  // [localpatch:low-salience-count] 只有「被挡下」也必须算变化：否则 card.meta.inboxSeen 与
-  // stats.skippedLowSalience 都不落盘 → 下一轮把同一批行重新扫一遍、计数越滚越大（内存里涨、落盘时才爆）。
-  // 默认 selectiveEncoding 关着，skipped 恒为 0，行为与改动前一致。
-  const skippedLowSalience = (Number(qq.skippedLowSalience) || 0) + (Number(bili.skippedLowSalience) || 0);
-  if (skippedLowSalience > 0) changed = true;
   // **先归档再衰减**：刚进来的旧记忆/冷门记忆也可能在同一次补跑里被忘掉。
   // 全量卡是 JSONL：这里只 append 新行，不读整个档案、也不重写。
   const fullAdded = fullPaths ? archiveDecayedToFull(fullPaths, card, fullCfg, now) : 0;
@@ -5539,8 +5492,6 @@ export function maintainMemoryCard({
     bili: bili.added,
     qq: Math.max(0, (qq.added || 0) - (qq.addedPet || 0)),
     pet: qq.addedPet || 0,
-    // [localpatch:low-salience-count] 本轮被选择性编码挡下的条数（QQ + B站），0 = 没挡 / 没开。
-    skippedLowSalience,
     judgeQueue,
     // [localpatch:person-decay] 本轮盖了多少条档位戳（0 = 关系没变，正常）
     personTiers: tierStamp.changed,
