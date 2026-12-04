@@ -773,7 +773,8 @@ export function startMemoryCardTimer({ log = () => {}, callBridge, onIngested } 
       const result = await runMemoryCardMaintenance();
       if (result.disabled) return;
       if (result.changed) {
-        log(`记忆卡已整理：新增 B站 ${result.addedBili ?? 0} 条 / QQ ${result.addedQq ?? 0} 条${result.addedPet ? ` / 桌宠 ${result.addedPet} 条` : ''}，当前 ${result.status.percent}%（${result.status.chars}/${result.status.maxChars} 字）`);
+        // maxChars 为 0 表示「不限」，直接印 0 会让日志永远显示「162977/0 字」，像卡坏了。
+        log(`记忆卡已整理：新增 B站 ${result.addedBili ?? 0} 条 / QQ ${result.addedQq ?? 0} 条${result.addedPet ? ` / 桌宠 ${result.addedPet} 条` : ''}，当前 ${result.status.percent}%（${result.status.chars}/${result.status.maxChars || '不限'} 字）`);
       }
       // [localpatch:sleep-product-injection] 睡眠巩固以前没有任何出口，跑没跑只能翻卡文件；
       // 真跑过的那一次单独记一行，方便回看「今晚有没有整理记忆、重放了几条」。
