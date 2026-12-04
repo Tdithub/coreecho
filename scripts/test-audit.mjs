@@ -454,6 +454,9 @@ const tests = [
   'test-recall-rerank.mjs',
   'test-recall-sampling.mjs',
   'test-memory-consolidation.mjs',
+  // 容量/淘汰契约（2026-12-04 一年模拟后补）：触顶后丢谁、保护池、fading 优先级、
+  // 保护池占满时新记忆「自我淘汰」，以及模拟器 --maxRecords/--perDay 开关的守卫。
+  'test-memory-capacity.mjs',
   'test-forgetting-shadow.mjs',
   'test-forget-v2-wiring.mjs',
   // 脑线三层（原始事件 → attention → 记忆卡）与永不遗忘层：
