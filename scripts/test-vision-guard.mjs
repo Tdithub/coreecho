@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { parseImageDimensions, checkImageSendable, createProviderCooldown, VISION_GUARD } from '../src/vision-guard.js?rev=20261203-v12-memory';
+import { parseImageDimensions, checkImageSendable, createProviderCooldown, VISION_GUARD } from '../src/vision-guard.js?rev=20261204-v13';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let passed = 0;

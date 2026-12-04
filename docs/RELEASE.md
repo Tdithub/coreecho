@@ -58,6 +58,23 @@
 `verify.staging-mismatch` = 发布侧问题（别让用户重试，手动下载 + 修链路）；
 `evidence-insufficient` = 缺安装证据；`download.*` = 网络/镜像。
 
+## 一·六、验证矩阵（2026-12-04，每次发版必填）
+
+`test:audit` 的「0 FAILED」不等于全覆盖：**环境闸跳过的用例等于从来没真跑过**。发版记录里必须附一张
+「验证矩阵」，把每条环境闸用例标清楚是在哪个环境验的，不得用「0 FAILED」含糊带过。
+
+| 用例 | 类别 | 环境 | 结果 |
+| --- | --- | --- | --- |
+| test-bili-memory | 环境闸（需 live B站素材） | Windows 真机 / 未验 | ✅ / ⏭ |
+| test-bili-dynamics | 环境闸（需基线 state） | … | … |
+| test-mcp-safe | 环境闸（需真实 QQ 桥接） | … | … |
+| test-mcp-exec | 环境闸（需 config.json + 服务） | … | … |
+| test-mcp-servers-stdio | 环境闸（需 SnowLuma/cua 服务） | … | … |
+| …（其余环境闸用例） | | | |
+
+三档环境：**Windows 真机**（SnowLuma + QQ + B站 全通）、**本机离线**（无网，纯逻辑回归）、**未验**。
+凡标「未验」的，CHANGELOG 的「测试与门禁」里必须写清「此用例未在任何环境验证」，不能只写「跳过」。
+
 ## 二、发布前检查（发布会话逐条做，不许凭记忆）
 
 ```bash

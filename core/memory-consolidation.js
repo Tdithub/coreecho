@@ -20,7 +20,7 @@
  *   4. 全部默认关（enabled:false），零接线——先备能力，接 ingest / 维护期是后续会话的事。
  */
 
-import { W_MAX, DEFAULT_FORGETTING_CONFIG } from './forgetting-curve.js?rev=20261203-v12-memory';
+import { W_MAX, DEFAULT_FORGETTING_CONFIG } from './forgetting-curve.js?rev=20261204-v13';
 
 export const CONSOLIDATION_VERSION = 1;
 

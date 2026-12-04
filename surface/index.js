@@ -10,7 +10,7 @@
 //      计数里有 failed，绝不让一次执行失败沉到日志里没人看见（AGENTS 刚性）。
 //   3. 表面不写核心：动作只从 adapter.plan 出，核心状态一概不碰（契约见 ./contract.js）。
 
-import { makeEnvelope, isValidSurface } from '../src/core-contract.js?rev=20261203-v12-memory';
+import { makeEnvelope, isValidSurface } from '../src/core-contract.js?rev=20261204-v13';
 import {
   assertSurfaceAdapter,
   normalizeAction,

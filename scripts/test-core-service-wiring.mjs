@@ -14,7 +14,7 @@ import {
   FORBIDDEN_SERVICE_KEYS,
   assertReadOnlyService,
 } from '../src/core-contract.js';
-import { CORE_TERMINAL_VERSION } from '../core/core-terminal.js?rev=20261203-v12-memory';
+import { CORE_TERMINAL_VERSION } from '../core/core-terminal.js?rev=20261204-v13';
 import { createHostCoreService } from '../plugins/coreecho/lib/core-service-host.js';
 import { ExtensionHost } from '../plugins/coreecho/lib/extensions.js';
 

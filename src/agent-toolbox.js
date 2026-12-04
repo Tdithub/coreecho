@@ -12,8 +12,8 @@
  * 每个工具返回 { ok, result?, error?, meta }；失败不抛（交给 Agent 循环读 error 继续）。
  */
 import path from 'node:path';
-import { safeFetch } from './safe-fetch.js?rev=20261203-v12-memory';
-import { writeDiaryTool, readDiaryTool } from './diary.js?rev=20261203-v12-memory';
+import { safeFetch } from './safe-fetch.js?rev=20261204-v13';
+import { writeDiaryTool, readDiaryTool } from './diary.js?rev=20261204-v13';
 
 export const AGENT_TOOLBOX_VERSION = 1;
 

@@ -217,7 +217,7 @@ function looksLikeImageModel(model) {
  * 生成看图候选：preferred（对话当前模型）优先，其次同家其它能吃图的模型，最后其它家。
  * credentialValue(name) 由调用方注入（bridge 里读 ~/.dsh/.credentials.yaml）。
  */
-export function planDescribeCandidates({ providers, preferred, credentialValue, env = {}, maxCandidates = MAX_DESCRIBE_CANDIDATES } = {}) {
+export function planDescribeCandidates({ providers, preferred, credentialValue, env = {}, maxCandidates = MAX_DESCRIBE_CANDIDATES, onDegradation = null } = {}) {
   const list = Array.isArray(providers) ? providers.filter(Boolean) : [];
   const skipped = [];
   const wantProvider = String(preferred?.provider || '').trim();
@@ -283,5 +283,16 @@ export function planDescribeCandidates({ providers, preferred, credentialValue, 
   }
   // 两个遍历都在够数时 break，所以这里不会真有溢出的候选；
   // 但仍留一次裁剪，防止调用方传了奇怪的 maxCandidates。
-  return { candidates: candidates.slice(0, Math.max(1, maxCandidates)), skipped };
+  const result = { candidates: candidates.slice(0, Math.max(1, maxCandidates)), skipped };
+  // [localpatch:degradation-log] 静默降级可观测：preferred（对话当前模型）没能看图 → 记降级。
+  // 以前悄悄退到别的模型，日志看不出；现在回调 onDegradation 让宿主记进 degradation-log。
+  if (typeof onDegradation === 'function' && wantModel) {
+    const prefSkipped = skipped.find((s) => s.name === `${wantProvider}/${wantModel}`);
+    if (prefSkipped) {
+      try {
+        onDegradation({ kind: 'vision-follows-conversation-model', detail: `看图目标 ${wantProvider}/${wantModel} 不可用（${prefSkipped.reason}），退回其它模型` });
+      } catch {}
+    }
+  }
+  return result;
 }

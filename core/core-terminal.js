@@ -25,14 +25,14 @@
 //   · 这样「点火」和「观察」是同一个开关的两个档：shadow → enabled，
 //     观测数据直接就是将来的基线，不用两套代码。
 
-import { judgeTurnTone } from './affect.js?rev=20261203-v12-memory';
-import { predictAndDecide, normalizePredictConfig, DEFAULT_PREDICT_CONFIG } from './predict-affect.js?rev=20261203-v12-memory';
-import { buildSchemas, filterSchemasByVisible, normalizeSchemaList, normalizeSchemaConfig, DEFAULT_SCHEMA_CONFIG } from './schema.js?rev=20261203-v12-memory';
-import { venueFilter, normalizeVenueGateConfig, DEFAULT_VENUE_GATE_CONFIG } from './support/venue-gate.js?rev=20261203-v12-memory';
-import { likingAll, likingIndex, normalizeLikingConfig, DEFAULT_LIKING_CONFIG } from './liking.js?rev=20261203-v12-memory';
+import { judgeTurnTone } from './affect.js?rev=20261204-v13';
+import { predictAndDecide, normalizePredictConfig, DEFAULT_PREDICT_CONFIG } from './predict-affect.js?rev=20261204-v13';
+import { buildSchemas, filterSchemasByVisible, normalizeSchemaList, normalizeSchemaConfig, DEFAULT_SCHEMA_CONFIG } from './schema.js?rev=20261204-v13';
+import { venueFilter, normalizeVenueGateConfig, DEFAULT_VENUE_GATE_CONFIG } from './support/venue-gate.js?rev=20261204-v13';
+import { likingAll, likingIndex, normalizeLikingConfig, DEFAULT_LIKING_CONFIG } from './liking.js?rev=20261204-v13';
 import {
   reactivateValence, RHO_V, G_REXP,
-} from './mood-valence.js?rev=20261203-v12-memory';
+} from './mood-valence.js?rev=20261204-v13';
 
 export const CORE_TERMINAL_VERSION = 5; // v5：回想闭环第④步情绪再激活（reactivation）进只读结果
 

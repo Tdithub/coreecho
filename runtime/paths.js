@@ -11,7 +11,7 @@
 // 铁律（与 core 同款）：不读环境变量、不 mkdir、不判平台；只做字符串拼接。
 
 import path from 'node:path';
-import { memoryCard } from '../core/index.js?rev=20261203-v12-memory';
+import { memoryCard } from '../core/index.js?rev=20261204-v13';
 
 export const RUNTIME_PATHS_VERSION = 1;
 

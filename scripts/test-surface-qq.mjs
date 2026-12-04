@@ -22,7 +22,7 @@ import { QQ_ACTION_TYPES, SURFACE_ACTION_SUBSETS } from '../surface/adapters/con
 import { createQqAdapter, isValidQqTarget, QQ_ADAPTER_VERSION, QQ_TARGET_RE } from '../surface/adapters/qq.js';
 import { createSurfaceRuntime } from '../surface/index.js';
 import { resolveRuntimePaths } from '../runtime/paths.js';
-import { createBrainline } from '../src/brainline.js?rev=20261203-v12-memory';
+import { createBrainline } from '../src/brainline.js?rev=20261204-v13';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 

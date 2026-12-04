@@ -22,7 +22,7 @@
  *
  * 纯函数、零 IO；相似度默认用 textSimilarity（无向量时退化为文本相似，与全仓库一致）。
  */
-import { textSimilarity } from '../core/associative-network.js?rev=20261203-v12-memory';
+import { textSimilarity } from '../core/associative-network.js?rev=20261204-v13';
 
 export const ATTENTION_GATE_VERSION = 1;
 

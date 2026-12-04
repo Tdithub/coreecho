@@ -27,7 +27,7 @@ import {
   bundlePatchFiles,
   loadProviders,
   planDescribeCandidates,
-} from '../src/vision-providers.js?rev=20261203-v12-memory';
+} from '../src/vision-providers.js?rev=20261204-v13';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let passed = 0;

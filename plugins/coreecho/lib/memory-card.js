@@ -16,7 +16,7 @@ import path from 'node:path';
 import { BACKUP_DIR, QQ_CONFIG, QQ_STATE_DIR, maskPath } from './paths.js';
 import {
   activeMemoryPaths, activePlatformStateDir,
-} from '../../../src/character-persona.js?rev=20261203-v12-memory';
+} from '../../../src/character-persona.js?rev=20261204-v13';
 import { backupFile, listBackups, readJson, readUnified, writeJsonAtomic, writeTextAtomic } from './store.js';
 import {
   DEFAULT_MEMORY_CARD_CONFIG, addManualMemory, archiveDecayedToFull, clearFirstMeeting,
@@ -24,11 +24,12 @@ import {
   markOwnerNotified, memoryCardStatus, mergeMemories, normalizeMemoryCardConfig,
   readAllFullRecords, recallFullMemory, refreshInitialState, renderFullMemoryCard, renderMemoryCard,
   saveFullMemoryCard, saveMemoryCardOutputs, shouldNotifyOwner,
-} from '../../../core/index.js?rev=20261203-v12-memory';
-import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.js?rev=20261203-v12-memory';
-import { readMoodValence } from '../../../core/index.js?rev=20261203-v12-memory';
-import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261203-v12-memory';
-import { orchestrateMemory, securityRecordFilter } from '../../../src/memory-orchestration.js?rev=20261203-v12-memory';
+} from '../../../core/index.js?rev=20261204-v13';
+import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.js?rev=20261204-v13';
+import { readMoodValence } from '../../../core/index.js?rev=20261204-v13';
+import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261204-v13';
+import { emergencyState } from '../../../src/emergency-switch.js?rev=20261204-v13';
+import { orchestrateMemory, securityRecordFilter } from '../../../src/memory-orchestration.js?rev=20261204-v13';
 import { createCoreRuntime } from '../../../runtime/index.js';
 import { DSH_HOME } from './paths.js';
 
@@ -414,6 +415,15 @@ function appendForgettingShadow(would, now) {
 /** 真正跑一次维护；并发调用会排队，不会互相覆盖。 */
 export function runMemoryCardMaintenance({ forceDecay = false, config = memoryCardConfig(), now = Date.now(), runtimeSharing = memoryCardRuntimeSharing() } = {}) {
   return serialize(async () => {
+    // [localpatch:emergency-switch] 安全总闸：一键全断。出事（manualOff）时清空注入块并停止维护，
+    // 与「关掉记忆卡」同待遇——桥接只认文件，留着旧文件等于「总闸关了但提示词还在」。
+    const emergency = emergencyState({ config: (readUnified().config ?? {}).emergency ?? {}, events: [], now });
+    if (emergency.off) {
+      try { writeTextAtomic(pathsNow().promptQq, ''); } catch {}
+      try { writeTextAtomic(pathsNow().promptBili, ''); } catch {}
+      promptCache = new Map();
+      return { ok: true, emergencyOff: true, reason: emergency.reason, status: memoryCardStatusNow(config) };
+    }
     if (config.enabled === false) {
       // 关掉记忆卡时要清空注入块：桥接只认文件，留着旧文件等于「设置关了但提示词还在」。
       try { writeTextAtomic(pathsNow().promptQq, ''); } catch {}

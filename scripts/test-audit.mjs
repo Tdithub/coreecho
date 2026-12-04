@@ -202,6 +202,8 @@ const tests = [
   'test-memory-orchestration.mjs',
   // [localpatch:diary] 日记本（自我叙述层）：本子原语 + 写/读两个工具，写不写由她自己决定。
   'test-diary.mjs',
+  // [localpatch:fix-list] 维护侧反馈五项：安全总闸 / 容量淘汰政策 / 降级日志 / rev 与编排白名单。
+  'test-emergency-switch.mjs', 'test-compact-policy.mjs', 'test-degradation-log.mjs',
   // 分类优先情绪判定：模型只说 label，效价查表（修掉中性话的微负效价噪声）。
   'test-categorical-judge.mjs',
   // 检索回冲（§4.3）：盖到 touchMemories 命中时 W ← W + r·(1−W/W_MAX)，忘得越多回冲越猛（默认关）。

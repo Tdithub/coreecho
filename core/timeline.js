@@ -12,7 +12,7 @@
  *   prevId / nextId / causedByIds / causalNextIds
  * 这些是「派生字段」，由本模块现算，不写进记录本体（记录本体仍是唯一真相）。
  */
-import { textSimilarity } from './associative-network.js?rev=20261203-v12-memory';
+import { textSimilarity } from './associative-network.js?rev=20261204-v13';
 
 export const TIMELINE_VERSION = 1;
 

@@ -9,12 +9,12 @@
  *
  * 配置门控：config.enabled !== true 时零开销，返回 { enabled:false }。
  */
-import { resolveScene } from './scene.js?rev=20261203-v12-memory';
-import { resolvePersonId, pickPersonArchive } from './person-archive.js?rev=20261203-v12-memory';
-import { securityDecision, recordVisible } from './security-gate.js?rev=20261203-v12-memory';
-import { modulateEmotionByRelation } from './encode-modulation.js?rev=20261203-v12-memory';
-import { composeRetrievalLayers } from './retrieval-layers.js?rev=20261203-v12-memory';
-import { assignMemoryTier, partitionByTier } from './memory-tier.js?rev=20261203-v12-memory';
+import { resolveScene } from './scene.js?rev=20261204-v13';
+import { resolvePersonId, pickPersonArchive } from './person-archive.js?rev=20261204-v13';
+import { securityDecision, recordVisible } from './security-gate.js?rev=20261204-v13';
+import { modulateEmotionByRelation } from './encode-modulation.js?rev=20261204-v13';
+import { composeRetrievalLayers } from './retrieval-layers.js?rev=20261204-v13';
+import { assignMemoryTier, partitionByTier } from './memory-tier.js?rev=20261204-v13';
 
 export const MEMORY_ORCHESTRATION_VERSION = 1;
 

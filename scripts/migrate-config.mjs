@@ -20,7 +20,7 @@ import { readFileSync, writeFileSync, copyFileSync, existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-import { memoryCard, coreTerminal } from '../core/index.js?rev=20261203-v12-memory';
+import { memoryCard, coreTerminal } from '../core/index.js?rev=20261204-v13';
 
 const DEFAULT_CONFIG_PATH = join(homedir(), '.dsh', 'coreecho', 'config.json');
 

@@ -12,8 +12,8 @@
  *   ctx.get('subagents').startActivation({ provider:'spawn', agentPreset:'coreecho-dispatch', ... })
  *   ctx.get('tools').register(tool)  —— 工具 coreecho_dispatch
  */
-import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261203-v12-memory';
-import { appendMemoryInboxEvent } from '../../../core/index.js?rev=20261203-v12-memory';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261204-v13';
+import { appendMemoryInboxEvent } from '../../../core/index.js?rev=20261204-v13';
 
 const TOOL_DESCRIPTION =
   '把「查资料 / 看视频」外包给一个只读子 agent。子 agent 只有 web_search / web_fetch / bili_watch / bili_video ' +

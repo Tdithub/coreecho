@@ -16,7 +16,7 @@
  * 纯函数、零 IO、默认关（enabled:false，由调用方传 config）。
  */
 
-import { netOf, haloAdjust, approachWithLiking } from './liking.js?rev=20261203-v12-memory';
+import { netOf, haloAdjust, approachWithLiking } from './liking.js?rev=20261204-v13';
 
 export const PREDICT_AFFECT_VERSION = 2;
 
