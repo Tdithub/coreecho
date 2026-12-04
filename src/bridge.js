@@ -153,7 +153,8 @@ import {
   buildReplyStateLine, buildWaitNote, replyStateOf, snapshotReplyState,
 } from './reply-ledger.js?rev=20261204-v13'; // [localpatch:reply-ledger]
 import { dedupeSessionMappings } from './session-map.js?rev=20261204-v13';
-import { checkProfileMcp, presetMismatch } from './dsh-health.js?rev=20261204-v13';
+import { checkProfileMcp, presetMismatch, retryWithBackoff } from './dsh-health.js?rev=20261204-v14';
+import { mergeExistingLeaves } from './config-overlay.js?rev=20261204-v1';
 import { createContextTelemetry } from './context-telemetry.js?rev=20261204-v13';
 import { createBiliDynamicsSync } from '../plugins/coreecho-plus/lib/bili-dynamics.js?rev=20261204-v13';
 import { createBiliShareScheduler } from '../plugins/coreecho-plus/lib/bili-share-scheduler.js?rev=20261204-v13';
@@ -1183,10 +1184,34 @@ function normalizeIdList(value) {
 }
 
 // ── 配置 ────────────────────────────────────────────────────────────────────
+/**
+ * 把设置页（合体配置）里的 socialV2 覆盖到桥接配置上（2026-12-04）。
+ *
+ * 两份配置 schema 不同：桥接这份有 dsh/snowluma/social/socialV2.wake…，设置页那份有
+ * persona/memoryCard/vectorMemory/platforms…。交集（socialV2.voice / turnGuard / media /
+ * sticker / wake 的一部分）以前只有桥接这份生效，用户在设置页改完「没反应」。
+ * 这里只覆盖桥接这份**已经存在**的叶子，别的键一个都不加（见 src/config-overlay.js）。
+ */
+function overlayUnifiedSocialV2(file) {
+  const unifiedFile = path.join(DSH_HOME, 'coreecho', 'config.json');
+  if (!fs.existsSync(unifiedFile)) return null;
+  let live;
+  try { live = JSON.parse(fs.readFileSync(unifiedFile, 'utf8')); } catch { return null; }
+  if (!live || typeof live !== 'object' || !live.socialV2 || typeof live.socialV2 !== 'object') return null;
+  const { value, overridden } = mergeExistingLeaves(file.socialV2 ?? {}, live.socialV2);
+  if (!overridden.length) return null;
+  file.socialV2 = value;
+  const shown = overridden.slice(0, 8).join(', ');
+  log(`[config] 设置页配置覆盖 socialV2 ${overridden.length} 项：${shown}${overridden.length > 8 ? ' …' : ''}（来源 ${unifiedFile}）`);
+  return overridden;
+}
+
 function loadConfig() {
   const p = path.join(ROOT, 'config.json');
   const file = readJsonSafe(p, null, true);
   if (!file || typeof file !== 'object' || Array.isArray(file)) throw new Error(`配置格式错误：${p}`);
+  // 设置页写的是 ~/.dsh/coreecho/config.json，桥接读的是本文件：交集里的键以设置页为准。
+  try { overlayUnifiedSocialV2(file); } catch (error) { log(`[config] 合体配置覆盖失败（继续）：${error?.message ?? error}`); }
   const cfg = {
     dsh: {
       baseUrl: 'http://127.0.0.1:3080',
@@ -3616,6 +3641,22 @@ async function main() {
     }
   }
 
+  // 会话审计专用：DSH 刚就绪时 sessions.list 偶尔要 20s+（2026-12-04 的 04:37 / 12:08
+  // 各超时一次，15s 一刀把「preset 不一致的会话该重建」整段跳过了）。放宽到 30s 并重试 3 次。
+  const SESSION_AUDIT_TIMEOUT_MS = 30000;
+  async function listSessionsForAudit(label = 'sessions.list') {
+    return retryWithBackoff(
+      () => withTimeout(api.sessions.list({}), SESSION_AUDIT_TIMEOUT_MS, label),
+      {
+        attempts: 3,
+        delays: [4000, 12000],
+        onRetry: (error, attempt, delay) => log(
+          `[dsh-health] ${label} 第 ${attempt} 次失败（${error?.message ?? error}），${Math.round(delay / 1000)}s 后重试`,
+        ),
+      },
+    );
+  }
+
   // ── 跟随 DSH 默认模型（QQ 聊天 / QQ 黑话学习共用的那条）───────────────────
   // default 就是 agentDefaultModel.currentSelection()：装了默认模型插件时是用户固定下来的值。
   // 缓存 15s：ensureChatModel 每条消息都会调用，modelCatalog 会列全部 provider，并不便宜。
@@ -4501,7 +4542,7 @@ async function main() {
       log(`[dsh-health] profile 检查失败（继续）：${error?.message ?? error}`);
     }
     try {
-      const list = unwrap(await withTimeout(api.sessions.list({}), DSH_CONTROL_TIMEOUT_MS, 'sessions.list'), 'session.list');
+      const list = unwrap(await listSessionsForAudit('sessions.list'), 'session.list');
       const byId = new Map((list.items ?? []).map((item) => [item.sessionId, item]));
       let rebuilt = 0;
       const details = [];

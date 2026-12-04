@@ -1988,7 +1988,14 @@ ${body}`;
     const body = JSON.parse(await readBody(req) || '{}');
     const action = String(body.action ?? '');
     const id = String(body.id ?? '');
-    if (action === 'toggle') { json(res, 200, { ok: true, result: await extensionHost.setEnabled(id, body.enabled === true), extensions: extensionHost.describe() }); return; }
+    if (action === 'toggle') {
+      // 谁点的开关：13:22 B站 被打开那次完全查不出来，所以把 UA + 来源地址一起写进日志。
+      const ua = String(req.headers?.['user-agent'] ?? '').slice(0, 100);
+      const from = req.socket?.remoteAddress ?? '?';
+      const source = `${ua ? `网页(${ua})` : '非浏览器客户端'} @ ${from}`;
+      json(res, 200, { ok: true, result: await extensionHost.setEnabled(id, body.enabled === true, source), extensions: extensionHost.describe() });
+      return;
+    }
     if (action === 'config') { json(res, 200, { ok: true, config: extensionHost.setConfig(id, body.config ?? {}) }); return; }
     if (action === 'reload') {
       await extensionHost.deactivate(id);

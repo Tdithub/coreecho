@@ -172,11 +172,14 @@ export class ExtensionHost {
     return this.state.enabled[id] === true || (this.state.enabled[id] === undefined && manifest.enabled === true);
   }
 
-  setEnabled(id, enabled) {
+  setEnabled(id, enabled, source = null) {
     const manifest = this.discover().find((item) => item.id === id);
     if (!manifest) throw new Error(`扩展不存在：${id}`);
     this.state.enabled[id] = Boolean(enabled);
     this.writeState();
+    // 2026-12-04：13:22 的 B站 是谁开的查不出来 —— 只有 activate 那一行「已启用」，
+    // 没有来源。以后开关一律带调用方（控制台页面的 UA + 来源地址）一起记。
+    if (source) this.log(`[ext] 开关来源：${id} → ${enabled ? '开' : '关'} · ${source}`);
     if (this.state.enabled[id]) return this.activate(id);
     return this.deactivate(id);
   }

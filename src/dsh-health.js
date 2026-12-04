@@ -100,3 +100,29 @@ export function presetMismatch(expected, actual) {
   if (!want || !got) return false;
   return want !== got;
 }
+
+/**
+ * 带退避的重试（2026-12-04：DSH 刚就绪时 sessions.list 会偶发 15s 超时，
+ * 04:37 / 12:08 各一次，导致「会话 preset 审计」静默跳过）。
+ *
+ * 只做「重试 + 退避」，不碰 DSH：调用方把一次尝试包成 fn，这里只管次数、
+ * 间隔和放弃。delays[i] 是第 i 次失败后等多久再试（毫秒），下标缺省用最后一个。
+ * onRetry(error, attempt, delayMs) 用来记日志。
+ */
+export async function retryWithBackoff(fn, { attempts = 3, delays = [0, 3000, 8000], onRetry = null, sleep = null } = {}) {
+  const total = Math.max(1, Math.trunc(Number(attempts) || 1));
+  const wait = typeof sleep === 'function' ? sleep : (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  let lastError = null;
+  for (let attempt = 1; attempt <= total; attempt += 1) {
+    try {
+      return await fn(attempt);
+    } catch (error) {
+      lastError = error;
+      if (attempt >= total) break;
+      const delay = Number(delays[Math.min(attempt, delays.length - 1)] ?? 0);
+      try { onRetry?.(error, attempt, delay); } catch {}
+      if (delay > 0) { try { await wait(delay); } catch {} }
+    }
+  }
+  throw lastError ?? new Error('retryWithBackoff: 没有尝试');
+}

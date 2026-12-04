@@ -765,6 +765,11 @@ export function startMemoryCardTimer({ log = () => {}, callBridge, onIngested } 
   let stopped = false;
   let interval = null;
   let initial = null;
+  // [localpatch:quiet-heartbeat] changed=false 时以前完全静默：整天没有「记忆卡已整理」，
+  // 看着像定时器死了（2026-12-04 排查过一次）。改成每 30 分钟留一行心跳，
+  // 内容只写条数/占比，不进卡、不额外读文件。
+  const QUIET_HEARTBEAT_MS = 30 * 60 * 1000;
+  let lastQuietLogAt = 0;
   const tick = async () => {
     if (stopped) return;
     try {
@@ -778,6 +783,12 @@ export function startMemoryCardTimer({ log = () => {}, callBridge, onIngested } 
       if (result.changed) {
         // maxChars 为 0 表示「不限」，直接印 0 会让日志永远显示「162977/0 字」，像卡坏了。
         log(`记忆卡已整理：新增 B站 ${result.addedBili ?? 0} 条 / QQ ${result.addedQq ?? 0} 条${result.addedPet ? ` / 桌宠 ${result.addedPet} 条` : ''}，当前 ${result.status.percent}%（${result.status.chars}/${result.status.maxChars || '不限'} 字）`);
+        lastQuietLogAt = Date.now();
+      } else if (Date.now() - lastQuietLogAt >= QUIET_HEARTBEAT_MS) {
+        // 心跳：证明「定时器还活着 + 这一轮确实什么都没有」，而不是死了。
+        lastQuietLogAt = Date.now();
+        const counts = result.status?.counts ?? {};
+        log(`记忆卡维护：无变化（${counts.total ?? '?'} 条，${result.status?.percent ?? '?'}%）`);
       }
       // [localpatch:low-salience-count] 被选择性编码挡下的条数单独记一行：只在真挡了东西时打，
       // 默认（selectiveEncoding 关）永远不出现。以前这类丢弃完全静默，用户只能猜「为什么这句没进记忆」。

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { checkProfileMcp, mcpScriptPaths, presetMismatch, REQUIRED_MCP_IDS } from '../src/dsh-health.js';
+import { checkProfileMcp, mcpScriptPaths, presetMismatch, REQUIRED_MCP_IDS, retryWithBackoff } from '../src/dsh-health.js';
 
 let failures = 0;
 const ok = (cond, label, extra = '') => {
@@ -134,6 +134,30 @@ try {
   // 9) 接线：脚本路径漂移要单独写 L2 事件
   ok(bridge.includes('dsh-profile-mcp-script-missing'), '脚本路径不存在要写单独的 L2 事件');
   ok(bridge.includes('brokenScripts'), '事件证据里带上具体脚本路径');
+
+  // 10) 会话审计重试：DSH 刚就绪时 sessions.list 会偶发超时，超时不该让整段审计静默跳过
+  {
+    let calls = 0;
+    const retries = [];
+    const value = await retryWithBackoff(
+      async () => { calls += 1; if (calls < 3) throw new Error(`操作超时(30000ms)：sessions.list`); return { items: [] }; },
+      { attempts: 3, delays: [0, 0], onRetry: (e, attempt, delay) => retries.push({ attempt, msg: e.message, delay }) },
+    );
+    ok(value?.items?.length === 0 && calls === 3, '前两次超时、第三次成功 → 拿到结果', JSON.stringify({ calls, retries }));
+    ok(retries.length === 2 && retries[0].attempt === 1 && retries[1].attempt === 2, '每次失败都回调（含第几次、等信息）', JSON.stringify(retries));
+    ok(/操作超时\(30000ms\)/.test(retries[0].msg), '重试日志里带着真实错误原因', retries[0].msg);
+
+    let tries = 0;
+    let caught = null;
+    try {
+      await retryWithBackoff(async () => { tries += 1; throw new Error('还是超时'); }, { attempts: 2, delays: [0] });
+    } catch (error) { caught = error; }
+    ok(tries === 2 && caught?.message === '还是超时', '次数用尽后把最后一次错误抛出去（不吞）', JSON.stringify({ tries, msg: caught?.message }));
+
+    // 审计那一处必须真的走重试，且超时放宽到 30s（15s 一刀是 04:37/12:08 两次跳过的原因）
+    ok(/listSessionsForAudit\(/.test(bridge) && bridge.includes('SESSION_AUDIT_TIMEOUT_MS = 30000'), '审计用的是 30s + 重试的 sessions.list');
+    ok(!/withTimeout\(api\.sessions\.list\(\{\}\), DSH_CONTROL_TIMEOUT_MS, 'sessions\.list'\), 'session\.list'\);\s*\n\s*const byId/.test(bridge), '审计处不再用 15s 直接调');
+  }
 
 } finally {
   fs.rmSync(home, { recursive: true, force: true });

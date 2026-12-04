@@ -50,6 +50,16 @@ assert.match(index, /handleMemoryCard/, '插件缺少记忆卡处理器');
 assert.match(index, /memoryCard: memoryCardStatusNow\(\)/, '概览没有记忆卡状态');
 assert.match(index, /memoryCardTimer\?\.stop/, '插件销毁时没有停记忆卡定时器');
 
+// 3b) 日志可观测性（2026-12-04）：
+// - changed=false 时以前完全静默，整天没有「记忆卡已整理」，看着像定时器死了 → 加 30 分钟心跳；
+// - 低显著性被挡要单独记一行；
+// - tier 必须进 normalize 白名单，否则设置页写完一次就被吞。
+assert.match(memoryPlugin, /QUIET_HEARTBEAT_MS/, '记忆卡无变化时没有心跳日志（看着像定时器死了）');
+assert.match(memoryPlugin, /记忆卡维护：无变化/, '心跳日志文案缺失');
+assert.match(memoryPlugin, /记忆卡跳过低显著性/, '低显著性丢弃没有日志出口');
+assert.match(memoryCore, /normalizeTierConfig/, 'memoryCard.tier 没有归一化函数（保存即丢）');
+assert.match(memoryCore, /skippedLowSalience/, '低显著性丢弃没有计数');
+
 // 4) 控制台：容量条 / 弹窗 / 规则面板。
 assert.match(client, /function MemoryCardPanel/, '控制台缺少记忆卡面板');
 assert.match(client, /qbw-modal-backdrop/, '控制台缺少容量弹窗');
