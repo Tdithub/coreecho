@@ -19,7 +19,7 @@ import { recordDegradation } from './degradation-log.js?rev=20261204-v13';
 // 调用向量召回/embedding 的地方，catch 里：
 catch (err) {
   if (err?.code === 'vector.model-space-mismatch') {
-    recordDegradation(STATE_DIR, {
+    recordDegradation(COREECHO_DIR, {          // ⚠️ 必须是 COREECHO_DIR，见下「目录陷阱」
       kind: 'embedding-model-space-mismatch',
       detail: String(err?.message ?? ''),
     }, fs);
@@ -27,6 +27,12 @@ catch (err) {
   // 原有降级逻辑（退回关键词/情绪召回）……
 }
 ```
+
+> **目录陷阱（照抄必踩）**：降级日志的写入目录和读取目录必须一致，都是 `COREECHO_DIR`
+> （`path.join(DSH_HOME, 'coreecho')`）。**照抄 `STATE_DIR` 会导致 `recentDegradations` 读到空数组、
+> `emergencyState` 的 autoTrip 恒 0**——不是没记，是记到了另一个目录、读者看不到。
+> bridge 里已有现成包装 `noteDegradation()`（限速 + 脱敏 + 写 COREECHO_DIR + 绝不抛），
+> 优先用它，别自己拼 `recordDegradation`。
 
 - 类别已定义在 `src/degradation-log.js` 的 `DEGRADATION_KINDS`。
 - 已接好的参考：`src/vision-providers.js` 的 `planDescribeCandidates(onDegradation)`（看图目标不可用即记）。
@@ -44,7 +50,7 @@ catch (err) {
 import { recordDegradation } from './degradation-log.js?rev=20261204-v13';
 
 // OOM / 疑似密钥泄露 / 正则死循环 等高危点，记成 high-risk 事件：
-recordDegradation(STATE_DIR, { kind: 'oom', detail: '……' }, fs);
+recordDegradation(COREECHO_DIR, { kind: 'oom', detail: '……' }, fs);   // ⚠️ 用 COREECHO_DIR，不是 STATE_DIR
 // kind ∈ HIGH_RISK_KINDS：'oom' | 'sensitive-leak' | 'regex-loop' | 'crash-loop'
 ```
 
