@@ -49,6 +49,10 @@ export const DEFAULT_VECTOR_MEMORY_CONFIG = Object.freeze({
   minScore: 0.4,
   injectMaxChars: 600,
   maxRecords: 5000,
+  /** [localpatch:memory-tier] 低活跃存储层：只索引/检索该 tier 的记录。
+   *  空串 = 全部（默认，行为不变）；'active' | 'vector' | 'archive' = 只处理该层。
+   *  配合宿主的 tierRecordFilter（active 进提示词）+ tierEntryFilter('vector')（低活跃走语义检索）。 */
+  tier: '',
   batchSize: 32,
   /** 每个维护 tick 最多编码多少条，避免一次阻塞太久。 */
   maxEmbedPerTick: 256,
@@ -143,6 +147,7 @@ export function normalizeVectorMemoryConfig(input = {}) {
     batchSize: clampInt(raw.batchSize, DEFAULT_VECTOR_MEMORY_CONFIG.batchSize, 1, 64),
     maxEmbedPerTick: clampInt(raw.maxEmbedPerTick, DEFAULT_VECTOR_MEMORY_CONFIG.maxEmbedPerTick, 1, 2000),
     timeoutMs: clampInt(raw.timeoutMs, DEFAULT_VECTOR_MEMORY_CONFIG.timeoutMs, 1000, 120000),
+    tier: ['', 'active', 'vector', 'archive'].includes(String(raw.tier ?? '').trim()) ? String(raw.tier ?? '').trim() : '',
     recallCache: {
       enabled: bool(raw.recallCache && typeof raw.recallCache === 'object' ? raw.recallCache.enabled : undefined, DEFAULT_VECTOR_MEMORY_CONFIG.recallCache.enabled),
       ttlMs: clampInt(raw.recallCache && typeof raw.recallCache === 'object' ? raw.recallCache.ttlMs : undefined, DEFAULT_VECTOR_MEMORY_CONFIG.recallCache.ttlMs, 1000, 3600000),
@@ -253,6 +258,8 @@ export function recordsFromInboxLines(lines, { now = Date.now() } = {}) {
       sensitive: SENSITIVE_RE.test(text),
       createdAt: iso(at),
       tags: [platform, source],
+      // [localpatch:memory-tier] 低活跃层标记：宿主算好 tier 传进来，检索时按 tier 过滤。
+      tier: ['active', 'vector', 'archive'].includes(String(item.tier ?? '')) ? String(item.tier) : '',
     });
   }
   return out;
@@ -300,6 +307,8 @@ export function recordsFromBiliEntries(entries, { now = Date.now() } = {}) {
       sensitive: SENSITIVE_RE.test(`${title} ${body}`),
       createdAt: iso(at),
       tags: ['bili', type],
+      // [localpatch:memory-tier] 低活跃层标记（B站 记录同理）。
+      tier: ['active', 'vector', 'archive'].includes(String(entry.tier ?? '')) ? String(entry.tier) : '',
     });
   }
   return out;
@@ -555,6 +564,17 @@ export function scoreVectorHits({
   }
   hits.sort((a, b) => b.score - a.score);
   return hits;
+}
+
+/**
+ * [localpatch:memory-tier] 低活跃存储层的检索过滤器：只留指定 tier 的命中。
+ * tier 空串 = 不过滤（默认，行为不变）。宿主配 config.tier='vector' 时，
+ * 向量记忆就只当「低活跃层」用（active 层在卡片提示词里，由 tierRecordFilter 管）。
+ */
+export function tierEntryFilter(tier) {
+  const t = String(tier ?? '').trim();
+  if (!t) return null;
+  return (hit) => String(hit?.tier ?? '') === t;
 }
 
 /**

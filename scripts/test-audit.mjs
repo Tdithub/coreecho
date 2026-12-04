@@ -214,6 +214,8 @@ const tests = [
   'test-encode-modulation-wiring.mjs',
   // [localpatch:tool-registry] 统一工具注册表：按名字归类，供场景过滤。
   'test-tool-registry.mjs',
+  // [localpatch:vector-tier] 向量低活跃存储层：tier 透传 + 检索过滤。
+  'test-vector-tier.mjs',
   // 分类优先情绪判定：模型只说 label，效价查表（修掉中性话的微负效价噪声）。
   'test-categorical-judge.mjs',
   // 检索回冲（§4.3）：盖到 touchMemories 命中时 W ← W + r·(1−W/W_MAX)，忘得越多回冲越猛（默认关）。
