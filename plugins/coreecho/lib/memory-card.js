@@ -29,7 +29,7 @@ import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.j
 import { readMoodValence } from '../../../core/index.js?rev=20261204-v13';
 import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261204-v13';
 import { emergencyState } from '../../../src/emergency-switch.js?rev=20261204-v13';
-import { orchestrateMemory, securityRecordFilter } from '../../../src/memory-orchestration.js?rev=20261204-v13';
+import { orchestrateMemory, securityRecordFilter, tierRecordFilter } from '../../../src/memory-orchestration.js?rev=20261204-v13';
 import { createCoreRuntime } from '../../../runtime/index.js';
 import { DSH_HOME } from './paths.js';
 
@@ -92,12 +92,24 @@ export function memoryCardRuntimeSharing() {
   // [localpatch:memory-orchestration] 逐会话渲染的安全过滤：开启编排后注入 sectionize，
   // 私密/桌宠记录不进公开场景（B站/群聊）。默认关 = 无 recordFilter = 行为不变。
   const orchestrationOn = unified?.memoryCard?.orchestration?.enabled === true;
+  // [localpatch:memory-tier] W 分流：开启后只让 active 层进提示词，vector/archive 层留给向量检索/归档。
+  const tierOn = unified?.memoryCard?.tier?.enabled === true;
+  let recordFilter = null;
+  if (orchestrationOn || tierOn) {
+    const sec = orchestrationOn ? securityRecordFilter() : null;
+    const tier = tierOn ? tierRecordFilter(unified?.memoryCard?.tier ?? {}) : null;
+    recordFilter = (record, ctx) => {
+      if (sec && !sec(record, ctx)) return false;
+      if (tier && !tier(record, ctx)) return false;
+      return true;
+    };
+  }
   return {
     ownerPrivateKey: /^\d{5,12}$/.test(ownerQQ) ? `private:${ownerQQ}` : '',
     privateAllowedGroups: normalizeIdList(qq.allow?.groups),
     privateDeniedGroups: normalizeIdList(qq.deny?.groups),
     allowAllWhenEmpty: qq.allowAllWhenEmpty === true,
-    ...(orchestrationOn ? { recordFilter: securityRecordFilter() } : {}),
+    ...(recordFilter ? { recordFilter } : {}),
   };
 }
 

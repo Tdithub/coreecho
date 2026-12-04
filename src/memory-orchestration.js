@@ -48,6 +48,20 @@ export function normalizeOrchestrationConfig(input = {}) {
  * 记录级安全过滤器（逐会话渲染挂点）：由宿主经 runtimeSharing.recordFilter 注入 sectionize。
  * 按渲染上下文（platform + conversationKey）解析场景，用 security-gate 过滤私密记录。
  */
+/**
+ * 记录级 W 分流过滤器：按 assignMemoryTier 只放行 active 层进提示词。
+ * vector（低活跃）层留给向量语义检索，archive 层已归档——都不进活跃注入块。
+ * 由宿主经 runtimeSharing.recordFilter 注入；默认关（config.memoryCard.tier.enabled）。
+ */
+export function tierRecordFilter({ activeDays = 7, activeMinW = 1.0, archiveMaxW = 0.3 } = {}) {
+  return (record, _ctx = {}) => {
+    const t = record?.createdAt ? Date.parse(record.createdAt) : NaN;
+    const ageDays = Number.isFinite(t) ? Math.max(0, (Date.now() - t) / 86400000) : 0;
+    const tier = assignMemoryTier({ ...record, ageDays }, { activeDays, activeMinW, archiveMaxW });
+    return tier.tier === 'active';
+  };
+}
+
 export function securityRecordFilter() {
   return (record, ctx = {}) => {
     const platform = String(ctx.platform ?? '');
