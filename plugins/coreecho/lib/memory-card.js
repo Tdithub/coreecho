@@ -28,6 +28,7 @@ import {
 import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.js?rev=20261204-v13';
 import { readMoodValence } from '../../../core/index.js?rev=20261204-v13';
 import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261204-v13';
+import { diaryImpulse, diaryPromptHint } from '../../../src/diary.js?rev=20261204-v13';
 import { emergencyState } from '../../../src/emergency-switch.js?rev=20261204-v13';
 import { recentDegradations } from '../../../src/degradation-log.js?rev=20261204-v13';
 import { orchestrateMemory, securityRecordFilter, tierRecordFilter } from '../../../src/memory-orchestration.js?rev=20261204-v13';
@@ -444,6 +445,57 @@ function appendForgettingShadow(would, now) {
   }
 }
 
+/**
+ * 日记冲动提示（MEMORY-ARCHITECTURE §16 / CHANGELOG 1.3.0）：
+ * 冲动是**软信号**——算出来只往提示词里递一句「想写就写」，不替她写，也不定时逼她写。
+ * 块用注释标记幂等合并，和 user-model 的注入块同一个套路。
+ */
+const DIARY_HINT_START = '<!-- diary-hint:start -->';
+const DIARY_HINT_END = '<!-- diary-hint:end -->';
+
+/** 上一次写日记的时间（diary.jsonl 最后一条的 at；读不到就看文件 mtime）。 */
+export function lastDiaryAt(diaryFile) {
+  try {
+    const raw = String(fs.readFileSync(diaryFile, 'utf8') ?? '');
+    const lines = raw.split('\n').filter(Boolean);
+    for (let i = lines.length - 1; i >= 0; i -= 1) {
+      try {
+        const at = Date.parse(JSON.parse(lines[i])?.at);
+        if (Number.isFinite(at)) return at;
+      } catch { /* 坏行跳过 */ }
+    }
+  } catch { /* 没有日记文件 = 从没写过 */ }
+  try {
+    return fs.statSync(diaryFile).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
+/** 把日记提示幂等合并进提示词文件；hint 为空则把旧块摘掉。内容没变就不写（mtime 不能当心跳）。 */
+export function mergeDiaryHintIntoPrompt(promptFile, hint, fsMod) {
+  if (!promptFile || !fsMod) return { ok: false, reason: 'missing-file-or-fs' };
+  let text = '';
+  try { text = fsMod.readFileSync(promptFile, 'utf8'); } catch { text = ''; }
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`\\n?${esc(DIARY_HINT_START)}[\\s\\S]*?${esc(DIARY_HINT_END)}`, 'g');
+  const stripped = text.replace(re, '');
+  const block = String(hint ?? '').trim();
+  const next = block
+    ? `${stripped.replace(/\s+$/, '')}\n${DIARY_HINT_START}\n${block}\n${DIARY_HINT_END}\n`.trim() + '\n'
+    : stripped;
+  if (next === text) return { ok: true, unchanged: true };
+  if (!next.trim()) {
+    try { fsMod.writeFileSync(promptFile, next, 'utf8'); return { ok: true }; } catch (e) { return { ok: false, reason: String(e?.message ?? e) }; }
+  }
+  try {
+    fsMod.writeFileSync(promptFile, next, 'utf8');
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, reason: String(e?.message ?? e) };
+  }
+}
+
 /** 真正跑一次维护；并发调用会排队，不会互相覆盖。 */
 export function runMemoryCardMaintenance({ forceDecay = false, config = memoryCardConfig(), now = Date.now(), runtimeSharing = memoryCardRuntimeSharing() } = {}) {
   return serialize(async () => {
@@ -554,6 +606,30 @@ export function runMemoryCardMaintenance({ forceDecay = false, config = memoryCa
     } catch (e) {
       result.userModelError = String(e?.message ?? e);
     }
+    // [localpatch:diary-hint] 日记本：只递「想写就写」的软提示，不替她写、不定时（设计 §16）。
+    // 笔在 agent-toolbox（write_diary / read_diary），由 registerOptionalTools 挂成 DSH 工具；
+    // 这里只算冲动分（强情绪 / 今天有重要事件 / 距上次 ≥6h / 夜深），worthWriting 才进提示词。
+    let diaryHint = null;
+    try {
+      const diaryCfg = config?.diary ?? {};
+      if (diaryCfg.enabled !== false && diaryCfg.hint !== false) {
+        const diaryFile = path.join(pathsNow().dir, 'diary.jsonl');
+        const impulse = diaryImpulse({
+          mood: currentMoodValence(now),
+          recentRecords: result.card?.records ?? [],
+          lastDiaryAt: lastDiaryAt(diaryFile),
+          now,
+          config: diaryCfg.impulse,
+        });
+        const hint = impulse?.worthWriting ? diaryPromptHint(impulse) : '';
+        mergeDiaryHintIntoPrompt(pathsNow().promptQq, hint, fs);
+        mergeDiaryHintIntoPrompt(pathsNow().promptBili, hint, fs);
+        diaryHint = { worthWriting: impulse?.worthWriting === true, score: impulse?.score ?? 0, reasons: impulse?.reasons ?? [] };
+      }
+    } catch (e) {
+      result.diaryHintError = String(e?.message ?? e);
+    }
+    if (diaryHint) result.diaryHint = diaryHint;
     // [localpatch:memory-orchestration] 外层联动编排（诊断/影子模式）。
     // 默认关（config.orchestration.enabled !== true 时零开销）。开启后按主人 + 私聊场景
     // 跑一遍 场景→人物→安全→调制→分层→归层，把结果挂到返回值供日志/诊断，暂不改渲染行为。

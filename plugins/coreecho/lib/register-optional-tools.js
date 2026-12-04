@@ -11,6 +11,7 @@ export function registerOptionalTools({
   registerCua,
   registerDispatch,
   registerCoopanion,
+  registerDiary,
   qqbotRoot,
 }) {
   // CUA computer operation provider; disabled means no provider or tool is registered.
@@ -43,5 +44,15 @@ export function registerOptionalTools({
     });
   } catch (error) {
     pluginLog('[coopanion] 注册失败：', String(error?.message ?? error));
+  }
+
+  // 日记本的两支笔（MEMORY-ARCHITECTURE §16）：默认给她本子和笔，配置里 diary.enabled=false 才收回。
+  try {
+    if (typeof registerDiary === 'function') {
+      const diaryCfg = readUnified().config?.diary ?? {};
+      registerDiary(ctx, { enabled: diaryCfg.enabled !== false, log: (m) => pluginLog(m) });
+    }
+  } catch (error) {
+    pluginLog('[diary] 注册失败：', String(error?.message ?? error));
   }
 }

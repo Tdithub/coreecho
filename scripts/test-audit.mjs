@@ -202,6 +202,7 @@ const tests = [
   'test-memory-orchestration.mjs',
   // [localpatch:diary] 日记本（自我叙述层）：本子原语 + 写/读两个工具，写不写由她自己决定。
   'test-diary.mjs',
+  'test-diary-hint.mjs',
   // [localpatch:fix-list] 维护侧反馈五项：安全总闸 / 容量淘汰政策 / 降级日志 / rev 与编排白名单。
   'test-emergency-switch.mjs', 'test-compact-policy.mjs', 'test-degradation-log.mjs',
   // [localpatch:year-scale] 一年多模拟：淡忘/残底/归层/归档的长期行为。
@@ -399,6 +400,8 @@ const tests = [
   // 报成数字和字符串两个值），修好后把它和 /config 的断言一起挂进来，别再烂第二次。
   '../plugins/coreecho/scripts/test-host-smoke.mjs',
   '../plugins/coreecho/scripts/test-admin-config-api.mjs',
+  '../plugins/coreecho/scripts/test-register-optional-tools.mjs',
+  '../plugins/coreecho/scripts/test-diary-tools.mjs',
   // 拆分 P2-2c（2026-11-30）：QQ 详设的字段表随 QQTab 搬进独立 bundle coreecho-qq，
   // coreecho 的契约脚本再也拿不到 client.QQ_FIELDS → 那 7 处运行时断言分裂到渠道自己的
   // 契约脚本里。它必须显式进清单才不会跑（本清单是硬编码数组，新脚本不会自动入列），
