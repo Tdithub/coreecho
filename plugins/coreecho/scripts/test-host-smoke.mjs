@@ -7,12 +7,37 @@
  * 运行：node scripts/test-host-smoke.mjs
  */
 import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 // 冒烟测试不启动真实桥接（即使本机 unified 配置开了 autoStart）。
 process.env.COREECHO_SKIP_AUTOSTART = '1';
 process.env.COREECHO_DISABLE_CHARACTER_MIGRATION = '1';
 // 不写真实记忆卡 / 不跑后台整理。
 process.env.COREECHO_DISABLE_MEMORY_TIMER = '1';
-import { apply } from '../lib/index.js';
+
+// 扩展开关存在 `$DSH_HOME/coreecho/extensions.json`，是用户在设置里点过的真状态。
+// 直接读它会让这条冒烟测试随「本机把 B站 板块关了」变红（断言的是两条扩展的路由
+// 都在），所以本次运行把 STATE_DIR 换成临时目录：config.json 从真目录只读拷一份
+// （仍验证「配置读取」），extensions.json 留空 → 扩展回到 manifest 默认（第一方开启）。
+// paths.js 在 import 期就算好路径，所以这里必须先改 env，再动态 import 宿主。
+const REAL_STATE_DIR = path.join(
+  process.env.DSH_HOME || path.join(process.env.USERPROFILE || os.homedir(), '.dsh'),
+  'coreecho',
+);
+const TMP_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'coreecho-smoke-'));
+const TMP_STATE_DIR = path.join(TMP_HOME, 'coreecho');
+fs.mkdirSync(TMP_STATE_DIR, { recursive: true });
+try {
+  fs.copyFileSync(path.join(REAL_STATE_DIR, 'config.json'), path.join(TMP_STATE_DIR, 'config.json'));
+} catch {}
+fs.writeFileSync(path.join(TMP_STATE_DIR, 'extensions.json'), '{"enabled":{},"config":{}}\n', 'utf8');
+process.env.DSH_HOME = TMP_HOME;
+process.on('exit', () => {
+  try { fs.rmSync(TMP_HOME, { recursive: true, force: true }); } catch {}
+});
+
+const { apply } = await import('../lib/index.js');
 
 const routes = [];
 const effects = [];
