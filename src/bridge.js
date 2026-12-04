@@ -6,6 +6,7 @@
 //
 // 用法：node src/bridge.js （先编辑 ../config.json）
 import fs from 'node:fs';
+import { recordDegradation } from './degradation-log.js?rev=20261204-v13'; // [localpatch:degradation-log] 静默降级可观测 + 安全总闸的事件来源
 import { tap as obsTap, recent as obsRecent, summary as obsSummary } from './ops-log.js?rev=20261204-v13'; // [localpatch:obs-inrepo] 仓库内模块，不再用仓库外的绝对路径 import
 import { parseImageDimensions, checkImageSendable, createProviderCooldown } from './vision-guard.js?rev=20261204-v13'; // [localpatch:vision-guard] 看图前先看图能不能送、这家还能不能叫
 import { findProfileDir, loadProviders, planDescribeCandidates } from './vision-providers.js?rev=20261204-v13'; // [localpatch:vision-follows-model] 看图用哪个模型：从 DSH 供应商配置现读，跟着对话当前模型走
@@ -1938,6 +1939,31 @@ function log(...args) {
   // [localpatch:obs] 关键事件进第二本账（失败静默）
   try { obsTap(line); } catch {}
   appendBridgeLog(`${line}\n`);
+}
+
+// [localpatch:degradation-log] 降级/高危事件记账的唯一出口。
+//
+// 为什么要有这层包装，而不是各处直接 recordDegradation：
+//   1. **目录**：插件读的是 `<DSH_HOME>/coreecho`（COREECHO_DIR），不是桥接自己的 STATE_DIR。
+//      写错目录等于写进另一本账——插件永远读到空数组，autoTrip 依旧形同虚设。
+//   2. **限速**：同一个 kind 默认 10 分钟只记一笔（高危事件 autoTrip 阈值是 3，
+//      不限制的话一次空间不匹配 10 分钟就能把自己凑到熔断）。
+//   3. **脱敏 + 绝不抛**：这里是日志路径，不能让降级点变成新的故障点。
+const degradationOnceAt = new Map();
+function noteDegradation(kind, detail = '', throttleMs = 10 * 60_000) {
+  try {
+    const tag = String(kind ?? 'unknown');
+    const now = Date.now();
+    const last = degradationOnceAt.get(tag) ?? 0;
+    if (throttleMs > 0 && now - last < throttleMs) return false;
+    degradationOnceAt.set(tag, now);
+    let safeDetail = '';
+    try { safeDetail = redactSensitiveText(String(detail ?? '')).slice(0, 500); } catch { safeDetail = String(detail ?? '').slice(0, 500); }
+    const result = recordDegradation(COREECHO_DIR, { kind: tag, detail: safeDetail }, fs, now);
+    return result?.ok === true;
+  } catch {
+    return false;
+  }
 }
 
 // 主人特权操作审计（单写者：桥接；插件只读）。写入失败不阻塞业务，health 由 /api/status 暴露。
@@ -7935,7 +7961,9 @@ const DESCRIBE_LEGACY_CANDIDATES = [
 let describePlanLoggedKey = '';
 function describePlan() {
   const preferred = describePreferred();
-  const plan = planDescribeCandidates({ providers: describeProviders(), preferred, credentialValue, env: process.env });
+  // [localpatch:degradation-log] 对话当前模型看不了图时记一笔降级——插件侧的安全总闸
+  // 读的就是这份账本；不传回调的话账本永远空的，熔断看着「正常」其实没接线。
+  const plan = planDescribeCandidates({ providers: describeProviders(), preferred, credentialValue, env: process.env, onDegradation: (info) => noteDegradation(info?.kind ?? 'vision-describe-skipped', info?.detail ?? '') });
   if (plan.candidates.length) {
     const key = preferred.provider + '/' + preferred.model + '|' + plan.candidates.map((c) => c.name).join(',');
     if (key !== describePlanLoggedKey) {

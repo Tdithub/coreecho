@@ -1803,7 +1803,7 @@ test('§13b memoryCard.tier 必须进 normalize 白名单（否则保存即丢�
   assert.ok(d.tier && typeof d.tier === 'object', '默认配置里必须有 tier 段');
   assert.equal(d.tier.enabled, false, '默认关');
   assert.equal(d.tier.activeDays, 7);
-  assert.equal(d.tier.activeMinW, 1);
+  assert.equal(d.tier.activeMinW, 0.5);
   assert.equal(d.tier.archiveMaxW, 0.3);
   const on = normalizeMemoryCardConfig({ tier: { enabled: true, activeDays: 3, activeMinW: 2, archiveMaxW: 0.5 } });
   assert.equal(on.tier.enabled, true, '配置里的 tier 不能被吞掉');
@@ -1812,39 +1812,36 @@ test('§13b memoryCard.tier 必须进 normalize 白名单（否则保存即丢�
   assert.equal(on.tier.archiveMaxW, 0.5);
   // 配反了（归档线 >= 活跃线）整体回默认，不猜用户意图
   const bad = normalizeMemoryCardConfig({ tier: { enabled: true, activeMinW: 0.2, archiveMaxW: 0.9 } });
-  assert.equal(bad.tier.activeMinW, 1);
+  assert.equal(bad.tier.activeMinW, 0.5);
   assert.equal(bad.tier.archiveMaxW, 0.3);
   // 坏值不能变成 NaN
   const junk = normalizeMemoryCardConfig({ tier: { activeMinW: 'abc', archiveMaxW: null, activeDays: 0 } });
-  assert.equal(junk.tier.activeMinW, 1);
+  assert.equal(junk.tier.activeMinW, 0.5);
   assert.equal(junk.tier.archiveMaxW, 0.3);
   assert.equal(junk.tier.activeDays, 1);
 });
 
 test('§13c 低显著性丢弃必须可计数（skippedLowSalience）', () => {
-  const cfg = normalizeMemoryCardConfig({ selectiveEncoding: { enabled: true, theta: 60 } });
+  // §13 的口径是 salience（0~1，感知层的量），不是 importance（37~100）。
+  // 阈值 0.3 下：0.1 被挡、0.6 放行、没传 salience 的旧调用方不筛。
+  // 被挡的条数必须落进 stats —— 否则调 theta 的人只能靠猜「今天挡了多少条」。
+  const cfg = normalizeMemoryCardConfig({ selectiveEncoding: { enabled: true, theta: 0.3 } });
   const card = createEmptyCard(NOW);
-  const line = JSON.stringify({
-    at: new Date(NOW).toISOString(), kind: 'group', private: false,
-    sender: '群友A', senderId: '333', text: '嗯', conversationKey: 'group:1',
-  });
-  const first = ingestInboxLines(card, [line], cfg, NOW);
-  assert.equal(first.added, 0, '低显著性不入卡');
-  assert.equal(first.skippedLowSalience, 1, '必须报出被挡下的条数');
-  assert.equal(card.records.length, 0);
-  assert.equal(card.stats.skippedLowSalience, 1, '累计到 card.stats');
-  // 同一行再喂一次：inboxSeen 去重，不该再计一遍
-  const again = ingestInboxLines(card, [line], cfg, NOW);
-  assert.equal(again.skippedLowSalience, 0, '重复行不重复计数');
+  const quiet = addMemoryRecord(card, { text: '嗯', salience: 0.1 }, cfg, NOW);
+  assert.equal(quiet.added, false);
+  assert.equal(quiet.skipped, 'low-salience');
+  assert.equal(card.stats.skippedLowSalience, 1, '被挡的条数必须落进 stats');
+  // 旧调用方（没传 salience）：宁可多记，不能拿错量去挡
+  const legacy = addMemoryRecord(card, { text: '没带 salience 的旧调用方' }, cfg, NOW);
+  assert.equal(legacy.added, true);
   assert.equal(card.stats.skippedLowSalience, 1);
-  // 重要的照常入库，且不计数
-  const strong = JSON.stringify({
-    at: new Date(NOW + 1000).toISOString(), kind: 'private', private: true, isOwner: true,
-    sender: '土豆', senderId: '111', text: '谢谢宝宝，今天特别想你，委屈得想哭', conversationKey: 'private:111',
-  });
-  const third = ingestInboxLines(card, [strong], cfg, NOW + 1000);
-  assert.equal(third.added, 1);
-  assert.equal(third.skippedLowSalience, 0);
+  // 显著度够的照常入库，不计数
+  const strong = addMemoryRecord(card, { text: '今天特别想你', salience: 0.6 }, cfg, NOW + 1000);
+  assert.equal(strong.added, true);
+  assert.equal(card.stats.skippedLowSalience, 1);
+  // 闸门关着时什么都不挡
+  const off = addMemoryRecord(card, { text: '嗯', salience: 0.01 }, normalizeMemoryCardConfig({}), NOW + 2000);
+  assert.equal(off.added, true);
 });
 
 test('§13d B站 注入块必须吃 runtimeSharing.recordFilter（安全过滤不能只在 QQ 侧生效）', () => {

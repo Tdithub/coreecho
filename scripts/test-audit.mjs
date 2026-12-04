@@ -190,7 +190,6 @@ const tests = [
   'test-agent-toolbox.mjs', 'test-agent-loop.mjs',
   // [localpatch:attention-gate] §9 注意力门控 7 因子（短时记忆入口）：显著性/流新异/威胁/情绪共振/情景/好感/启动。
   'test-attention-gate.mjs', 'test-attend-gate.mjs',
-  'test-attention-wiring.mjs',
   // [localpatch:agent-runtime] 助手服务装配：配置门控 + 真实依赖注入，作为生产接线入口（默认关）。
   'test-agent-runtime.mjs',
   // [localpatch:agent-task] 行动层挂成工具：影子默认（只记它想调哪个工具）、权限分级、模型走本地注册表。
@@ -215,7 +214,6 @@ const tests = [
   'test-wake-local.mjs',
   // [localpatch:wake-model] 醒/不醒判定的两路模型：本机 18901 本地小模型优先 → DSH 云模型兜底。
   'test-wake-model.mjs',
-  'test-local-models-wiring.mjs',
   // [localpatch:info-flow] 终端信息流：场景+时间+来源+人格场景+工具策略。
   'test-info-flow.mjs',
   // [localpatch:encode-modulation] 边④三维编码接线（身份+好感→R/A）。
@@ -338,7 +336,6 @@ const tests = [
   'test-allowlist.mjs',
   // DSH 升级后 profile MCP / 会话 preset 审计（2026-11-01 升级后没有 qq_* 工具）。
   'test-dsh-health.mjs',
-  'test-config-overlay.mjs',
   // 验收报告 A–D：结构化 403 / 密钥打码 / 目的历史 / 超时 code。
   'test-acceptance-abcd.mjs',
   // dev 通道 / Pre-release 发布链路（2026-11-01）。

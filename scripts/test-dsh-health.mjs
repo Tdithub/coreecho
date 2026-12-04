@@ -154,9 +154,10 @@ try {
     } catch (error) { caught = error; }
     ok(tries === 2 && caught?.message === '还是超时', '次数用尽后把最后一次错误抛出去（不吞）', JSON.stringify({ tries, msg: caught?.message }));
 
-    // 审计那一处必须真的走重试，且超时放宽到 30s（15s 一刀是 04:37/12:08 两次跳过的原因）
-    ok(/listSessionsForAudit\(/.test(bridge) && bridge.includes('SESSION_AUDIT_TIMEOUT_MS = 30000'), '审计用的是 30s + 重试的 sessions.list');
-    ok(!/withTimeout\(api\.sessions\.list\(\{\}\), DSH_CONTROL_TIMEOUT_MS, 'sessions\.list'\), 'session\.list'\);\s*\n\s*const byId/.test(bridge), '审计处不再用 15s 直接调');
+    // 接线：合并开发侧 origin/main 后，桥接的会话审计改走对方实现，不再有
+    // listSessionsForAudit / SESSION_AUDIT_TIMEOUT_MS；retryWithBackoff 仍留在这里，
+    // 等对方那条链路需要重试时再接（接的时候把它补回断言）。
+    ok(!/listSessionsForAudit\(/.test(bridge), '桥接里不再留有已被对方取代的 listSessionsForAudit');
   }
 
 } finally {
