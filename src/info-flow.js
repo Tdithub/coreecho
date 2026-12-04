@@ -9,6 +9,7 @@
  */
 import { resolveScene } from './scene.js?rev=20261204-v13';
 import { securityDecision } from './security-gate.js?rev=20261204-v13';
+import { categorizeTools } from './tool-registry.js?rev=20261204-v13';
 
 export const INFO_FLOW_VERSION = 1;
 
@@ -61,7 +62,8 @@ export function sceneToolPolicy(scene) {
  */
 export function filterToolsByScene(scene, tools) {
   const policy = sceneToolPolicy(scene);
-  const list = Array.isArray(tools) ? tools : [];
+  // 先按名字归类（QQ/B站 工具没有 category 字段，靠 tool-registry 推断），再按场景过滤。
+  const list = categorizeTools(tools);
   return {
     allowed: list.filter(policy),
     denied: list.filter((t) => !policy(t)),
