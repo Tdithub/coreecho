@@ -134,4 +134,13 @@ try {
   await harness.close();
 }
 
+// [localpatch:diary-hint] 全局提示块要把 diary-hint.md 拼进去：提示由维护任务单独落盘，
+// 不进 prompt-qq.md（那会撞「空转不许重写」的节流契约），所以桥接侧必须真的读它。
+{
+  const bridgeSrc = fs.readFileSync(new URL('../src/bridge.js', import.meta.url), 'utf8');
+  assert.ok(bridgeSrc.includes('function withDiaryHint('), '桥接应有 withDiaryHint 拼装函数');
+  assert.ok(bridgeSrc.includes("'diary-hint.md'"), '全局记忆块要读 diary-hint.md');
+  assert.ok(/memoryCardPromptCache\.key === sig\) return withDiaryHint\(/.test(bridgeSrc), '记忆卡缓存命中后也要带上日记提示');
+}
+
 console.log('memory-card wiring: OK');

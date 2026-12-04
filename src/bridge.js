@@ -11287,6 +11287,7 @@ async function describeImageForModel(buffer, mimeType) {
   // 记忆卡注入块：优先读插件生成的「按会话」块；没有就回退旧的全局块。
   // 群 key 在 blocks 里查不到 = 这个群没有可注入记忆（默认隔离），不回退全局。
   let memoryCardPromptCache = { key: '', text: '' };
+  let diaryHintCache = { key: '', text: '' }; // [localpatch:diary-hint] 日记冲动提示单独缓存，不挤记忆卡缓存
   let memoryCardGroupsCache = { key: '', blocks: null };
   function memoryCardPromptBlock(key = '') {
     const target = String(key ?? '').trim();
@@ -11311,12 +11312,30 @@ async function describeImageForModel(buffer, mimeType) {
     try {
       const stat = fs.statSync(MEMORY_CARD_PATHS.promptQq);
       const sig = `${stat.mtimeMs}:${stat.size}`;
-      if (memoryCardPromptCache.key === sig) return memoryCardPromptCache.text;
+      if (memoryCardPromptCache.key === sig) return withDiaryHint(memoryCardPromptCache.text);
       const text = fs.readFileSync(MEMORY_CARD_PATHS.promptQq, 'utf8').trim();
       memoryCardPromptCache = { key: sig, text };
-      return text;
+      return withDiaryHint(text);
     } catch {
-      return '';
+      return withDiaryHint('');
+    }
+  }
+
+  // [localpatch:diary-hint] 日记「冲动」是软提示，不属于记忆卡本体（写进 prompt-qq.md 会撞
+  // 「空转不许重写」的节流契约），由维护任务单独落在 diary-hint.md；这里只读不写。
+  function withDiaryHint(text) {
+    try {
+      const file = path.join(path.dirname(MEMORY_CARD_PATHS.promptQq), 'diary-hint.md');
+      const stat = fs.statSync(file);
+      const sig = `${stat.mtimeMs}:${stat.size}`;
+      if (diaryHintCache.key !== sig) {
+        diaryHintCache = { key: sig, text: fs.readFileSync(file, 'utf8').trim() };
+      }
+      const hint = diaryHintCache.text;
+      if (!hint) return text;
+      return text ? `${text}\n\n${hint}` : hint;
+    } catch {
+      return text;
     }
   }
 
