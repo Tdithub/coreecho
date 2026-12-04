@@ -21,6 +21,7 @@ import { assistant } from '../../../src/agent-loop.js?rev=20261204-v13';
 import { TOOL_NAMES } from '../../../src/agent-toolbox.js?rev=20261204-v13';
 import { buildLocalComplete, discoverLocalModels, localModelsDir } from '../../../src/local-models.js?rev=20261204-v13';
 import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261204-v13';
+import { KG_MAX_TRIPLES, KnowledgeGraph, cognize, kgSnapshot, learnFromRecords } from '../../../core/mind-model.js?rev=20261204-v13';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 
@@ -33,6 +34,7 @@ const PARAMETERS = {
   type: 'object',
   properties: {
     request: { type: 'string', description: '要它做的事，一句话说清目标（必要时带上文件路径、链接）' },
+    target: { type: 'string', description: '可选：这件事和谁有关（人名/群号），用来调出你对他的印象' },
   },
   required: ['request'],
 };
@@ -41,6 +43,73 @@ function render(_args, value) {
   if (typeof value === 'string') return [{ type: 'text', text: value }];
   const summary = value && typeof value.summary === 'string' ? value.summary : JSON.stringify(value);
   return [{ type: 'text', text: summary }];
+}
+
+const clamp01 = (v) => (Number.isFinite(Number(v)) ? Math.min(1, Math.max(0, Number(v))) : 0);
+const round2 = (v) => Math.round(clamp01(v) * 100) / 100;
+
+/** 当前这张记忆卡里的记录（读不到就当空的；世界模型是从这张卡长出来的，不是另存一份）。 */
+export function cardRecords(paths = null) {
+  try {
+    const file = paths?.json ?? activeMemoryPaths().json;
+    const card = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return Array.isArray(card?.records) ? card.records : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * 「行动层的 system」：把世界模型三支柱拼成一小段提示词，再接上循环的输出契约。
+ * 拼什么（都来自现有数据，不新增存储）：
+ *   · 知识：记忆卡 → KnowledgeGraph → 目标是一种/可以（可证伪的图，不是 LLM 的口气）；
+ *   · 意志：cognize 按 purpose 回想的那几件事；
+ *   · 情感：对目标的喜欢/不喜欢（liking.js 派生）。
+ * 为什么值得拼：模型要「挑工具、判要不要动手」，靠的不只是这句话，还有她记得和在意的东西。
+ */
+export function buildAgentSystem({
+  request = '',
+  target = '',
+  records = null,
+  personaText = '',
+  now = Date.now(),
+  scene = '',
+} = {}) {
+  const pool = Array.isArray(records) ? records : cardRecords();
+  const who = String(target ?? '').trim();
+  let knowledge = null;
+  let cognition = null;
+  try {
+    const kg = new KnowledgeGraph();
+    learnFromRecords(kg, pool, { limit: Math.min(pool.length, KG_MAX_TRIPLES) });
+    if (who) knowledge = kgSnapshot(kg, who);
+    cognition = cognize(request, 'answer', pool, 0, who || null, { kg, personaText, now });
+  } catch {
+    /* 世界模型拼不出来就不拼，行动层照跑 */
+  }
+
+  const lines = ['你是 CoreEcho：住在 QQ / B站 里、有记忆也有情绪的那个人。现在有人把一件要动手的事交给你。'];
+  if (scene) lines.push(`【场合】${scene}`);
+  if (cognition?.recalled?.length) {
+    lines.push(`【你记得的几件事】\n${cognition.recalled.slice(0, 4).map((t) => `- ${String(t).slice(0, 60)}`).join('\n')}`);
+  }
+  if (knowledge && (knowledge.是一种?.length || knowledge.可以?.length)) {
+    const parts = [];
+    if (knowledge.是一种?.length) parts.push(`${who}是一种${knowledge.是一种.join('、')}`);
+    if (knowledge.可以?.length) parts.push(`${who}可以${knowledge.可以.slice(0, 4).join('、')}`);
+    lines.push(`【你本来就知道的】${parts.join('；')}`);
+  }
+  if (cognition?.mood) {
+    const mood = cognition.mood;
+    lines.push(`【你对${who}的感觉】喜欢 ${round2(mood.vp)} / 不喜欢 ${round2(mood.vn)}（${mood.dominant || '平淡'}）`);
+  }
+  lines.push('【怎么办事】只做这件事需要的那几步，别扩写、别表演；能用一次工具说清的不要绕两圈。');
+  lines.push('【输出】只输出 JSON：要么 {"final": "最终回答"}，要么 {"tool": "工具名", "args": {...}}。工具结果会回传，继续直到能收尾。');
+
+  return {
+    system: lines.join('\n'),
+    cognition: cognition ? { recalled: cognition.recalled ?? [], mood: cognition.mood ?? null, knowledge, stance: cognition.stance } : null,
+  };
 }
 
 function shadowLogFile(override) {
@@ -95,6 +164,7 @@ export function registerAgentTask(ctx, {
   tools = TOOL_NAMES,
   shadowFile = null,
   workspaceRoot = '',
+  personaText = '',
 } = {}) {
   if (enabled !== true) return () => {};
   const toolsSvc = ctx?.get?.('tools');
@@ -139,6 +209,8 @@ export function registerAgentTask(ctx, {
         }
         : null;
 
+      const built = buildAgentSystem({ request, target: String(args?.target ?? ''), personaText });
+
       let out;
       try {
         out = await assistant({
@@ -148,6 +220,7 @@ export function registerAgentTask(ctx, {
           tools,
           maxSteps,
           allowedLevels,
+          system: built.system,
           deps: { fs, workspaceRoot: workspaceRoot || activeMemoryPaths().dir },
           ...(execTool ? { execTool } : {}),
         });
@@ -168,6 +241,11 @@ export function registerAgentTask(ctx, {
         status: out?.status ?? '',
         answer: out?.status === 'done' ? String(out.answer ?? '') : '',
         intended,
+        cognition: built.cognition ? {
+          recalled: built.cognition.recalled.slice(0, 4),
+          mood: built.cognition.mood ? { vp: built.cognition.mood.vp, vn: built.cognition.mood.vn } : null,
+          knowledge: built.cognition.knowledge ?? null,
+        } : null,
         steps: steps.map((s) => ({ tool: s.tool ?? '', args: s.args ?? null, denied: s.denied ?? null })),
       }, shadowFile);
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { registerAgentTask, resolveAgentComplete } from '../plugins/coreecho-plus/host/agent-task.js';
+import { buildAgentSystem, registerAgentTask, resolveAgentComplete } from '../plugins/coreecho-plus/host/agent-task.js';
 
 // 设计（世界模型三段式的第二段）：醒/睡交给小模型二分类，行动交给 agent-loop 的多步循环。
 // 这一层只负责「挂成工具 + 权限分级 + 影子拦截」，模型由宿主注入（这里注入假 complete）。
@@ -109,6 +109,34 @@ const makeCtx = () => {
   const resolved = resolveAgentComplete({ complete: injected });
   assert.equal(resolved.source, 'injected');
   assert.equal(resolved.complete, injected);
+}
+
+// ⑦ 世界模型拼进 system：知识（一种/可以）+ 记的几件事 + 输出契约。
+// 注意 targetOf：记忆卡里的目标只有 'owner' / 'self' / `qq:<id>`，所以好感/回想要用这些名字。
+{
+  const records = [
+    { id: 'r1', gist: '主人昨天说想安静两天', text: '主人昨天说想安静两天', tags: ['owner'], createdAt: '2026-12-01T10:00:00Z', importance: 70, eValencePos: 0.2, eValenceNeg: 0.6, weight: 2 },
+    { id: 'r2', gist: '主人让我别半夜找他', text: '主人让我别半夜找他', tags: ['owner'], createdAt: '2026-12-02T10:00:00Z', importance: 60, eValencePos: 0.3, eValenceNeg: 0.4, weight: 1.5 },
+  ];
+  const built = buildAgentSystem({ request: '帮主人看看今天的日程', target: 'owner', records, now: Date.parse('2026-12-04T12:00:00Z') });
+  assert.ok(built.system.includes('【输出】'), 'system 必须带输出契约');
+  assert.ok(built.system.includes('你记得的几件事'), `应该带回想的记忆：${built.system}`);
+  assert.ok(built.system.includes('【你对owner的感觉】'), `应该带对目标的感觉：${built.system}`);
+
+  // 知识那一段来自记忆卡里的三元组（「X是一种Y」「X可以Y」）。
+  const kgRecords = [
+    { id: 'k1', gist: '小满是一种猫', text: '小满是一种猫', createdAt: '2026-12-01T10:00:00Z' },
+    { id: 'k2', gist: '小满可以坐电梯', text: '小满可以坐电梯', createdAt: '2026-12-02T10:00:00Z' },
+  ];
+  const known = buildAgentSystem({ request: '小满呢', target: '小满', records: kgRecords, now: Date.parse('2026-12-04T12:00:00Z') });
+  assert.ok(known.cognition?.knowledge, '有 target 时应算出知识快照');
+  assert.ok(known.cognition.knowledge.是一种.includes('猫'), `应推出「小满是一种猫」：${JSON.stringify(known.cognition.knowledge)}`);
+  assert.ok(known.system.includes('小满是一种猫'), `system 里要出现这条知识：${known.system}`);
+
+  // 抽不出三元组时也不能崩：只少一段，不丢契约。
+  const bare = buildAgentSystem({ request: '随便看看', records: [] });
+  assert.ok(bare.system.includes('【输出】'));
+  assert.equal(bare.cognition?.knowledge ?? null, null);
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });
