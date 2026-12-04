@@ -129,6 +129,8 @@ import {
 } from './person-card.js?rev=20261204-v13';
 // [localpatch:attend-gate] 统一门控（影子模式：只记录不生效）
 import { computeAttendScore } from './attend-gate.js?rev=20261204-v13';
+import { decideWake } from './wake-decision.js?rev=20261204-v13';
+import { buildLocalComplete } from './local-models.js?rev=20261204-v13';
 import {
   createVectorRecallCache, effectiveVectorMemoryConfig, embedTexts, finalizeVectorHits,
   normalizeVectorMemoryConfig, readVectorIndex, renderVectorRecallBlock, resolveVectorMemoryPaths,
@@ -13311,6 +13313,26 @@ const askWaiters = new Map(); // key -> { qq, at }
     };
   }
 
+  /**
+   * [localpatch:wake-decision] 「醒/睡」的 LLM 影子决策，与规则 attend-gate 并跑。
+   * config.socialV2.wakeDecision.enabled 才跑；fire-and-forget，只记日志、不改变现有唤醒行为。
+   * 本地 27B / 云模型经 buildLocalComplete 注入；观察一阵后再决定要不要替掉规则门控。
+   */
+  function recordWakeDecisionShadow(key, reason, st) {
+    const wc = cfg.socialV2?.wakeDecision ?? {};
+    if (wc.enabled !== true) return;
+    const endpoint = String(wc.endpoint ?? '').trim() || 'http://127.0.0.1:11434/v1/chat/completions';
+    const model = String(wc.model ?? '').trim();
+    if (!model) return;
+    const lastUnread = Array.isArray(st.unread) && st.unread.length ? st.unread[st.unread.length - 1] : null;
+    const lastText = String(lastUnread?.text ?? '');
+    if (!lastText) return;
+    const complete = buildLocalComplete({ endpoint, model });
+    decideWake({ message: lastText, complete, config: { enabled: true, shadow: wc.shadow !== false } })
+      .then((d) => log(`[wake-decision] ${key}（${reason}）LLM：${d.wake === true ? '醒' : d.wake === false ? '不醒' : '无法判断'}（${String(d.answer ?? '').slice(0, 40)}）`))
+      .catch((e) => log('[wake-decision] 影子异常：', e?.message ?? e));
+  }
+
   async function sendWakePromptV2(key, reason) {
     if (cfg.socialV2?.enabled === false) return;
     if (currentMode !== 'reserved2' || socialV2.paused) return;
@@ -13324,6 +13346,12 @@ const askWaiters = new Map(); // key -> { qq, at }
       attend = computeAttendShadowRecord(key, reason, st);
     } catch (error) {
       log('[attend-gate] 影子记录异常：', error?.message ?? error);
+    }
+    // [localpatch:wake-decision] LLM 醒/睡影子：与规则 attend 并跑，只记日志不改变行为。
+    try {
+      recordWakeDecisionShadow(key, reason, st);
+    } catch (error) {
+      log('[wake-decision] 影子异常：', error?.message ?? error);
     }
     const recordAttend = (blocked, blockReason) => {
       if (!attend) return;

@@ -69,3 +69,24 @@ recordDegradation(STATE_DIR, { kind: 'oom', detail: '……' }, fs);
 
 - `orchestration` 已进 `normalizeMemoryCardConfig` 白名单（本会话修过），两处读取现在一致。
 - rev 已全仓 bump 到 `20261204-v13`，宿主热重载后能读到新模块。
+
+## 3. 实时醒/睡门控（LLM 决策，已接线）
+
+**背景**：`src/wake-decision.js`（queryCore + cognize + complete → 醒/不醒）+ `src/local-models.js`
+（本地模型文件夹）已完成，并**已接入 bridge**（`sendWakePromptV2` 里与规则 attend-gate 并跑，
+`recordWakeDecisionShadow`，fire-and-forget，只记日志不改变行为）。
+
+**配置**（`config.json` 的 `socialV2` 下）：
+
+```jsonc
+{
+  "socialV2": {
+    "wakeDecision": { "enabled": false, "shadow": true, "endpoint": "http://127.0.0.1:11434/v1/chat/completions", "model": "qwen2.5-27b" }
+  }
+}
+```
+
+- `endpoint` / `model` 指向本地 27B（ollama/llama.cpp 的 OpenAI 兼容口）或云模型；
+- 本地模型文件放 `<state>/local-models/`（`models.json` 注册），`buildLocalComplete` 自动生成 complete；
+- 默认 `enabled:false`，先观察 `[wake-decision]` 日志里她「会怎么醒」，再决定要不要替掉规则 attend-gate。
+- **注意**：embedding 模型（bge/qwen3-embedding）不能当 LLM——它只出向量，不做生成。
