@@ -117,17 +117,19 @@ const metrics = {
   violations: [],
   peakRecords: 0,
   totalAdded: 0,
+  totalEvicted: 0,
   totalForgotten: 0,
   totalFading: 0,
 };
 function violation(msg) { metrics.violations.push(`[day ${metrics.days.length + 1}] ${msg}`); }
 
 // ── 主循环 ────────────────────────────────────────────────────────────
-console.log(`30 天模拟：days=${DAYS} seed=${SEED} tmp=${tmp}`);
+console.log(`${DAYS} 天模拟：days=${DAYS} seed=${SEED} tmp=${tmp}`);
 console.log(`配置：emotionWeight/fade/satiation/peakEnd/spacing/recharge 全开，forgetting 实跑，assoc/schema/liking/metacognition 开`);
 
 // 累积「已进卡」的事件，供后续天次重复提及（触发间隔/回冲/检索）
 let backlog = [];
+let prevRecords = 0;
 
 for (let day = 0; day < DAYS; day += 1) {
   const now = DAY0 + day * DAY_MS + 20 * 3600_000; // 每天 20:00 维护
@@ -149,12 +151,19 @@ for (let day = 0; day < DAYS; day += 1) {
   const stamp = maintainMemoryCard({
     paths, config: CONFIG, inboxLines, now, fullPaths: paths, fullConfig: CONFIG,
   });
-  metrics.totalAdded += stamp.ingested?.added ?? 0;
+  // [localpatch:v22-alignment] 进卡计数读 maintainMemoryCard 的真实返回：
+  //   stamp.qq / stamp.pet / stamp.bili 是三个数字（各自新增条数），
+  //   原来读 stamp.ingested?.added 恒为 0 —— 卡在长（记录数确实涨），统计却报「进卡≈0」。
+  const addedNow = (Number(stamp.qq) || 0) + (Number(stamp.pet) || 0) + (Number(stamp.bili) || 0);
+  metrics.totalAdded += addedNow;
 
   // 读回卡片资产
   const raw = JSON.parse(fs.readFileSync(paths.json, 'utf8'));
   const records = raw.records || [];
   metrics.peakRecords = Math.max(metrics.peakRecords, records.length);
+  // 淘汰事件数：昨天条数 + 今天进卡 - 今天条数（卡片触顶 maxRecords=600 后每天都淘汰）
+  metrics.totalEvicted += Math.max(0, prevRecords + addedNow - records.length);
+  prevRecords = records.length;
 
   // ── 不变式检查 ──────────────────────────────────────────────────────
   let maxW = 0;
@@ -223,12 +232,17 @@ for (let day = 0; day < DAYS; day += 1) {
     minW: minW === Infinity ? 0 : Math.round(minW * 1000) / 1000,
     fading, forgotten: stale, layeredCount,
     renderedChars: rendered.length,
-    hydrated: stamp.ingested?.added ?? 0,
+    hydrated: addedNow,
   });
 
   if (VERBOSE || day === 0 || day === DAYS - 1) {
     const d = metrics.days[metrics.days.length - 1];
-    console.log(`day ${String(d.day).padStart(2)}  记录=${String(d.records).padStart(4)}  W=[${d.minW},${d.maxW}]  fading=${d.fading} forgotten=${d.forgotten}  注入=${d.layeredCount}条/${d.renderedChars}字`);
+    console.log(`day ${String(d.day).padStart(3)}  记录=${String(d.records).padStart(4)}  W=[${d.minW},${d.maxW}]  fading=${d.fading} forgotten=${d.forgotten}  注入=${d.layeredCount}条/${d.renderedChars}字  进卡=${d.hydrated}`);
+  }
+  // 月度快照：一年模拟只看首尾会漏掉「什么时候触顶、什么时候开始挤掉旧记忆」
+  if ((day + 1) % 30 === 0 || day === DAYS - 1) {
+    const d = metrics.days[metrics.days.length - 1];
+    console.log(`  ── 第 ${d.day} 天：记录=${d.records} 累计进卡=${metrics.totalAdded} 累计淘汰=${metrics.totalEvicted} fading=${d.fading} forgotten=${d.forgotten} 注入=${d.layeredCount}条/${d.renderedChars}字`);
   }
 }
 
@@ -237,7 +251,7 @@ const last = metrics.days[metrics.days.length - 1];
 console.log('\n── 汇总 ──');
 console.log(`天数=${DAYS}  最终记录=${last.records}  峰值记录=${metrics.peakRecords}`);
 console.log(`最终 W 区间=[${last.minW}, ${last.maxW}]  fading=${last.fading}  forgotten=${last.forgotten}`);
-console.log(`模拟期间进卡事件≈${metrics.totalAdded}`);
+console.log(`模拟期间累计进卡=${metrics.totalAdded}  累计淘汰=${metrics.totalEvicted}`);
 console.log(`不变式违规=${metrics.violations.length}`);
 // [localpatch:v22-alignment] §32 自发回想：把「忽然想起」的触发情况打出来（概率事件，不断言）。
 if (metrics.spontaneous) {
@@ -254,5 +268,5 @@ if (metrics.violations.length) {
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
 
 const failed = metrics.violations.length > 0;
-console.log(failed ? '\n结果：FAIL' : '\n结果：PASS（30 天全绿：无负 W、无越界、无异常抑制、注入未超限）');
+console.log(failed ? '\n结果：FAIL' : `\n结果：PASS（${DAYS} 天全绿：无负 W、无越界、无异常抑制、注入未超限）`);
 process.exit(failed ? 1 : 0);
