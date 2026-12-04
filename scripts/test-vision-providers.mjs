@@ -311,7 +311,9 @@ console.log('§6 bridge.js / harness 接线（读源码文本断言）');
 const bridgeSrc = fs.readFileSync(path.join(ROOT, 'src', 'bridge.js'), 'utf8');
 const harnessSrc = fs.readFileSync(path.join(ROOT, 'scripts', 'audit-bridge-harness.mjs'), 'utf8');
 check('bridge 用 planner 生成候选，key 直接来自候选', () => {
-  assert.match(bridgeSrc, /import \{ findProfileDir, loadProviders, planDescribeCandidates \} from '\.\/vision-providers\.js\?rev=/);
+  // 名字顺序/成员会随接线增加（[localpatch:wake-model] 又加了 joinChatEndpoint 给云模型一路），
+  // 所以只钉「这三个核心导出来自 vision-providers.js」。
+  assert.match(bridgeSrc, /import \{[^}]*\bfindProfileDir\b[^}]*\bloadProviders\b[^}]*\bplanDescribeCandidates\b[^}]*\} from '\.\/vision-providers\.js\?rev=/);
   assert.match(bridgeSrc, /const describeCandidates = describePlan\(\);/);
   assert.match(bridgeSrc, /for \(const cand of describeCandidates\)/);
   assert.match(bridgeSrc, /const key = cand\.key;/);

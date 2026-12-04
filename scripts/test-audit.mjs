@@ -208,6 +208,8 @@ const tests = [
   'test-year-scale.mjs',
   // [localpatch:wake-local] 实时醒/睡门控（queryCore+cognize+LLM）+ 本地模型文件夹。
   'test-wake-local.mjs',
+  // [localpatch:wake-model] 醒/不醒判定的两路模型：本机 18901 本地小模型优先 → DSH 云模型兜底。
+  'test-wake-model.mjs',
   // [localpatch:info-flow] 终端信息流：场景+时间+来源+人格场景+工具策略。
   'test-info-flow.mjs',
   // 分类优先情绪判定：模型只说 label，效价查表（修掉中性话的微负效价噪声）。

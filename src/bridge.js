@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import { tap as obsTap, recent as obsRecent, summary as obsSummary } from './ops-log.js?rev=20261204-v13'; // [localpatch:obs-inrepo] 仓库内模块，不再用仓库外的绝对路径 import
 import { parseImageDimensions, checkImageSendable, createProviderCooldown } from './vision-guard.js?rev=20261204-v13'; // [localpatch:vision-guard] 看图前先看图能不能送、这家还能不能叫
-import { findProfileDir, loadProviders, planDescribeCandidates } from './vision-providers.js?rev=20261204-v13'; // [localpatch:vision-follows-model] 看图用哪个模型：从 DSH 供应商配置现读，跟着对话当前模型走
+import { findProfileDir, joinChatEndpoint, loadProviders, planDescribeCandidates } from './vision-providers.js?rev=20261204-v13'; // [localpatch:vision-follows-model] 看图用哪个模型：从 DSH 供应商配置现读，跟着对话当前模型走
 import { recordDegradation } from './degradation-log.js?rev=20261204-v13'; // [localpatch:degradation-log] 静默降级可观测 + 安全总闸的高危事件计数（B7/B8）
 import os from 'node:os';
 import http from 'node:http';
@@ -131,7 +131,9 @@ import {
 // [localpatch:attend-gate] 统一门控（影子模式：只记录不生效）
 import { computeAttendScore } from './attend-gate.js?rev=20261204-v13';
 import { decideWake } from './wake-decision.js?rev=20261204-v13';
-import { buildLocalComplete } from './local-models.js?rev=20261204-v13';
+// [localpatch:wake-model] 「醒/不醒」判定的两路模型：本地小模型（18901）优先，DSH 云模型兜底。
+// 旧实现写死 11434 + 27B 模型名，本机 11434 上没有生成模型 —— 开关打开也永远不生效。
+import { buildWakeComplete } from './wake-model.js?rev=20261204-v13';
 import {
   createVectorRecallCache, effectiveVectorMemoryConfig, embedTexts, finalizeVectorHits,
   normalizeVectorMemoryConfig, readVectorIndex, renderVectorRecallBlock, resolveVectorMemoryPaths,
@@ -13397,20 +13399,52 @@ const askWaiters = new Map(); // key -> { qq, at }
   /**
    * [localpatch:wake-decision] 「醒/睡」的 LLM 影子决策，与规则 attend-gate 并跑。
    * config.socialV2.wakeDecision.enabled 才跑；fire-and-forget，只记日志、不改变现有唤醒行为。
-   * 本地 27B / 云模型经 buildLocalComplete 注入；观察一阵后再决定要不要替掉规则门控。
+   * 模型两路并列：本地小模型（18901）优先 → DSH 云模型兜底，见 src/wake-model.js。
    */
+  function wakeDecisionComplete() {
+    return buildWakeComplete({
+      config: cfg.socialV2?.wakeDecision ?? {},
+      providers: describeProviders(),
+      preferred: describePreferred(),
+      credentialValue,
+      joinChatEndpoint,
+      fetchImpl: fetch,
+    });
+  }
+  function wakeDecisionLastText(st) {
+    const lastUnread = Array.isArray(st?.unread) && st.unread.length ? st.unread[st.unread.length - 1] : null;
+    return String(lastUnread?.text ?? '');
+  }
+  // 落点表一变化就记一条；每轮只记「这一回是谁答的」，避免刷屏。
+  let wakeLaneLoggedKey = '';
+  function logWakeLane(complete) {
+    try {
+      const d = typeof complete?.describe === 'function' ? complete.describe() : null;
+      if (!d) return;
+      const key = d.lanes.map((c) => c.lane + ':' + c.name).join(',') + '|' + d.skipped.map((s) => s.reason).join(',');
+      if (key === wakeLaneLoggedKey) return;
+      wakeLaneLoggedKey = key;
+      log('[wake-decision] 判定落点：' + (complete.lastLane || '全部失败')
+        + '（本地 ' + (d.lanes.filter((c) => c.lane === 'local').map((c) => c.name).join(',') || '关')
+        + '；云 ' + (d.lanes.filter((c) => c.lane === 'cloud').map((c) => c.name).join(',') || '无')
+        + (d.skipped.length ? '；跳过 ' + d.skipped.slice(0, 4).map((s) => s.name + '=' + s.reason).join(',') : '') + '）');
+    } catch { /* 日志失败不影响判定 */ }
+  }
   function recordWakeDecisionShadow(key, reason, st) {
     const wc = cfg.socialV2?.wakeDecision ?? {};
     if (wc.enabled !== true) return;
-    const endpoint = String(wc.endpoint ?? '').trim() || 'http://127.0.0.1:11434/v1/chat/completions';
-    const model = String(wc.model ?? '').trim();
-    if (!model) return;
-    const lastUnread = Array.isArray(st.unread) && st.unread.length ? st.unread[st.unread.length - 1] : null;
-    const lastText = String(lastUnread?.text ?? '');
+    const lastText = wakeDecisionLastText(st);
     if (!lastText) return;
-    const complete = buildLocalComplete({ endpoint, model });
+    const complete = wakeDecisionComplete();
+    if (!complete.describe().lanes.length) {
+      log('[wake-decision] 没有可用落点（本地关了、云也没有带凭据的供应商），跳过');
+      return;
+    }
     decideWake({ message: lastText, complete, config: { enabled: true, shadow: wc.shadow !== false } })
-      .then((d) => log(`[wake-decision] ${key}（${reason}）LLM：${d.wake === true ? '醒' : d.wake === false ? '不醒' : '无法判断'}（${String(d.answer ?? '').slice(0, 40)}）`))
+      .then((d) => {
+        logWakeLane(complete);
+        log(`[wake-decision] ${key}（${reason}）LLM：${d.wake === true ? '醒' : d.wake === false ? '不醒' : '无法判断'}（${String(d.answer ?? '').slice(0, 40)}）由 ${complete.lastLane || '?'}`);
+      })
       .catch((e) => log('[wake-decision] 影子异常：', e?.message ?? e));
   }
 
@@ -13449,20 +13483,21 @@ const askWaiters = new Map(); // key -> { qq, at }
     // [localpatch:wake-decision] 真正接：shadow=false 时 LLM 决策作否决闸（不醒就拦，醒仍走规则）。
     // 决策异常时放行给规则（fail-closed 只在这层，异常不吞掉正常唤醒）。
     if (cfg.socialV2?.wakeDecision?.enabled === true && cfg.socialV2.wakeDecision.shadow === false) {
-      const wc = cfg.socialV2.wakeDecision;
-      const endpoint = String(wc.endpoint ?? '').trim() || 'http://127.0.0.1:11434/v1/chat/completions';
-      const model = String(wc.model ?? '').trim();
-      const lastUnread = Array.isArray(st.unread) && st.unread.length ? st.unread[st.unread.length - 1] : null;
-      const lastText = String(lastUnread?.text ?? '');
-      if (model && lastText) {
-        try {
-          const d = await decideWake({ message: lastText, complete: buildLocalComplete({ endpoint, model }), config: { enabled: true, shadow: false } });
-          if (d.wake === false) {
-            recordAttend(true, 'llm-veto');
-            return;
+      const lastText = wakeDecisionLastText(st);
+      if (lastText) {
+        const complete = wakeDecisionComplete();
+        if (complete.describe().lanes.length) {
+          try {
+            const d = await decideWake({ message: lastText, complete, config: { enabled: true, shadow: false } });
+            logWakeLane(complete);
+            if (d.wake === false) {
+              recordAttend(true, 'llm-veto');
+              return;
+            }
+          } catch (e) {
+            // 全部落点失败（本地没起、云也没通）：放行给规则门控，别因为模型问题把人叫不醒。
+            log('[wake-decision] 决策异常，放行给规则：', e?.message ?? e);
           }
-        } catch (e) {
-          log('[wake-decision] 决策异常，放行给规则：', e?.message ?? e);
         }
       }
     }

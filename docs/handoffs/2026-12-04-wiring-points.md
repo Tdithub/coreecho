@@ -118,3 +118,43 @@ recordDegradation(STATE_DIR, { kind: 'oom', detail: '……' }, fs);
 
 `DEGRADATION_KINDS` 已补登 `oom / sensitive-leak / regex-loop / crash-loop`（与
 `HIGH_RISK_KINDS` 同名），让「降级日志 = 一本账」，避免接线时误判「不在清单就不记」。
+
+---
+
+## 4. 醒/睡门控换成两路模型（2026-12-04 12:0x，维护侧）
+
+§3 写的那份配置指向 `127.0.0.1:11434` + `qwen2.5-27b`，**在本机是开不起来的**：
+11434 根本没有监听（ollama 的 `serve` 在 **11435**，上面只有 `bge-m3` 这一个 embedding 模型，
+生成不了字）；27B 也不可能跑在 4GB 显存上。所以 `enabled:true` 只会每轮刷失败日志。
+
+现在改成两路并列，**本地优先、云兜底**（`src/wake-model.js`，零 import、依赖全注入）：
+
+1. **本地小模型**：`D:\软件\数据文件\llm\llama\llama-server.exe -m qwen2.5-1.5b-instruct-q4_k_m.gguf
+   --host 127.0.0.1 --port 18901`。18901 本来就是仓内既有约定（`src/gist.js` 的
+   `DEFAULT_GIST_CONFIG` 也指它），不是新开的口子。
+2. **DSH 云模型**：从 `~/.dsh/profiles/<name>/cordis.patch.yml` 的 providers 段现读
+   （与看图同一套：`planDescribeCandidates` 的邻居 `planCloudCandidates`），凭据走
+   `~/.dsh/.credentials.yaml`。默认跟着「对话当前模型」（`describePreferred()`）。
+
+```jsonc
+// config.json → socialV2.wakeDecision（shadow=true 时只记日志，不改变行为）
+{
+  "enabled": true,
+  "shadow": true,
+  "local": { "enabled": true, "endpoint": "http://127.0.0.1:18901/v1/chat/completions",
+             "model": "qwen2.5-1.5b", "timeoutMs": 8000 },
+  "cloud": { "enabled": true, "provider": "chengxuji", "model": "deepseek-v4.1-flash",
+             "timeoutMs": 12000, "maxCandidates": 3 }
+}
+```
+
+- 旧写法（顶层 `endpoint`/`model`）仍然认，等价于「本地那一路」，不会因为配置没改就静默失效。
+- `cloud.maxCandidates` 默认 3：本地挂掉时才走云，一家 12s 超时；DSH 供应商表里有几十个模型，
+  不限个数等于一次唤醒卡十分钟。
+- 日志（`state/bridge.log`）：
+  - 落点表变化时一条：`[wake-decision] 判定落点：local/qwen2.5-1.5b（本地 …；云 …；跳过 cloud+=over-cap:59）`
+  - 每次判定一条：`[wake-decision] group:xxx（backlog）LLM：不醒（不醒）由 local/qwen2.5-1.5b`
+- 全部落点都失败时**放行给规则门控**（不因为模型问题把该醒的人叫不醒），只记一条异常。
+- 单测：`scripts/test-wake-model.mjs`（10 例，钉住「缺省不是 11434」「本地通了不碰云」
+  「本地失败落到云」「没凭据不占落点」「云最多 3 家」）。
+- 实测：本地 1.5B 判一次约 0.6s，云端 chengxuji 约 5.7s。
