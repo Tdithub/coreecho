@@ -8,7 +8,9 @@
  *
  * 纯函数：只按 W + age + 是否反弹 归层，不读写存储。
  */
-export const MEMORY_TIER_VERSION = 1;
+import { wFloorOf } from '../core/forgetting-curve.js?rev=20261204-v13';
+
+export const MEMORY_TIER_VERSION = 2;
 
 export const DEFAULT_TIER_CONFIG = Object.freeze({
   activeDays: 7,       // 活跃时间线窗口（天）
@@ -33,6 +35,8 @@ export function assignMemoryTier(record = {}, cfg = DEFAULT_TIER_CONFIG) {
   const ageDays = num(record.ageDays, 0);
   const rebound = record.rebound === true;
 
+  // 永久记忆（闪光/置顶/锚点/主人重要）恒归 active，与遗忘曲线的残底判定对齐，不因 age 降层。
+  if (wFloorOf(record).permanent) return { tier: 'active', reason: 'permanent' };
   if (rebound) return { tier: 'active', reason: 'rebound' };
   if (weight <= c.archiveMaxW) return { tier: 'archive', reason: 'low-weight' };
   if (ageDays <= c.activeDays && weight >= c.activeMinW) return { tier: 'active', reason: 'within-window' };
