@@ -203,6 +203,7 @@ import {
   ensureStickerIndex,
   rankStickers
 } from '../plugins/coreecho-plus/lib/sticker-semantics.js?rev=20261204-v13';
+import { discoverLocalModels, localModelsDir } from './local-models.js?rev=20261204-v1';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -13444,9 +13445,30 @@ const askWaiters = new Map(); // key -> { qq, at }
    * config.socialV2.wakeDecision.enabled 才跑；fire-and-forget，只记日志、不改变现有唤醒行为。
    * 模型两路并列：本地小模型（18901）优先 → DSH 云模型兜底，见 src/wake-model.js。
    */
+  // [wiring:local-models] 本地模型文件夹（<state>/local-models/models.json）优先于配置里那一路。
+  // 注册表里按名字登记的模型给了 endpoint 就以注册表为准：换模型 = 改一个 JSON，不用改 config。
+  function wakeDecisionConfig() {
+    const base = cfg.socialV2?.wakeDecision ?? {};
+    try {
+      const dir = process.env.COREECHO_LOCAL_MODELS_DIR || localModelsDir(STATE_DIR);
+      const found = discoverLocalModels(dir, fs);
+      const models = Array.isArray(found?.models) ? found.models : [];
+      if (!models.length) return base;
+      const local = { ...(base.local ?? {}) };
+      const want = String(local.model ?? '').trim();
+      const hit = want
+        ? models.find((m) => m.name === want || m.model === want)
+        : (models.length === 1 ? models[0] : null);
+      if (!hit || !hit.endpoint || !(hit.model || hit.name)) return base;
+      logThrottled('local-models:' + hit.name, 30 * 60_000,
+        '[local-models] 模型文件夹接管本地那一路：' + hit.name + ' → ' + hit.endpoint + '（' + (hit.model || hit.name) + '）');
+      return { ...base, local: { ...local, endpoint: hit.endpoint, model: hit.model || hit.name } };
+    } catch { return base; }
+  }
+
   function wakeDecisionComplete() {
     return buildWakeComplete({
-      config: cfg.socialV2?.wakeDecision ?? {},
+      config: wakeDecisionConfig(),
       providers: describeProviders(),
       preferred: describePreferred(),
       credentialValue,
