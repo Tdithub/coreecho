@@ -4,11 +4,11 @@
 //   这类边界一旦变形，长跑表现会和模拟对不上（模拟假设人手一套淘汰权）。
 //
 // 覆盖：
-//   1. maxRecords 归一化上下限（100 硬底 / 2000 硬顶）
+//   1. maxRecords 归一化上下限（100 硬底 / 5000 硬顶），以及读盘截断跟 cfg 走（不写死 2000）
 //   2. 触顶后条数精确回到 maxRecords，且 stats.forgotten 记的是「淘汰」不是「遗忘」
 //   3. pinned / isInitial / owner-important 三种保护对象永不被淘汰
 //   4. stateRank：fading 先于 active 出局（墓碑 < 褪色 < 活着）
-//   5. 保护对象占满卡片时，淘汰无货可拿 → 卡片可越过 maxRecords（已知边界，钉住不猜）
+//   5. 保护对象占满卡片时，新记忆「自我淘汰」：进卡即出局，卡片不涨（实测行为，钉住不猜）
 //   6. 「最初」概率的窗口边界（10/20/30 天三档 + 窗口外）
 //   7. 模拟器 CLI：--maxRecords / --perDay 真的改了容量与流量，且月度快照带可淘汰占比
 import assert from 'node:assert/strict';
@@ -17,7 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import {
-  DAY_MS, addMemoryRecord, createEmptyCard, initialProbabilityForOffset, normalizeMemoryCardConfig,
+  DAY_MS, addMemoryRecord, createEmptyCard, initialProbabilityForOffset, normalizeCard, normalizeMemoryCardConfig,
 } from '../core/memory-card.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -62,12 +62,25 @@ function pushOne(card, cfg, over = {}) {
   return [...before.entries()].filter(([id]) => !after.has(id)).map(([, record]) => record);
 }
 
-test('maxRecords 归一化：100 是硬底、2000 是硬顶', () => {
+test('maxRecords 归一化：100 硬底、5000 硬顶', () => {
   assert.equal(normalizeMemoryCardConfig({}).maxRecords, 600);
   assert.equal(normalizeMemoryCardConfig({ maxRecords: 50 }).maxRecords, 100, '低于 100 会被抬到下限');
   assert.equal(normalizeMemoryCardConfig({ maxRecords: 2000 }).maxRecords, 2000);
-  assert.equal(normalizeMemoryCardConfig({ maxRecords: 9999 }).maxRecords, 2000, '高于 2000 会被压回上限');
+  assert.equal(normalizeMemoryCardConfig({ maxRecords: 5000 }).maxRecords, 5000, '5000 现在是合法上限');
+  assert.equal(normalizeMemoryCardConfig({ maxRecords: 9999 }).maxRecords, 5000, '高于 5000 会被压回上限');
   assert.equal(normalizeMemoryCardConfig({ maxRecords: 'nope' }).maxRecords, 600, '非法值回默认');
+});
+
+test('读盘截断跟 cfg 走：5000 条的卡不会被读盘压回 2000', () => {
+  // 回归：core/memory-card.js 的 normalizeCard 曾写死 `> 2000` 截断，导致 maxRecords 提到 5000
+  // 后只在内存里生效，一读盘就缩回 2000（模拟器记录数卡在 2015 / W 峰值 4.4 就是这么来的）。
+  const records = Array.from({ length: 2200 }, (_, i) => mkRecord({ importance: 30 + (i % 20) }));
+  const wide = normalizeCard({ records }, { maxRecords: 5000 });
+  assert.equal(wide.records.length, 2200, '按 5000 读：2200 条全部保留');
+  const narrow = normalizeCard({ records }, { maxRecords: 2000 });
+  assert.equal(narrow.records.length, 2000, '按 2000 读：压回上限');
+  const legacy = normalizeCard({ records });
+  assert.equal(legacy.records.length, 2200, '不传 maxRecords 时读路径不截断（静默丢记录更糟）');
 });
 
 test('触顶：条数精确回到 maxRecords，且记的是「淘汰」不是「遗忘」', () => {

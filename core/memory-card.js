@@ -168,7 +168,7 @@ export function normalizeCurve(input) {
       .sort((a, b) => a.minutes - b.minutes)
     : d.hitAnchors.map((x) => ({ ...x }));
   return {
-    capacityMax: clampInt(src.capacityMax, d.capacityMax, 100, 2000),
+    capacityMax: clampInt(src.capacityMax, d.capacityMax, 100, 5000),
     fadeArchiveBelow: num(src.fadeArchiveBelow, d.fadeArchiveBelow, 0, 1),
     // [localpatch:peel-floor] 段内剥边底线：夹到 [0,1]，1 = 完全不剥边（见 DEFAULT_CURVE 注释）
     peelFloor: num(src.peelFloor, d.peelFloor, 0, 1),
@@ -614,7 +614,11 @@ export function normalizeMemoryCardConfig(input = {}) {
     autoCompact: bool(raw.autoCompact, DEFAULT_MEMORY_CARD_CONFIG.autoCompact),
     notifyOwner: bool(raw.notifyOwner, DEFAULT_MEMORY_CARD_CONFIG.notifyOwner),
     includeQqInBili: bool(raw.includeQqInBili, DEFAULT_MEMORY_CARD_CONFIG.includeQqInBili),
-    maxRecords: clampInt(raw.maxRecords, DEFAULT_MEMORY_CARD_CONFIG.maxRecords, 100, 2000),
+    // [localpatch:v23-capacity] 上限从 2000 提到 5000：2000 是 2026-11 的现场实测值，
+    // 不是设计常量（migrate-config.mjs 同一句注释）。按实机 ~71 条/天的流量，2000 只够
+    // 四个月；5000 才把「记忆长度」拉到一年以上。代价是整卡 JSON 每次维护全量重写，
+    // 卡片文件从 ~6MB 涨到 ~16MB —— 见 docs/cases 里容量那一节。
+    maxRecords: clampInt(raw.maxRecords, DEFAULT_MEMORY_CARD_CONFIG.maxRecords, 100, 5000),
     // [localpatch:curve-config] 曲线参数（漏进白名单就永远读默认值）
     curve: normalizeCurve(raw.curve),
     // [localpatch:person-decay] 分档衰减系数（同样必须进白名单，否则调用方传的一律被吞）
@@ -1084,17 +1088,18 @@ export function createEmptyCard(now = Date.now()) {
   };
 }
 
-/** 读盘 + 结构收敛；坏文件返回 null（调用方会新建，不覆盖原文件，先由保存方备份）。 */
-export function loadMemoryCard(paths) {
+/** 读盘 + 结构收敛；坏文件返回 null（调用方会新建，不覆盖原文件，先由保存方备份）。
+ *  maxRecords 可选：显式传进来时按它截（维护路径必须传，否则 5000 上限会被这里的 2000 挡住）。 */
+export function loadMemoryCard(paths, { maxRecords = null } = {}) {
   try {
     const raw = fs.readFileSync(paths.json, 'utf8');
-    return normalizeCard(JSON.parse(raw));
+    return normalizeCard(JSON.parse(raw), { maxRecords });
   } catch {
     return null;
   }
 }
 
-export function normalizeCard(raw) {
+export function normalizeCard(raw, { maxRecords = null } = {}) {
   const base = createEmptyCard();
   const input = asObject(raw);
   const card = {
@@ -1130,10 +1135,15 @@ export function normalizeCard(raw) {
     const rec = normalizeRecord(item);
     if (rec) card.records.push(rec);
   }
-  if (card.records.length > 2000) {
+  // [localpatch:v23-capacity] 截断线跟 cfg.maxRecords 走，不再是写死的 2000。
+  // 不传 maxRecords 时**不截**（读路径只读不改，静默丢记录比多留记录更糟）；
+  // 只有维护路径（maintainMemoryCard）会传 cfg.maxRecords，那里本来就有容量语义。
+  const hasCap = Number.isFinite(Number(maxRecords)) && Number(maxRecords) > 0;
+  const recordCap = hasCap ? Math.max(100, Number(maxRecords)) : Infinity;
+  if (card.records.length > recordCap) {
     // 超大手写/迁移卡：先保 pinned（最早的事、主人锚点），再留最近的部分。
     const pinned = card.records.filter((record) => record.pinned);
-    const rest = card.records.filter((record) => !record.pinned).slice(-Math.max(0, 2000 - pinned.length));
+    const rest = card.records.filter((record) => !record.pinned).slice(-Math.max(0, recordCap - pinned.length));
     card.records = [...pinned, ...rest].sort((a, b) => timeOf(a.createdAt, 0) - timeOf(b.createdAt, 0));
   }
   // 旧卡没有「最初」字段：读盘时按首次主人互动补齐（确定性，不会每次刷新随机变）。
@@ -5275,7 +5285,7 @@ export function maintainMemoryCard({
 } = {}) {
   const cfg = normalizeMemoryCardConfig(config);
   const fullCfg = normalizeMemoryCardConfig(fullConfig ?? config);
-  let card = loadMemoryCard(paths) || createEmptyCard(now);
+  let card = loadMemoryCard(paths, { maxRecords: cfg.maxRecords }) || createEmptyCard(now);
   let changed = false;
   // [localpatch:mood-single-writer] 心境有两个来源：宿主传的 mood（mood.json 七档的投影，先验）
   // 与卡里持久化的 V_cur（回想闭环真正在维护的那一份）。卡里有值就以卡为准 —— 否则
