@@ -1,4 +1,4 @@
-﻿// 记忆卡「接线」静态回归：核心模块单测通过，不代表桥接/调度器/控制台真的用上了它。
+// 记忆卡「接线」静态回归：核心模块单测通过，不代表桥接/调度器/控制台真的用上了它。
 // 这里只读源码断言关键接线，不启动服务、不写真实数据。
 import assert from 'node:assert/strict';
 import { readBridgeSource } from './lib/bridge-source.mjs'; // [core-extraction:P7b-2] 桥接 + 搬出的路由模块
@@ -29,6 +29,15 @@ assert.match(bridge, /const memoryBlock = memoryCardPromptBlock\(/, 'v1/chat 角
 assert.match(bridge, /const memoryCardText = memoryCardPromptBlock\(/, 'v2 唤醒提示没有注入记忆卡');
 assert.match(bridge, /\/api\/memory-card\/notify/, '桥接缺少记忆卡容量告警端点');
 assert.match(bridge, /memoryCard: memoryMode\(\) === 'vector' \? '' : memoryCardPromptBlock\(key\)/, 'qq_get_prompt 没有按模式返回记忆卡');
+
+// 1b) 安全总闸的自动熔断必须读真实事件（[localpatch:degradation-log]）。
+// 修之前 emergencyState 的 events 被写死成 []，autoTrip 永远数出 0 —— 熔断器是摆设。
+assert.match(memoryPlugin, /readRecentDegradations\(\)/, '总闸没有读降级事件账本（events 仍是空数组）');
+assert.match(memoryPlugin, /recentDegradations\(STATE_DIR, fs, \{ limit: 200 \}\)/, '降级事件没有从 STATE_DIR 读（bridge 写的是 COREECHO_DIR）');
+assert.match(memoryPlugin, /events: emergencyEvents/, '紧急状态没有用真实事件计算');
+// 总闸关闭时必须同时清群块：reserved2 下桥接只要 map 存在就直接用，不回退全局块，
+// 漏清 = 「总闸关了但群里还在注入旧记忆」。
+assert.match(memoryPlugin, /emergency\.off[\s\S]{0,700}memory-card-prompt-qq-groups\.json/, '总闸分支没有清空按会话群块');
 
 // 2) B站 调度器：每次醒来的统一上下文里有记忆卡（仅 B站 公开 scope）。
 assert.match(scheduler, /memoryCardPromptBlock\('bili'\)/, 'B站调度器没有注入记忆卡');

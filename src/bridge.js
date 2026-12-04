@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import { tap as obsTap, recent as obsRecent, summary as obsSummary } from './ops-log.js?rev=20261204-v13'; // [localpatch:obs-inrepo] 仓库内模块，不再用仓库外的绝对路径 import
 import { parseImageDimensions, checkImageSendable, createProviderCooldown } from './vision-guard.js?rev=20261204-v13'; // [localpatch:vision-guard] 看图前先看图能不能送、这家还能不能叫
 import { findProfileDir, loadProviders, planDescribeCandidates } from './vision-providers.js?rev=20261204-v13'; // [localpatch:vision-follows-model] 看图用哪个模型：从 DSH 供应商配置现读，跟着对话当前模型走
+import { recordDegradation } from './degradation-log.js?rev=20261204-v13'; // [localpatch:degradation-log] 静默降级可观测 + 安全总闸的高危事件计数（B7/B8）
 import os from 'node:os';
 import http from 'node:http';
 import path from 'node:path';
@@ -1938,6 +1939,39 @@ function log(...args) {
   // [localpatch:obs] 关键事件进第二本账（失败静默）
   try { obsTap(line); } catch {}
   appendBridgeLog(`${line}\n`);
+}
+
+/**
+ * 记一笔降级/高危事件（[localpatch:degradation-log]）。
+ *
+ * 三条约束，缺一条这个账本就是负资产：
+ *   1. **写 COREECHO_DIR，不写 STATE_DIR**：读取端是 DSH 宿主插件
+ *      （plugins/coreecho/lib/memory-card.js 的 emergencyState 与诊断），它的 state 根是
+ *      `<DSH_HOME>/coreecho`。写进 bridge 自己的 STATE_DIR（ROOT/state）等于写进另一本账，
+ *      插件永远读到空数组，autoTrip 依旧形同虚设。
+ *   2. **限速**：同一个 kind 默认 10 分钟只记一笔。上游 catch 是每轮唤醒都会踩的，
+ *      不限制的话一次空间不匹配 10 分钟能刷上百条——反而自己把 autoTrip 阈值凑满了。
+ *   3. **绝不抛**：这里是日志路径，磁盘满/权限错都不能把降级点变成新的故障点。
+ *
+ * @param {string} kind 见 src/degradation-log.js DEGRADATION_KINDS
+ * @param {string} detail 人能看懂的上下文（会脱敏 + 截断）
+ * @param {number} throttleMs 同一 kind 的最小间隔；0 = 不限制（进程级致命事件用）
+ */
+const degradationOnceAt = new Map();
+function noteDegradation(kind, detail = '', throttleMs = 10 * 60_000) {
+  try {
+    const tag = String(kind ?? 'unknown');
+    const now = Date.now();
+    const last = degradationOnceAt.get(tag) ?? 0;
+    if (throttleMs > 0 && now - last < throttleMs) return false;
+    degradationOnceAt.set(tag, now);
+    let safeDetail = '';
+    try { safeDetail = redactSensitiveText(String(detail ?? '')).slice(0, 500); } catch { safeDetail = String(detail ?? '').slice(0, 500); }
+    const result = recordDegradation(COREECHO_DIR, { kind: tag, detail: safeDetail }, fs, now);
+    return result?.ok === true;
+  } catch {
+    return false;
+  }
 }
 
 // 主人特权操作审计（单写者：桥接；插件只读）。写入失败不阻塞业务，health 由 /api/status 暴露。
@@ -4292,6 +4326,33 @@ async function main() {
     dshCheckStarted = true;
     checkDsh();
     setInterval(checkDsh, 5000);
+  }
+
+  // [localpatch:degradation-log] 内存看门狗：OOM 是 24/7 进程最典型的死法，而它死前往往
+  // 没有异常、没有日志——只是某天开始每两小时被启动器重启一次。这个定时器是唯一能在
+  // 「还没死」的时候留下证据的地方。
+  //
+  // 阈值取 RSS 1.5 GB。实测正常水位：桥接 90–150 MB，billion-context/MCP 子进程不计入本进程。
+  // 1.5 GB 已经意味着某处（多半是正则）吃了十倍于正常的内存，此时记一笔 oom 事件，
+  // 让 emergency 的 autoTrip 有机会在真正崩掉之前把危险路径关掉。
+  // 10 分钟一轮：OOM 是慢变量，不需要更密；noteDegradation 自带同 kind 限速。
+  let memoryWatchStarted = false;
+  const MEMORY_WATCH_INTERVAL_MS = 10 * 60_000;
+  const MEMORY_WATCH_RSS_LIMIT = 1536 * 1024 * 1024;
+  function checkMemory() {
+    try {
+      const rss = Number(process.memoryUsage?.()?.rss) || 0;
+      if (!rss || rss < MEMORY_WATCH_RSS_LIMIT) return;
+      const mb = Math.round(rss / (1024 * 1024));
+      log(`⚠️ 内存水位异常：RSS ${mb}MB（阈值 ${Math.round(MEMORY_WATCH_RSS_LIMIT / (1024 * 1024))}MB）`);
+      noteDegradation('oom', `rss=${mb}MB`);
+    } catch {}
+  }
+  function startMemoryWatch() {
+    if (memoryWatchStarted) return;
+    memoryWatchStarted = true;
+    checkMemory();
+    setInterval(checkMemory, MEMORY_WATCH_INTERVAL_MS);
   }
 
   // ── SnowLuma 上游健康：**连上了 ≠ 收得到** ──────────────────────────────────
@@ -8412,6 +8473,15 @@ async function describeImageForModel(buffer, mimeType) {
     const hasKnownToken = [...KNOWN_AGENT_TOKENS].some((t) => t && String(text ?? '').includes(t));
     if (shouldAuditKey(key) && (SENSITIVE_RE.test(text) || hasKnownToken)) {
       log(`⚠️ 回复被安全策略拦截 (${key})，疑似包含敏感信息${hasKnownToken ? '（含会话令牌）' : ''}`);
+      // [localpatch:degradation-log] 疑似泄露记进高危账本：不记原文，只记「哪个会话、哪一类」。
+      //
+      // 限速刻意设成 1 小时：这里拦下的是**已被拦住的尝试**，不是真的漏出去了——
+      // 用它把记忆注入熔断掉是打错了靶子（2026-12-04 实测同一会话半小时内被拦 3 次，
+      // 按 10 分钟限速会立刻凑满 autoTrip 阈值，记忆卡每个小时被清一次）。
+      // 保留 1 小时一笔是让账本如实记下「模型在反复尝试发凭据」这个信号，
+      // 而真正能让总闸跳闸的应该只有 oom / crash-loop 这种「进程本身要坏」的事件。
+      noteDegradation('sensitive-leak',
+        `outbound-blocked key=${key}${hasKnownToken ? ' known-token' : ''}`, 60 * 60_000);
       appendActivity(`${key} agent 回复被拦截（疑似敏感信息${hasKnownToken ? '/会话令牌' : ''}）`);
       if (cfg.security?.interceptNotify !== false) {
         await sendToQQ(key, '⚠️ 本条回复因疑似包含敏感信息（路径/凭据/会话令牌）被安全策略拦截，已记录并通知管理员。');
@@ -11493,6 +11563,10 @@ async function describeImageForModel(buffer, mimeType) {
     } catch (error) {
       logThrottled('core:semantic', 10 * 60_000,
         `[CORE 语义召回] 取相关度失败（本轮退回字面匹配）：${error?.code ?? 'core.semantic-failed'} ${error?.message ?? error}`);
+      // [localpatch:degradation-log] 空间不匹配是「静默退回字面匹配」的根因，必须落账。
+      if (error?.code === 'vector.model-space-mismatch') {
+        noteDegradation('embedding-model-space-mismatch', `core-semantic: ${error?.message ?? error}`);
+      }
       return null;
     }
   }
@@ -11549,6 +11623,9 @@ async function describeImageForModel(buffer, mimeType) {
     if (index.manifest.modelSpace !== vectorConfig.modelSpace) {
       logThrottled(`vector-memory:space:${key}`, 10 * 60_000,
         `[向量记忆] 索引空间 ${index.manifest.modelSpace} 与配置 ${vectorConfig.modelSpace} 不一致；请重建索引`);
+      // [localpatch:degradation-log] 预检拦下的是同一类降级（只比 catch 早一步），一并落账。
+      noteDegradation('embedding-model-space-mismatch',
+        `vector-recall: index=${index.manifest.modelSpace} config=${vectorConfig.modelSpace}`);
       return '';
     }
     try {
@@ -11588,6 +11665,10 @@ async function describeImageForModel(buffer, mimeType) {
     } catch (error) {
       logThrottled(`vector-memory:recall:${key}`, 10 * 60_000,
         `[向量记忆] 检索失败（${error?.code ?? 'vector.recall-failed'}）：${error?.message ?? error}`);
+      // [localpatch:degradation-log] 同上：catch 侧的 model-space-mismatch 也要记账。
+      if (error?.code === 'vector.model-space-mismatch') {
+        noteDegradation('embedding-model-space-mismatch', `vector-recall: ${error?.message ?? error}`);
+      }
       return '';
     }
   }
@@ -15979,6 +16060,7 @@ const askWaiters = new Map(); // key -> { qq, at }
 
   startDshWatch();
   startSnowlumaWatch();
+  startMemoryWatch();
   startConsoleServer();
 
   await pumpMux();
@@ -15998,6 +16080,8 @@ process.on('SIGTERM', () => {
 process.on('unhandledRejection', (error) => {
   // 打出 stack：只记 message 的话，「偶发一次」和「已经坏了六小时」看起来一模一样。
   log('未处理异常:', error?.stack ?? error?.message ?? error);
+  // [localpatch:degradation-log] 未处理拒绝不进 crash-loop 账本：它不致命，进程还活着。
+  // 频繁的 unhandledRejection 通常意味着某个 await 漏了 catch，交给 bridge.log 足够。
 });
 /**
  * 未捕获异常兜底。
@@ -16010,6 +16094,13 @@ process.on('unhandledRejection', (error) => {
  */
 process.on('uncaughtException', (error) => {
   try { log('致命异常（进程即将退出）:', error?.stack ?? error?.message ?? error); } catch {}
+  // [localpatch:degradation-log] 记成 crash-loop：启动器 5 秒重启一次时，这一笔是
+  // 「进程自己在崩」而不是「DSH 重启中」的唯一证据。不限速——每次崩溃都要留痕
+  // （真死循环时也就是 n 条小记录，比丢证据划算）。
+  try {
+    noteDegradation('crash-loop',
+      `uncaughtException: ${error?.message ?? error}`, 0);
+  } catch {}
   try { saveState(); } catch {}
   releaseLock();
   process.exit(1);

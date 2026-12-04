@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import path from 'node:path';
-import { BACKUP_DIR, QQ_CONFIG, QQ_STATE_DIR, maskPath } from './paths.js';
+import { BACKUP_DIR, QQ_CONFIG, QQ_STATE_DIR, STATE_DIR, maskPath } from './paths.js';
 import {
   activeMemoryPaths, activePlatformStateDir,
 } from '../../../src/character-persona.js?rev=20261204-v13';
@@ -29,9 +29,29 @@ import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.j
 import { readMoodValence } from '../../../core/index.js?rev=20261204-v13';
 import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261204-v13';
 import { emergencyState } from '../../../src/emergency-switch.js?rev=20261204-v13';
+import { recentDegradations } from '../../../src/degradation-log.js?rev=20261204-v13';
 import { orchestrateMemory, securityRecordFilter, tierRecordFilter } from '../../../src/memory-orchestration.js?rev=20261204-v13';
 import { createCoreRuntime } from '../../../runtime/index.js';
 import { DSH_HOME } from './paths.js';
+
+/**
+ * 读 bridge 落的高危/降级事件账本（[localpatch:degradation-log]）。
+ *
+ * 目录用 STATE_DIR（= <DSH_HOME>/coreecho），与 bridge 的 COREECHO_DIR 是同一个物理目录；
+ * 两边都指向这里才有意义。读失败一律返回 []：诊断读不到不该把整轮维护搞挂，
+ * 更不能因为读不到就误判成「一切正常」——所以失败时也会留一行 warn。
+ *
+ * 只取最近 200 条（窗口内够用），at 原样交给 emergencyState 归一。
+ */
+function readRecentDegradations() {
+  try {
+    const out = recentDegradations(STATE_DIR, fs, { limit: 200 });
+    return Array.isArray(out?.events) ? out.events : [];
+  } catch (e) {
+    try { console.warn('[emergency] 读降级事件失败（按无事件处理）：', e?.message ?? e); } catch {}
+    return [];
+  }
+}
 
 /**
  * 当前心境的双效价投影（§29 情绪滤镜 / §32 自发回想的输入）。
@@ -429,12 +449,22 @@ export function runMemoryCardMaintenance({ forceDecay = false, config = memoryCa
   return serialize(async () => {
     // [localpatch:emergency-switch] 安全总闸：一键全断。出事（manualOff）时清空注入块并停止维护，
     // 与「关掉记忆卡」同待遇——桥接只认文件，留着旧文件等于「总闸关了但提示词还在」。
-    const emergency = emergencyState({ config: (readUnified().config ?? {}).emergency ?? {}, events: [], now });
+    // 事件来自 bridge 写的 degradation-log（同一份账本）：OOM / 疑似泄露 / 崩溃循环。
+    // 修之前这里是 events: []，autoTrip 永远数出 0 —— 熔断器是个摆设（2026-12-04 审计确认）。
+    // at 在磁盘上是 ISO 字符串，countHighRisk 现在两种都认（见 src/emergency-switch.js eventTimeMs）。
+    const emergencyEvents = readRecentDegradations();
+    const emergency = emergencyState({ config: (readUnified().config ?? {}).emergency ?? {}, events: emergencyEvents, now });
     if (emergency.off) {
       try { writeTextAtomic(pathsNow().promptQq, ''); } catch {}
       try { writeTextAtomic(pathsNow().promptBili, ''); } catch {}
+      // 群块也必须清：reserved2 下桥接只要读到 map 就直接用、不回退全局块
+      // （src/bridge.js 的 groups-prompt 分支）。漏这一步等于「总闸关了但群里还在注入旧记忆」。
+      try {
+        writeTextAtomic(path.join(pathsNow().dir, 'memory-card-prompt-qq-groups.json'),
+          `${JSON.stringify({ version: 1, updatedAt: new Date(now).toISOString(), blocks: {} }, null, 2)}\n`);
+      } catch {}
       promptCache = new Map();
-      return { ok: true, emergencyOff: true, reason: emergency.reason, status: memoryCardStatusNow(config) };
+      return { ok: true, emergencyOff: true, reason: emergency.reason, highRisk: emergency.highRisk, status: memoryCardStatusNow(config) };
     }
     if (config.enabled === false) {
       // 关掉记忆卡时要清空注入块：桥接只认文件，留着旧文件等于「设置关了但提示词还在」。

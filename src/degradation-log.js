@@ -16,6 +16,9 @@ export const DEGRADATION_KINDS = Object.freeze([
   'embedding-fallback-ollama',      // 云端不可用 → 退回本地 ollama
   'vision-follows-conversation-model', // 看图跟随当前对话模型（非固定视觉模型）
   'tts-fallback-typing',            // 语音合成失败 → 退回打字
+  // 高危类：与 src/emergency-switch.js 的 HIGH_RISK_KINDS 同名，是 autoTrip 的计数来源。
+  // 登记在这里是为了「降级日志 = 一本账」，读取端不必知道哪些 kind 属于哪个模块。
+  'oom', 'sensitive-leak', 'regex-loop', 'crash-loop',
 ]);
 
 const iso = (t) => {

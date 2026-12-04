@@ -87,6 +87,7 @@ import { unwrap, createTurnCollector } from '../src/dsh-client.js';
 import * as opsLog from '../src/ops-log.js'; // [localpatch:obs-inrepo] bridge.js 顶层 import，VM 里靠注入
 import * as visionGuard from '../src/vision-guard.js'; // [localpatch:vision-guard] 同上
 import * as visionProviders from '../src/vision-providers.js'; // [localpatch:vision-follows-model] 同上
+import * as degradationLog from '../src/degradation-log.js'; // [localpatch:degradation-log] bridge.js 顶层 import，VM 里靠注入
 import * as repeatGuard from '../src/repeat-guard.js';
 import * as replyLedger from '../src/reply-ledger.js';
 // [core-extraction:P7b-2] 路由搬进插件后，桥接在调用点**立即**取这些名字注入，
@@ -262,6 +263,9 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
     voiceBudgetCheck, sendVoiceV2, sendVoiceForV2, assertOutboundAuditOk,
     setMode(value) { currentMode = value; },
     setReady(value) { dshReady = value; },
+    // [localpatch:degradation-log] 降级/高危事件记账（bridge 顶层函数，测试直接调）
+    noteDegradation,
+    checkMemory,
     setPresets(value) { dshPresetIds = value; dshDefaultPreset = 'standard'; },
     resetEpoch() { sessionEpoch++; },
   };
@@ -329,6 +333,7 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
     // [localpatch:obs-inrepo][localpatch:vision-guard] 这两个是 bridge.js 顶层 import 的仓库内模块，
     // harness 删掉 import 后必须注入，否则 obsTap / parseImageDimensions 直接 ReferenceError。
     ...opsLog, ...visionGuard, ...visionProviders, // [localpatch:vision-follows-model] findProfileDir/loadProviders/planDescribeCandidates
+    ...degradationLog, // [localpatch:degradation-log] recordDegradation / recentDegradations
     ...purposeEngine,
     ...conversationClosure,
     ...sessionRollover,

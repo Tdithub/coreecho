@@ -38,11 +38,26 @@ export function normalizeEmergencyConfig(input = {}) {
   };
 }
 
-/** 窗口内高危事件数。events: [{ kind, at }]。 */
+/**
+ * 事件时间戳归一成毫秒。
+ *
+ * 为什么需要：事件是**跨模块**的——degradation-log 落盘写的是 ISO 字符串
+ * （`new Date().toISOString()`），宿主内存里构造的事件是数字。只认数字的话，
+ * 读回的真实日志会因为 `Number('2026-12-04T...') === NaN` 被静默判成 0，
+ * 自动熔断永远不触发（而单测全用数字 at，所以看不出来）。
+ */
+export function eventTimeMs(at) {
+  const n = Number(at);
+  if (Number.isFinite(n) && n > 0) return n;
+  const parsed = Date.parse(String(at ?? ''));
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/** 窗口内高危事件数。events: [{ kind, at }]，at 支持毫秒数或 ISO 字符串。 */
 export function countHighRisk(events, { windowMs = DEFAULT_EMERGENCY_CONFIG.windowMs, now = Date.now() } = {}) {
   const since = (Number(now) || Date.now()) - (Number(windowMs) || 0);
   const list = Array.isArray(events) ? events : [];
-  return list.filter((e) => HIGH_RISK_KINDS.includes(String(e?.kind ?? '')) && (Number(e?.at) || 0) >= since).length;
+  return list.filter((e) => HIGH_RISK_KINDS.includes(String(e?.kind ?? '')) && eventTimeMs(e?.at) >= since).length;
 }
 
 /**

@@ -90,3 +90,31 @@ recordDegradation(STATE_DIR, { kind: 'oom', detail: '……' }, fs);
 - 本地模型文件放 `<state>/local-models/`（`models.json` 注册），`buildLocalComplete` 自动生成 complete；
 - 默认 `enabled:false`，先观察 `[wake-decision]` 日志里她「会怎么醒」，再决定要不要替掉规则 attend-gate。
 - **注意**：embedding 模型（bge/qwen3-embedding）不能当 LLM——它只出向量，不做生成。
+---
+
+## 真机侧实施记录（2026-12-04 10:2x，维护侧回执）
+
+两处接线**已完成并跑过全量审计**（267/280 passed，13 条 live/skip），实现与本文档原方案的三处偏离，都是有理由的：
+
+1. **写入目录用 `COREECHO_DIR` 而不是 `STATE_DIR`**（文档原写 `STATE_DIR`）。
+   读取端是 DSH 宿主插件，它的 state 根是 `<DSH_HOME>/coreecho`；bridge 自己的 `STATE_DIR`
+   是 `<repo>/state`，两边不是同一个目录。写错边插件永远读空。已用单测钉住路径。
+2. **加了同 kind 限速**（默认 10 分钟，`sensitive-leak` 1 小时，`crash-loop` 不限）。
+   B7 的 catch 是每轮唤醒都会踩的，不限速会把账本刷爆、自己凑满 autoTrip 阈值。
+3. **`countHighRisk` 兼容 ISO 字符串时间戳**（新增 `eventTimeMs`）。
+   账户落盘写的是 ISO 字符串，原来用 `Number(e.at)` 判窗口会得 NaN → 恒 0，
+   自动熔断读真实日志后永远不触发（单测全用数字 at，所以一直是绿的）。已补回归用例。
+
+已接的点：
+- `src/bridge.js` `coreSemanticScoreMap` catch、`vectorRecallBlockForWake` 索引空间预检 + catch
+  → `embedding-model-space-mismatch`
+- `auditAndSend` 敏感拦截 → `sensitive-leak`
+- `process.on('uncaughtException')` → `crash-loop`
+- 新增 `startMemoryWatch()`：10 分钟查一次 RSS，超 1.5GB → `oom`
+- `plugins/coreecho/lib/memory-card.js` 的 `emergencyState` 改成读真实事件（`readRecentDegradations`），
+  并在总闸关闭时**补清按会话群块**（`memory-card-prompt-qq-groups.json`）——
+  原来只在「关记忆卡」分支清，reserved2 下桥接只要 map 存在就直接用、不回退全局块，
+  等于总闸关了群里还在注入旧记忆。
+
+`DEGRADATION_KINDS` 已补登 `oom / sensitive-leak / regex-loop / crash-loop`（与
+`HIGH_RISK_KINDS` 同名），让「降级日志 = 一本账」，避免接线时误判「不在清单就不记」。
