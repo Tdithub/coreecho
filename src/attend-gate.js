@@ -53,6 +53,19 @@ export const isTimerWake = (reason) => TIMER_REASONS.includes(String(reason ?? '
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, Number.isFinite(Number(v)) ? Number(v) : lo));
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
+/** 字符串数组收口：非数组/元素非字符串就回落默认值。 */
+function strList(v, fallback) {
+  if (!Array.isArray(v)) return [...fallback];
+  const out = v.map((s) => String(s ?? '').trim()).filter(Boolean);
+  return out.length ? out : [...fallback];
+}
+
+/** 整数收口（带上下界）。 */
+function int(v, fallback, lo, hi) {
+  const n = Number(v);
+  return Number.isFinite(n) ? clamp(Math.round(n), lo, hi) : fallback;
+}
+
 /** 系数收口：非负，疲劳单独保留负号。 */
 export function normalizeAttendGate(input = {}) {
   const d = DEFAULT_ATTEND_GATE;
@@ -78,7 +91,79 @@ export function normalizeAttendGate(input = {}) {
       tick: pos('tick'),
       fatigue: Number.isFinite(fat) && fat <= 0 ? fat : d.weights.fatigue,
     },
+    // ── 接管（2026-12-05）────────────────────────────────────────────────
+    // `shadow` 管「记不记」，`enforce` 管「拦不拦」：两个开关独立，
+    // 这样「影子照记、真门先只拦一类」与「真门全开、影子关掉」都表达得出来。
+    enforce: src.enforce === true,
+    /** 只有这些原因会被真门拦（判 quiet 时）。默认只拦 backlog：它占了定时器类空转的 87%。 */
+    enforceReasons: strList(src.enforceReasons, ['backlog']),
+    /**
+     * 真门的分数门槛：p 低于它就当「低价值」拦掉，0 = 只用 verdict quiet。
+     * 为什么需要它：tick 权重 0.15 把定时器抬进了 maybe 区，backlog 几乎不再落 quiet，
+     * 只认 quiet 的话真门等于空转。0.25 = 「连 gap 都没攒满」的那一类（纯到点、没内容）。
+     */
+    enforceBelow: clamp(src.enforceBelow ?? 0, 0, 1),
+    /** 距上次醒来不足这么多分钟就不拦：防止「刚醒→马上到点→判 quiet→不醒」连锁成整天静默。 */
+    minGapMinutesForEnforce: int(src.minGapMinutesForEnforce, 10, 0, 240),
+    /** 节流：每小时 / 每天最多拦几次（0 = 不限）。 */
+    enforceMaxPerHour: int(src.enforceMaxPerHour, 3, 0, 100),
+    enforceMaxPerDay: int(src.enforceMaxPerDay, 20, 0, 1000),
+    /** 静音时段（可跨零点）。给了才生效；`also` 里的原因在该时段同样会被拦。 */
+    quietHours: src.quietHours && typeof src.quietHours === 'object'
+      ? {
+        from: int(src.quietHours.from, 0, 0, 23),
+        to: int(src.quietHours.to, 7, 0, 23),
+        also: strList(src.quietHours.also, ['proactiveCheck']),
+      }
+      : null,
   };
+}
+
+/** 是否落在静音时段（from <= hour < to；from > to 表示跨零点）。 */
+export function inQuietHours(quietHours, now = Date.now()) {
+  if (!quietHours) return false;
+  const hour = new Date(now).getHours();
+  const { from, to } = quietHours;
+  if (from === to) return false;
+  return from < to ? (hour >= from && hour < to) : (hour >= from || hour < to);
+}
+
+/**
+ * 「真门」判定：这条唤醒该不该被 attend 拦掉。
+ *
+ * 只对 verdict==='quiet' 生效（p < dropBelow，即「此刻不值得醒」）；
+ * direct / owner 结构上永远放行——有人点名、主人说话都进不了这里。
+ * 返回 { block, why }：why 用来写影子行的 blockReason 与日志，别让它变成不可解释的布尔值。
+ */
+export function decideAttendEnforcement({
+  p, verdict, reason, inputs = {}, config = {}, now = Date.now(), lastWakeAt = 0, history = [],
+} = {}) {
+  const cfg = normalizeAttendGate(config);
+  if (!cfg.enforce) return { block: false, why: 'enforce-off' };
+  const below = cfg.enforceBelow > 0 ? cfg.enforceBelow : null;
+  const pFinite = Number.isFinite(Number(p));
+  // p 缺失时不能因为 NaN 比较而误判成「低价值」：只有 verdict 说了算。
+  const lowValue = String(verdict ?? '') === 'quiet'
+    || (below !== null && pFinite && num(p) < below);
+  if (!lowValue) return { block: false, why: 'not-low-value' };
+  const src = inputs && typeof inputs === 'object' ? inputs : {};
+  const flag = (v) => v === true || Number(v) === 1;
+  if (flag(src.direct) || flag(src.owner)) return { block: false, why: 'direct-or-owner' };
+  const r = String(reason ?? '').trim();
+  const reasonHit = cfg.enforceReasons.includes(r);
+  const quietHit = inQuietHours(cfg.quietHours, now) && cfg.quietHours.also.includes(r);
+  if (!reasonHit && !quietHit) return { block: false, why: 'reason-not-enforced' };
+  // 刚醒过就别拦：这一条是防「连锁静默」，比省 token 重要。
+  const gapMs = Number(now) - Number(lastWakeAt || 0);
+  if (Number(lastWakeAt) > 0 && gapMs < cfg.minGapMinutesForEnforce * 60 * 1000) return { block: false, why: 'just-woke' };
+  const times = Array.isArray(history) ? history.map(Number).filter((t) => Number.isFinite(t)) : [];
+  const hourAgo = Number(now) - 60 * 60 * 1000;
+  const dayAgo = Number(now) - 24 * 60 * 60 * 1000;
+  const lastHour = times.filter((t) => t >= hourAgo).length;
+  const lastDay = times.filter((t) => t >= dayAgo).length;
+  if (cfg.enforceMaxPerHour > 0 && lastHour >= cfg.enforceMaxPerHour) return { block: false, why: 'hour-cap' };
+  if (cfg.enforceMaxPerDay > 0 && lastDay >= cfg.enforceMaxPerDay) return { block: false, why: 'day-cap' };
+  return { block: true, why: quietHit && !reasonHit ? `${r}@quiet-hours` : `${r}:quiet` };
 }
 
 /**

@@ -100,10 +100,13 @@ test('--since 把旧样本排除在外', () => {
   assert.equal(recent.rows, SAMPLES.length);
 });
 
-test('影子只记录不拦截这件事必须写在人类输出里', () => {
+test('人类输出必须讲清「影子 ≠ 事实」并给出真门投影', () => {
   const file = tmpShadow(SAMPLES);
   const { out } = runRaw(['--file', file]);
-  assert.match(out, /影子只记录、不拦截/);
+  // 2026-12-05 起 enforce 已接进 bridge，输出不再说「只记录不拦截」，
+  // 但必须仍然明确「影子记录的是建议、不是事实」，并给出真门投影（开/关两种都算合格）。
+  assert.match(out, /影子记录的是「建议」，不是「事实」/);
+  assert.match(out, /真门投影/);
   assert.match(out, /判 quiet 但实际醒了/);
 });
 

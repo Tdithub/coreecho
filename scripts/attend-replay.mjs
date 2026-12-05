@@ -14,7 +14,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { normalizeAttendGate, scoreFromInputs, isTimerWake } from '../src/attend-gate.js';
+import { normalizeAttendGate, scoreFromInputs, isTimerWake, decideAttendEnforcement } from '../src/attend-gate.js';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -126,6 +126,40 @@ if (hasFlag('json')) {
     console.log('  按原因：');
     for (const [reason, n] of sortedReasons) console.log(`    ${String(reason).padEnd(16, ' ')} ${n}`);
   }
-  console.log('\n注意：影子只记录、不拦截（bridge.js 的 recordAttend 只在 5 个 return 点写 blocked:true），');
-  console.log('      所以「quiet 但醒了」不等于判断错——它说明的是「改成真门控后会被拦掉多少」。');
+  // 真门投影（2026-12-05 起 enforce 已接进 bridge）：用线上配置里的 enforce* 跑一遍，
+  // 直接回答「按现在这套规则，历史这 N 天会被拦掉多少」——不加 --enforce 也照样算，因为配置是现读的。
+  const enforceCfg = normalizeAttendGate(baseCfg);
+  if (enforceCfg.enforce) {
+    const hist = [];
+    let lastWake = 0;
+    let hit = 0;
+    const perDay = new Map();
+    const why = new Map();
+    for (const r of rows) {
+      const sc = scoreFromInputs(withTick(r), baseCfg);
+      const at = Date.parse(r.at);
+      const d = decideAttendEnforcement({
+        p: sc.p, verdict: sc.verdict, reason: r.reason, inputs: sc.inputs,
+        config: enforceCfg, now: at, lastWakeAt: lastWake, history: hist,
+      });
+      why.set(d.why, (why.get(d.why) || 0) + 1);
+      if (d.block) {
+        hit += 1;
+        hist.push(at);
+        const day = String(r.at).slice(0, 10);
+        perDay.set(day, (perDay.get(day) || 0) + 1);
+      }
+      if (!blocked(r)) lastWake = at;
+    }
+    const days = perDay.size;
+    const topWhy = [...why.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${k}=${n}`).join(' ');
+    console.log(`\n真门投影（enforce=on，原因 ${enforceCfg.enforceReasons.join('/')}，below=${enforceCfg.enforceBelow || '—'}，`
+      + `间隔≥${enforceCfg.minGapMinutesForEnforce}分，${enforceCfg.enforceMaxPerHour}/时·${enforceCfg.enforceMaxPerDay}/天）：`
+      + `会拦 ${hit} 条 · 覆盖 ${days} 天 · 日均 ${(hit / Math.max(1, days)).toFixed(1)}`);
+    console.log(`  判定去向：${topWhy}`);
+  } else {
+    console.log('\n真门投影：配置里 enforce 未开（只记录不拦截）。');
+  }
+  console.log('\n注意：影子记录的是「建议」，不是「事实」——被挡的样本 blockReason 才是当时真拦住的原因；');
+  console.log('      上面的真门投影说明「按当前规则会被拦掉多少」，与影子判决本身不是同一件事。');
 }

@@ -128,8 +128,8 @@ import { createReviewLine } from './bridge/review-line.js?rev=20261204-v13';
 import {
   buildPersonCard, loadRelations, relationsPathFor,
 } from './person-card.js?rev=20261204-v13';
-// [localpatch:attend-gate] 统一门控（影子模式：只记录不生效）
-import { computeAttendScore } from './attend-gate.js?rev=20261204-v13';
+// [localpatch:attend-gate] 统一门控（shadow 记录 + enforce 真门，两个开关独立）
+import { computeAttendScore, decideAttendEnforcement, normalizeAttendGate } from './attend-gate.js?rev=20261205-v14';
 import { decideWake } from './wake-decision.js?rev=20261204-v13';
 import { buildLocalComplete } from './local-models.js?rev=20261204-v13';
 import {
@@ -13311,11 +13311,12 @@ const askWaiters = new Map(); // key -> { qq, at }
    *
    * 放在闸门之前调用：闸门拦掉的唤醒也会留下一条 actual.blocked=true 的样本，
    * 于是「建议醒但没醒」和「建议醒且醒了」在同一个文件里可以直接对比。
-   * 只算分、不拦截、不读真实额度以外的外部状态；已关闭（enabled/shadow=false）时返回 null。
+   * 只算分、不拦截、不读真实额度以外的外部状态；enabled=false 时返回 null。
+   * shadow=false 时**照样算**（enforce 需要这份分数），只是不再落盘——落盘开关在 recordAttend 里。
    */
   function computeAttendShadowRecord(key, reason, st) {
     const gateCfg = cfg.socialV2?.attendGate ?? {};
-    if (gateCfg.enabled === false || gateCfg.shadow === false) return null;
+    if (gateCfg.enabled === false) return null;
     // 额度因子：dayCount 取本会话近 24h 的真实唤醒次数。旧版这里写死 0/0，
     // attend-gate 的 quota 恒等于 1（maxDay > 0 才算剩余额度），0.15 的权重变成常数抬升——
     // act 占比因此从 55.8% 抬到 74.5%，阈值校准会被这项带偏。
@@ -13402,6 +13403,8 @@ const askWaiters = new Map(); // key -> { qq, at }
     }
     const recordAttend = (blocked, blockReason) => {
       if (!attend) return;
+      // shadow=false：关掉落盘（行为与原「shadow=false 不记录」一致），但 enforce 仍可用这份分数。
+      if (cfg.socialV2?.attendGate?.shadow === false) return;
       try {
         appendAttendShadow({
           ...attend,
@@ -13412,6 +13415,34 @@ const askWaiters = new Map(); // key -> { qq, at }
         log('[attend-gate] 影子记录异常：', error?.message ?? error);
       }
     };
+    // [localpatch:attend-gate] 真门（2026-12-05）：判 quiet 的定时器类唤醒不再进 agent。
+    // 与 shadow 独立：shadow 管记不记，enforce 管拦不拦；被拦的样本照样落一条 blockReason='attend-…'，
+    // 于是「新门拦了多少、拦得对不对」和影子数据同一个口径。
+    if (attend) {
+      const gateCfg = normalizeAttendGate(cfg.socialV2?.attendGate ?? {});
+      if (gateCfg.enforce) {
+        const wakeTimes = Array.isArray(st.wakeTimes) ? st.wakeTimes.map(Number).filter((t) => Number.isFinite(t)) : [];
+        const history = Array.isArray(st.attendEnforceTimes) ? st.attendEnforceTimes : [];
+        const now = Date.now();
+        const decision = decideAttendEnforcement({
+          p: attend.p,
+          verdict: attend.verdict,
+          reason,
+          inputs: attend.inputs,
+          config: gateCfg,
+          now,
+          lastWakeAt: wakeTimes.length ? Math.max(...wakeTimes) : 0,
+          history,
+        });
+        if (decision.block) {
+          st.attendEnforceTimes = [...history, now].slice(-200);
+          try { saveSocialV2State(); } catch (error) { log('[attend] 保存拦截计数失败：', error?.message ?? error); }
+          recordAttend(true, `attend-${decision.why}`);
+          log(`[attend] 跳过唤醒 ${key}（${reason}）：${decision.why}，p=${attend.p}（enforce 已接管）`);
+          return;
+        }
+      }
+    }
     // [localpatch:wake-decision] 真正接：shadow=false 时 LLM 决策作否决闸（不醒就拦，醒仍走规则）。
     // 决策异常时放行给规则（fail-closed 只在这层，异常不吞掉正常唤醒）。
     if (cfg.socialV2?.wakeDecision?.enabled === true && cfg.socialV2.wakeDecision.shadow === false) {

@@ -189,7 +189,7 @@ const tests = [
   // [localpatch:agent-toolbox] 助手工具层 + 行动层多步循环（设计稿 v44–v48）：13 工具安全执行器 + agentic 循环。
   'test-agent-toolbox.mjs', 'test-agent-loop.mjs',
   // [localpatch:attention-gate] §9 注意力门控 7 因子（短时记忆入口）：显著性/流新异/威胁/情绪共振/情景/好感/启动。
-  'test-attention-gate.mjs', 'test-attend-gate.mjs',
+  'test-attention-gate.mjs', 'test-attend-gate.mjs', 'test-attend-enforce.mjs',
   // [localpatch:agent-runtime] 助手服务装配：配置门控 + 真实依赖注入，作为生产接线入口（默认关）。
   'test-agent-runtime.mjs',
   // [localpatch:agent-task] 行动层挂成工具：影子默认（只记它想调哪个工具）、权限分级、模型走本地注册表。
