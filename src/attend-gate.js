@@ -53,8 +53,12 @@ export const isTimerWake = (reason) => TIMER_REASONS.includes(String(reason ?? '
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, Number.isFinite(Number(v)) ? Number(v) : lo));
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
-/** 字符串数组收口：非数组/元素非字符串就回落默认值。 */
+/** 字符串数组收口：接受数组或逗号分隔的字符串（配置面板的数字/文本字段都按字符串回来）。 */
 function strList(v, fallback) {
+  if (typeof v === 'string') {
+    const parts = v.split(/[,，;；\s]+/).map((s) => s.trim()).filter(Boolean);
+    return parts.length ? parts : [...fallback];
+  }
   if (!Array.isArray(v)) return [...fallback];
   const out = v.map((s) => String(s ?? '').trim()).filter(Boolean);
   return out.length ? out : [...fallback];
@@ -110,13 +114,17 @@ export function normalizeAttendGate(input = {}) {
      * 夜里反而全放行，静音被配额吃掉（模拟里 `0.30+夜间静音` 与 `0.30+节流` 两次结果完全一致）。
      * 0 = 不限。
      */
-    enforceMaxAllowPerHour: int(src.enforceMaxAllowPerHour ?? src.enforceMaxPerHour, 3, 0, 100),
+    enforceMaxAllowPerHour: int(src.enforceMaxAllowPerHour ?? src.enforceMaxPerHour, 5, 0, 100),
     enforceMaxAllowPerDay: int(src.enforceMaxAllowPerDay ?? src.enforceMaxPerDay, 12, 0, 1000),
-    /** 静音时段（可跨零点）。给了才生效；`also` 里的原因在该时段同样会被拦。 */
-    quietHours: src.quietHours && typeof src.quietHours === 'object'
+    /**
+     * 静音时段（可跨零点）。给了才生效；`also` 里的原因在该时段同样会被拦
+     * （定时器类原因本身就一律生效，不必逐个写进 also）。
+     * 面板上的「夜间静音」开关写 `quietHours.enabled:false` → 归一成 null（= 不静音）。
+     */
+    quietHours: src.quietHours && typeof src.quietHours === 'object' && src.quietHours.enabled !== false
       ? {
-        from: int(src.quietHours.from, 0, 0, 23),
-        to: int(src.quietHours.to, 7, 0, 23),
+        from: int(src.quietHours.from, 23, 0, 23),
+        to: int(src.quietHours.to, 8, 0, 23),
         also: strList(src.quietHours.also, ['proactiveCheck']),
       }
       : null,

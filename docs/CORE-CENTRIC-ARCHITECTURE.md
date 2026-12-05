@@ -591,7 +591,9 @@ reason 在 enforceReasons 或命中静音？ → 否则放行
 | 建议（影子） | `state/attend-shadow.jsonl`：`p / verdict / factors / inputs / actual.{blocked,blockReason}` |
 | 真拦 | `state/bridge.log` 的 `[attend] 跳过唤醒 …`，`blockReason` 形如 `attend-backlog:quiet` |
 | 回放 | `node scripts/attend-replay.mjs --since 2026-12-01`（含「真门投影」段） |
-| 单测 | `scripts/test-attend-gate.mjs`（16）、`scripts/test-attend-enforce.mjs`（10）、`scripts/test-attend-replay.mjs`（10） |
+| 单测 | `scripts/test-attend-gate.mjs`（16）、`scripts/test-attend-enforce.mjs`（12）、`scripts/test-attend-replay.mjs`（10） |
+
+**面板入口**（2026-12-05 补）：QQ 标签页 →「二代 · 唤醒节律（该不该自己开口）」组，字段直接落 `<coreecho>/config.json` 的 `socialV2.attendGate.*`：真门开关、被接管的原因、夜间静音（开关 + 起止小时）、每小时/每天放出上限、刚醒 N 分钟不拦。改完需重启桥接（`config.json` 只在桥接启动时读一次）。
 
 ### 12.6 现状偏差（2026-12-05 21:28 线上配置 + 3 天合成流量模拟）
 

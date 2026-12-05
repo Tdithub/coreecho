@@ -108,6 +108,19 @@ test('配置收口：只有严格 true 才算开，越界收敛，旧字段名�
   const legacy = normalizeAttendGate({ enforce: true, enforceMaxPerHour: 5, enforceMaxPerDay: 40 });
   assert.equal(legacy.enforceMaxAllowPerHour, 5);
   assert.equal(legacy.enforceMaxAllowPerDay, 40);
+  // 默认每小时放行 5 次（面板默认值；3 次/时在真实流量下太静）
+  assert.equal(normalizeAttendGate({}).enforceMaxAllowPerHour, 5);
+});
+
+test('配置面板入口：夜间静音开关 + 逗号分隔的原因都能直接落', () => {
+  // 面板开关关掉时写 {enabled:false}，归一成 null（不静音），而不是「静音 0-0 点」
+  assert.equal(normalizeAttendGate({ quietHours: { enabled: false, from: 23, to: 8 } }).quietHours, null);
+  const on = normalizeAttendGate({ quietHours: { enabled: true, from: 23, to: 8 } }).quietHours;
+  assert.deepEqual(on, { from: 23, to: 8, also: ['proactiveCheck'] });
+  assert.equal(inQuietHours(on, new Date('2026-12-05T03:00:00+08:00').getTime()), true);
+  // 面板「list」字段回传的是逗号串，也要能收
+  assert.deepEqual(normalizeAttendGate({ enforce: true, enforceReasons: 'backlog, proactiveCheck' }).enforceReasons,
+    ['backlog', 'proactiveCheck']);
 });
 
 test('判定是纯函数：不改 inputs、不改历史数组，也不受调用次数影响', () => {
