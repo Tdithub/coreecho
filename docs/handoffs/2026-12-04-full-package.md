@@ -129,6 +129,18 @@ addMemoryRecord(card, { text, emotion, relationTier, likingNet }, cfg, now);
 buildLocalComplete(model) → complete({system, text})（OpenAI 兼容口）
 ```
 
+### 4.5 场景→工具过滤（toolsForScene，待桥接在 DSH tools service 处接线）
+
+```js
+import { resolveInfoFlow, toolsForScene } from './info-flow.js?rev=20261204-v13';
+// DSH tools service 按会话暴露工具时（通用 + QQ/B站 + 搜索 + cua）：
+const flow = resolveInfoFlow({ key, platform, message, isOwner, relationTier, source });
+const allowed = toolsForScene(flow.scene, allTools);  // 群聊只 qq+通用、B站只 bili+通用、桌宠全开
+```
+
+> 说明：`assistant` 的 `tools` 只是通用 15 工具的子集（QQ/B站 平台工具在 DSH tools service，不在 TOOL_LIST），
+> 所以场景过滤必须接在 **tools service 暴露工具的那一层**，不是 agent-loop。纯模块（`toolsForScene` / `categoryOfTool`）已就绪，缺的只是这一层调用。
+
 ---
 
 ## 5. 关键注意事项（务必读）
@@ -181,6 +193,8 @@ buildLocalComplete(model) → complete({system, text})（OpenAI 兼容口）
 | 2026-12-05 | 接收侧透传：`makeRecord` 落 `salience`、inbox / bili 五处 ingest 透传（开发侧） | `bb53bdf3` |
 | 2026-12-05 | 前置感知：维护 tick 里 ingest 前用脑线流 + 心境算 salience 写回 inbox 行（维护侧） | `9d40739` |
 | 2026-12-05 | 观测管道：`maintainMemoryCard` 带出 `skippedLowSalience`（QQ+B站 合计），tick 日志改 salience 口径（维护侧） | `916266c` |
+| 2026-12-05 | 边④ 身份/好感注入：`applyInboxPerson` + `personOf` + `relationContext`，inbox 行补 relationTier/likingNet，5 处 ingest 透传 + 记录落盘 | 本批 |
+| 2026-12-05 | 场景→工具：`toolsForScene` 一键入口（供桥接在 DSH tools service 暴露工具时用） | 本批 |
 
 **三件事拍板（2026-12-05，与维护侧对齐）：**
 

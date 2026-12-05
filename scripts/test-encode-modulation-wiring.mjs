@@ -31,3 +31,14 @@ test('开启 + 好感负 → A 增强（抓注意）', () => {
   assert.ok(card.records[0].eArousal > 0.2, '好感负 → A 增强');
   assert.equal(card.records[0].eRelevance, 0.2, '负好感不加关联');
 });
+
+test('边④注入落盘：relationTier/likingNet 存到记录，没注入存 null', () => {
+  const card = createEmptyCard(NOW);
+  const cfg = normalizeMemoryCardConfig({});
+  addMemoryRecord(card, { text: 'x', emotion: emo, relationTier: 3, likingNet: 0.5 }, cfg, NOW);
+  assert.equal(card.records[0].relationTier, 3);
+  assert.equal(card.records[0].likingNet, 0.5);
+  addMemoryRecord(card, { text: 'y', emotion: emo }, cfg, NOW);
+  assert.equal(card.records[1].relationTier, null);
+  assert.equal(card.records[1].likingNet, null);
+});

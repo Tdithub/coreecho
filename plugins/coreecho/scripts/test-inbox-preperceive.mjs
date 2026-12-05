@@ -10,7 +10,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { applyInboxSalience } from '../lib/memory-card.js';
+import { applyInboxSalience, applyInboxPerson } from '../lib/memory-card.js';
 
 const row = (extra = {}) => JSON.stringify({
   at: '2026-12-05T00:31:58.000Z',
@@ -85,4 +85,27 @@ test('没注入 provider：整批原样返回（脑线关着 = 零开销）', ()
 test('provider 返回 0 也要落盘（0 是合法信号，不能当假值丢掉）', () => {
   const out = applyInboxSalience([row()], () => 0, new Map());
   assert.equal(JSON.parse(out[0]).salience, 0);
+});
+
+test('补 relationTier/likingNet：只加字段，其它不动', () => {
+  const line = row();
+  const out = applyInboxPerson([line], () => ({ relationTier: 3, likingNet: 0.5 }));
+  const before = JSON.parse(line);
+  const after = JSON.parse(out[0]);
+  assert.equal(after.relationTier, 3);
+  assert.equal(after.likingNet, 0.5);
+  for (const k of Object.keys(before)) assert.deepEqual(after[k], before[k], `字段 ${k} 被改了`);
+});
+
+test('算不出（null）或越界就原样返回', () => {
+  const line = row();
+  assert.deepEqual(applyInboxPerson([line], () => null), [line]);
+  assert.deepEqual(applyInboxPerson([line], () => ({ relationTier: 9, likingNet: 2 })), [line], '越界值丢弃');
+});
+
+test('relationTier=0 也要落盘（0=陌生人是合法信号）', () => {
+  const out = applyInboxPerson([row()], () => ({ relationTier: 0, likingNet: 0 }));
+  const after = JSON.parse(out[0]);
+  assert.equal(after.relationTier, 0);
+  assert.equal(after.likingNet, 0);
 });

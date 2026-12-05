@@ -70,3 +70,10 @@ export function filterToolsByScene(scene, tools) {
     policy,
   };
 }
+
+/** 场景→工具一键入口：返回该场景允许的工具名数组。
+ *  接线点：桥接在 DSH tools service 按会话暴露工具（通用 + QQ/B站 + 搜索 + cua）时，
+ *  用 resolveInfoFlow 解析出 scene，再调 toolsForScene(scene, allTools) 得到该场景该有的工具面。 */
+export function toolsForScene(scene, tools) {
+  return filterToolsByScene(scene, tools).allowed.map((t) => (t && typeof t === 'object' ? t.name : t));
+}

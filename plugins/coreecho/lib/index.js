@@ -78,6 +78,7 @@ import {
   memoryCardStatusNow, notifyOwnerIfNeeded, restoreMemoryCardBackup, runMemoryCardMaintenance,
   startMemoryCardTimer,
   setInboxSalienceProvider,
+  setInboxPersonProvider,
 } from './memory-card.js';
 import { createBrainlineHost } from './core-brainline-host.js';
 // [localpatch:v19-alignment] §9 七因子所需的两个换算入口：
@@ -968,6 +969,24 @@ export function apply(ctx) {
         return 0;
       } catch { return 0; }
     },
+    // [localpatch:encode-modulation] 边④ 关系档位（0~4）：取对象现有记录的 personTier；
+    // 主人恒 4，查不到回退 0（陌生人）。与 likingContext 同源——都用「同一条记录」找对象。
+    relationContext: (who) => {
+      try {
+        const key = String(who ?? '').trim();
+        if (!key) return 0;
+        const records = memoryCardSnapshot()?.records ?? [];
+        const hit = records.find((r) => String(r.speaker ?? '') === key || String(r.conversationKey ?? '') === key);
+        if (hit && Number.isInteger(Number(hit.personTier))) return Number(hit.personTier);
+        const sid = key.replace(/^qq:/, '');
+        if (sid === 'owner') return 4;
+        if (/^\d{4,}$/.test(sid)) {
+          const hit2 = records.find((r) => String(r.senderId ?? '') === sid);
+          if (hit2 && Number.isInteger(Number(hit2.personTier))) return Number(hit2.personTier);
+        }
+        return 0;
+      } catch { return 0; }
+    },
     primingTexts: () => {
       try {
         const records = memoryCardSnapshot()?.records ?? [];
@@ -995,6 +1014,8 @@ export function apply(ctx) {
   });
   // [localpatch:preperceive] §13 前置感知：ingest 之前算 salience（脑线关着时零开销）。
   setInboxSalienceProvider((item) => brainlineHost.salienceOf(item));
+  // [localpatch:encode-modulation] 边④ 前置注入：ingest 之前算 relationTier + likingNet。
+  setInboxPersonProvider((item) => brainlineHost.personOf(item));
   memoryCardTimer = startMemoryCardTimer({ log: pluginLog, callBridge, onIngested: brainlineHost.observe });
   // seed 一次性导入（brainline 内部按 cardId 幂等）：等首轮整理（8 秒）跑完再导，否则读到旧卡。
   brainlineSeedTimer = setTimeout(() => {

@@ -261,6 +261,41 @@ export function applyInboxSalience(lines, salienceOf = inboxSalienceProvider, ca
   });
 }
 
+// [localpatch:encode-modulation] 边④ 身份/好感注入：与 salience 同模式，
+// item → { relationTier(0~4), likingNet(-1~1) }，算得出才写回该行，否则原样（闸门 fail-open）。
+let inboxPersonProvider = null;
+
+/** 宿主注入「身份/好感」函数：item（解析后的 inbox 行）→ { relationTier, likingNet } 或 null。 */
+export function setInboxPersonProvider(fn) {
+  inboxPersonProvider = typeof fn === 'function' ? fn : null;
+}
+
+/** 给 inbox 原始行补 relationTier / likingNet 字段（能算的才补，其余原样）。 */
+export function applyInboxPerson(lines, personOf = inboxPersonProvider) {
+  const list = Array.isArray(lines) ? lines : [];
+  if (typeof personOf !== 'function' || !list.length) return list;
+  return list.map((line) => {
+    if (typeof line !== 'string' || !line.trim()) return line;
+    let item = null;
+    try { item = JSON.parse(line); } catch { return line; }
+    if (!item || typeof item !== 'object') return line;
+    // 已有合法字段（宿主/桥接已算好）就不覆盖
+    if (Number.isFinite(Number(item.relationTier)) || Number.isFinite(Number(item.likingNet))) return line;
+    let got = null;
+    try { got = personOf(item); } catch { got = null; }
+    if (!got || typeof got !== 'object') return line;
+    const rt = Number(got.relationTier);
+    const ln = Number(got.likingNet);
+    const hasRt = Number.isFinite(rt) && rt >= 0 && rt <= 4;
+    const hasLn = Number.isFinite(ln) && ln >= -1 && ln <= 1;
+    if (!hasRt && !hasLn) return line;
+    const patch = {};
+    if (hasRt) patch.relationTier = rt;
+    if (hasLn) patch.likingNet = ln;
+    return JSON.stringify({ ...item, ...patch });
+  });
+}
+
 function readInboxLines() {
   const lines = [];
   // [localpatch:inbox-lock] 桥接在 1MB 时保留两代（inbox → .1 → .2）。维护器按「老 → 新」
@@ -277,7 +312,7 @@ function readInboxLines() {
   };
   // 拿不到锁也照读（锁只是避免改名竞争，读多由 inboxSeen 兜）；不阻塞整理。
   withLock(inboxLockPath(inbox), readAll, { opts: { retries: 2, intervalMs: 30 }, fallback: undefined }) ?? readAll();
-  return applyInboxSalience(lines.slice(-4000));
+  return applyInboxPerson(applyInboxSalience(lines.slice(-4000)));
 }
 
 function readCardSafe() {

@@ -84,6 +84,7 @@ export function createBrainlineHost({
   moodContext = null,
   likingContext = null,
   primingTexts = null,
+  relationContext = null,
 } = {}) {
   let instance = null;
   let currentFile = '';
@@ -220,6 +221,25 @@ export function createBrainlineHost({
   }
 
   /**
+   * [localpatch:encode-modulation] 边④「身份 + 好感」前置注入：
+   * 在 ingest 之前给一条 inbox 行算 relationTier(0~4) + likingNet(-1~1)，
+   * 交给记忆卡的三维编码调制（R↑亲近 / A↑威胁）。与 salienceOf 同模式、fail-open。
+   */
+  function personOf(item) {
+    try {
+      const raw = toRawFromInbox(item);
+      const who = String(raw?.who ?? '').trim();
+      if (!who || !String(raw?.text ?? '').trim()) return null;
+      const relationTier = typeof relationContext === 'function' ? relationContext(who) : null;
+      const likingNet = typeof likingContext === 'function' ? likingContext(who) : null;
+      return { relationTier, likingNet };
+    } catch (error) {
+      log('[brainline] 身份/好感注入失败（已忽略）：', String(error?.message ?? error).slice(0, 160));
+      return null;
+    }
+  }
+
+  /**
    * onIngested 钩子：记忆卡刚摄取进来的新记录 → 脑线事件。
    * 绝不影响记忆卡整理流程（外层已 try/catch，这里再兜一层）。
    */
@@ -347,6 +367,8 @@ export function createBrainlineHost({
     observe,
     /** [localpatch:preperceive] §13 前置感知：ingest 之前给 inbox 行算 salience（0~1 / null）。 */
     salienceOf,
+    /** [localpatch:encode-modulation] 边④ 前置注入：ingest 之前算 relationTier + likingNet。 */
+    personOf,
     /** 首次接线时把重要记忆导成种子；宿主启动调一次即可（幂等）。 */
     seed: seedIfNeeded,
     /** 只读状态：给设置页/诊断用。 */

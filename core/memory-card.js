@@ -2773,6 +2773,10 @@ function makeRecord(input, config, now) {
     // [localpatch:selective-encoding] 感知显著度（0~1，attention-gate 算好经 input.salience 注入）。
     // 存下来便于观测「这条当时有多值得记」；没注入（旧调用方）时存 null。
     salience: Number.isFinite(Number(input.salience)) ? Number(input.salience) : null,
+    // [localpatch:encode-modulation] 边④ 身份/好感注入：关系档位(0~4) + 好感净值(-1~1)。
+    // 存下来便于观测「当时对这个人的关系/好感」；没注入时存 null（闸门 fail-open）。
+    relationTier: Number.isFinite(Number(input.relationTier)) ? Number(input.relationTier) : null,
+    likingNet: Number.isFinite(Number(input.likingNet)) ? Number(input.likingNet) : null,
     emotional: scored.emotional,
     pinned: scored.pinned,
     anchor: scored.pinned,
@@ -3885,6 +3889,8 @@ export function ingestInboxLines(card, lines, config = {}, now = Date.now(), moo
           conversationKey: 'pet',
           tags: isNote ? ['pet', 'self', 'note'] : ['pet', 'self'],
           salience: item.salience,
+          relationTier: item.relationTier,
+          likingNet: item.likingNet,
           // 小屋字条是她主动留下的、带照顾意味的话，给较高重要度，别一进卡就被容量裁剪挤掉
           manualImportance: isNote ? 66 : 30,
         }, cfg, now);
@@ -3918,6 +3924,8 @@ export function ingestInboxLines(card, lines, config = {}, now = Date.now(), moo
         conversationKey: 'pet',
         tags: ['pet', 'owner'],
         salience: item.salience,
+        relationTier: item.relationTier,
+        likingNet: item.likingNet,
       }, cfg, now);
       if (result.added) {
         added += 1;
@@ -3968,6 +3976,8 @@ export function ingestInboxLines(card, lines, config = {}, now = Date.now(), moo
         tags: ['qq', 'self'],
         manualImportance: 35,
         salience: item.salience,
+        relationTier: item.relationTier,
+        likingNet: item.likingNet,
       }, cfg, now);
       if (result.added) {
         added += 1;
@@ -4030,6 +4040,8 @@ export function ingestInboxLines(card, lines, config = {}, now = Date.now(), moo
       ...(Number(item.messageTs) ? { messageTs: Number(item.messageTs) } : {}),
       tags: isOwner ? ['owner'] : [],
       salience: item.salience,
+      relationTier: item.relationTier,
+      likingNet: item.likingNet,
     }, cfg, now);
     if (result.added) {
       added += 1;
@@ -4101,6 +4113,8 @@ export function ingestBiliEntries(card, entries, config = {}, now = Date.now()) 
       scope: 'bili',
       platform: 'bili',
       salience: entry.salience,
+      relationTier: entry.relationTier,
+      likingNet: entry.likingNet,
     }, cfg, now);
     if (result.added) added += 1;
   }
