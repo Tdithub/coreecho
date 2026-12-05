@@ -178,6 +178,9 @@ buildLocalComplete(model) → complete({system, text})（OpenAI 兼容口）
 | 2026-12-04 | tier 默认 activeMinW 1.0 → 0.5（1.0 砍 71% 太狠） | `73f9e94` |
 | 2026-12-04 | wiring-points §1/§2 示例目录 STATE_DIR → COREECHO_DIR + 目录陷阱警告 | `91f84cd` |
 | 2026-12-05 | full-package §4.1/§4.2 同修目录陷阱 + regex-loop 未接线说明 | `39fcd6d` |
+| 2026-12-05 | 接收侧透传：`makeRecord` 落 `salience`、inbox / bili 五处 ingest 透传（开发侧） | `bb53bdf3` |
+| 2026-12-05 | 前置感知：维护 tick 里 ingest 前用脑线流 + 心境算 salience 写回 inbox 行（维护侧） | `9d40739` |
+| 2026-12-05 | 观测管道：`maintainMemoryCard` 带出 `skippedLowSalience`（QQ+B站 合计），tick 日志改 salience 口径（维护侧） | `916266c` |
 
 **三件事拍板（2026-12-05，与维护侧对齐）：**
 
@@ -186,4 +189,33 @@ buildLocalComplete(model) → complete({system, text})（OpenAI 兼容口）
 ② regex-loop 未接线 —— 保留 kind（对的风险类别），记「检测点未建」待办，不是漏项
 ③ agent.enabled —— 建议开 shadow（shadow=true），攒「她会不会把事情交出去」的观测样本
 ```
+
+## 9. 两边待办（2026-12-05 对齐）
+
+**维护侧（已做，供开发侧核对）：**
+
+- `bb53bdf3` 的接收侧不改签名：`addMemoryRecord` 只认 `input.salience`（0~1），
+  旧调用方不传 = 不筛（宁可多记，不能拿 37~100 的 importance 去比 0~1 的 theta）。
+- 前置感知只改 `plugins/coreecho/lib/core-brainline-host.js` 的 `salienceOf(item)` +
+  `plugins/coreecho/lib/memory-card.js` 的 `applyInboxSalience()`（`readInboxLines()` 末尾调用），
+  **没碰 `src/bridge.js`**；脑线关着 / 算不出来 → `null` → 不筛。
+- 闸门实测（临时 DSH_HOME + 真卡副本，theta 0.3）：新句 salience 0.50 进卡；
+  改两个字再说一遍（近重复）被挡，`skippedLowSalience` 从维护结果与 `card.stats` 两处一致报 1。
+
+**维护侧待办（等拍板 / 排期）：**
+
+- ⬜ **心境强度喂进 `perceive`**：`core-brainline-host.js` 现在把 `I`（强度）、`R`（相关度）
+  钉死 0.5，而 salience = 0.3·新异 + 0.3·意外 + 0.2·I + 0.2·R → **地板 0.2**，
+  theta 0.3 实际只筛近重复句（「嗯」照样 0.50 进卡）。要把 V⁺/V⁻ 推出来的强度、
+  以及「和当前话题的相关度」真喂进去，闸门才按「这句话有没有分量」工作。
+- ⬜ **`llmExtract` 影子实验**：`KnowledgeGraph` 的知识位在真卡上是空的（`templateExtract`
+  只认「X是一种Y」「X可以Y」），候选做法是本地 1.5B 抽三元组、只记不注入，跑几天比对。
+- ⬜ **agent 影子样本**：`agent.enabled` 已按 ③ 开成 shadow，等重启 DSH 后看
+  `agent-task-shadow.jsonl` 攒不攒得出样本，再决定要不要放开 `allowedLevels`。
+
+**开发侧待办（继承 §5 / 三件事拍板，未动）：**
+
+- ⬜ `regex-loop` 检测点（kind 已登记，写入点未建）
+- ⬜ 发版验证矩阵（`docs/RELEASE.md` 一·六）
+
 
