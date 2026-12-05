@@ -167,3 +167,23 @@ buildLocalComplete(model) → complete({system, text})（OpenAI 兼容口）
 ⬜ 发版验证矩阵（发版时按 docs/RELEASE.md 一·六 填环境）
 ⬜ 桌宠前端（等做出来再接 Agent 工具层）
 ```
+
+---
+
+## 8. 变更记录
+
+| 日期 | 变更 | 提交 |
+| --- | --- | --- |
+| 2026-12-04 | selectiveEncoding 从 importance 改回 salience 口径（§13 设计原意），theta 默认 0.3 | `73f9e94` |
+| 2026-12-04 | tier 默认 activeMinW 1.0 → 0.5（1.0 砍 71% 太狠） | `73f9e94` |
+| 2026-12-04 | wiring-points §1/§2 示例目录 STATE_DIR → COREECHO_DIR + 目录陷阱警告 | `91f84cd` |
+| 2026-12-05 | full-package §4.1/§4.2 同修目录陷阱 + regex-loop 未接线说明 | `39fcd6d` |
+
+**三件事拍板（2026-12-05，与维护侧对齐）：**
+
+```text
+① full-package §4 STATE_DIR 陷阱 —— 已修（改 COREECHO_DIR + 警告）
+② regex-loop 未接线 —— 保留 kind（对的风险类别），记「检测点未建」待办，不是漏项
+③ agent.enabled —— 建议开 shadow（shadow=true），攒「她会不会把事情交出去」的观测样本
+```
+
