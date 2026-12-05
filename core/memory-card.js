@@ -2770,6 +2770,9 @@ function makeRecord(input, config, now) {
     tags: scored.tags,
     importance: scored.importance,
     importanceReasons: scored.reasons,
+    // [localpatch:selective-encoding] 感知显著度（0~1，attention-gate 算好经 input.salience 注入）。
+    // 存下来便于观测「这条当时有多值得记」；没注入（旧调用方）时存 null。
+    salience: Number.isFinite(Number(input.salience)) ? Number(input.salience) : null,
     emotional: scored.emotional,
     pinned: scored.pinned,
     anchor: scored.pinned,
@@ -3881,6 +3884,7 @@ export function ingestInboxLines(card, lines, config = {}, now = Date.now(), moo
           private: true,
           conversationKey: 'pet',
           tags: isNote ? ['pet', 'self', 'note'] : ['pet', 'self'],
+          salience: item.salience,
           // 小屋字条是她主动留下的、带照顾意味的话，给较高重要度，别一进卡就被容量裁剪挤掉
           manualImportance: isNote ? 66 : 30,
         }, cfg, now);
@@ -3913,6 +3917,7 @@ export function ingestInboxLines(card, lines, config = {}, now = Date.now(), moo
         private: true,
         conversationKey: 'pet',
         tags: ['pet', 'owner'],
+        salience: item.salience,
       }, cfg, now);
       if (result.added) {
         added += 1;
@@ -3962,6 +3967,7 @@ export function ingestInboxLines(card, lines, config = {}, now = Date.now(), moo
         senderId: String(item.senderId ?? ''),
         tags: ['qq', 'self'],
         manualImportance: 35,
+        salience: item.salience,
       }, cfg, now);
       if (result.added) {
         added += 1;
@@ -4023,6 +4029,7 @@ export function ingestInboxLines(card, lines, config = {}, now = Date.now(), moo
       ...(item.messageId ? { messageId: item.messageId } : {}),
       ...(Number(item.messageTs) ? { messageTs: Number(item.messageTs) } : {}),
       tags: isOwner ? ['owner'] : [],
+      salience: item.salience,
     }, cfg, now);
     if (result.added) {
       added += 1;
@@ -4092,6 +4099,7 @@ export function ingestBiliEntries(card, entries, config = {}, now = Date.now()) 
       tags: ['bili', type],
       scope: 'bili',
       platform: 'bili',
+      salience: entry.salience,
     }, cfg, now);
     if (result.added) added += 1;
   }

@@ -39,3 +39,12 @@ test('开启但没传 salience：不筛（宁可多记，不拿错量）', () =>
   const r = addMemoryRecord(card, { text: '嗯', source: 'qq-group', isOwner: false, direct: false }, cfg, Date.now());
   assert.equal(r.added, true, '没 salience 时 fail-open');
 });
+
+test('salience 落盘：传入存值，不传存 null（便于观测）', () => {
+  const card = createEmptyCard();
+  const cfg = normalizeMemoryCardConfig({});
+  addMemoryRecord(card, { text: 'x', source: 'qq-group', isOwner: false, direct: false, salience: 0.6 }, cfg, Date.now());
+  assert.equal(card.records[0].salience, 0.6, '注入的 salience 存到记录');
+  addMemoryRecord(card, { text: 'y', source: 'qq-group', isOwner: false, direct: false }, cfg, Date.now());
+  assert.equal(card.records[1].salience, null, '没注入存 null');
+});
