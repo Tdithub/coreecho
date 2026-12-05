@@ -18,6 +18,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { decideSceneTool, normalizeSceneGateConfig, shadowSample } from '../../src/scene-tool-gate.js?rev=20261204-v13';
 
@@ -31,6 +32,11 @@ const CONFIG_FILE = path.join(STATE_DIR, 'config.json');
 const SAMPLE_FILE = path.join(STATE_DIR, 'scene-gate-shadow.jsonl');
 const SESSION_TTL_MS = 20_000;
 const LOG_THROTTLE_MS = 10 * 60_000;
+
+// 仓库根：<repo>/plugins/coreecho/qq-scene-gate.mjs → 上两级。
+// 桥接的令牌真相在 <repo>/config.json 的 consoleToken（没有才落 <repo>/state/console-token），
+// 而 ~/.dsh/coreecho/ 下没有这个文件——只认 STATE_DIR 会 401，然后静默降级成「全部放行」。
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 function readConfig() {
   try {
@@ -49,14 +55,37 @@ function consoleBase(cfg) {
   return `http://127.0.0.1:${port}`;
 }
 
+// 控制台令牌查找顺序（第一处命中即返回）：
+//   1. 环境变量 COREECHO_CONSOLE_TOKEN（临时排障用，不进配置文件）
+//   2. 统一配置的 consoleToken
+//   3. <repo>/config.json 的 consoleToken —— 桥接真正读的那份（本文件就在仓库里）
+//   4. <repo>/state/console-token —— 桥接首次自动生成时落的文件
+//   5. ~/.dsh/coreecho/console-token —— 旧路径，保留兼容
 function consoleToken(cfg) {
+  const fromEnv = String(process.env.COREECHO_CONSOLE_TOKEN ?? '').trim();
+  if (fromEnv) return fromEnv;
   const configured = String(cfg?.consoleToken ?? '').trim();
   if (configured) return configured;
-  try {
-    return fs.readFileSync(path.join(STATE_DIR, 'console-token'), 'utf8').trim();
-  } catch {
-    return '';
+  const files = [
+    path.join(REPO_ROOT, 'config.json'),
+    path.join(REPO_ROOT, 'state', 'console-token'),
+    path.join(STATE_DIR, 'console-token'),
+  ];
+  for (const file of files) {
+    try {
+      const raw = fs.readFileSync(file, 'utf8').trim();
+      if (!raw) continue;
+      if (file.endsWith('.json')) {
+        const token = String(JSON.parse(raw)?.consoleToken ?? '').trim();
+        if (token) return token;
+        continue;
+      }
+      return raw;
+    } catch {
+      // 下一个候选。
+    }
   }
+  return '';
 }
 
 export function apply(ctx) {

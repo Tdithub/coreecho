@@ -95,3 +95,26 @@ npm run test:audit                             # 281/294，另 13 条跳过，0 
   可能改口或换工具；影子期就是拿这段来看误判率的。
 - **没验证的**：影子样本目前还没有真实分布（`enabled` 仍是 false）；`shadow:false` 的拦截路径只有单测覆盖，
   没在真机上拦过；`qq-chat`（非 v2）那条 preset 也没在真机跑过。
+
+## 2026-12-05 17:45 追查：令牌取错 → 静默全放行（已修）
+
+把 `tools.sceneGate` 开成 `{enabled:true, shadow:true}` 之后去验「守卫到底拿不拿得到会话 key」，发现的是一条
+**看起来生效、实际什么都没做**的路径：
+
+- **现象**：`~/.dsh/coreecho/scene-gate-shadow.jsonl` 一直不生成；`[scene-gate]` 一行都没有。
+- **根因**：`consoleToken()` 只找两处 —— 统一配置里的 `consoleToken`（`~/.dsh/coreecho/config.json` 没这个键）
+  和 `~/.dsh/coreecho/console-token`（文件不存在）。桥接真正的令牌在**仓库根** `config.json` 的 `consoleToken`
+  （`src/bridge.js:4817-4829`：优先 `config.consoleToken`，没有才自动生成到 `state/console-token`）。
+  取不到 → 请求带空令牌 → 控制台 401 → `refreshSessions()` 的 `catch` 静默保留空表 → `sessions.map.get(agentId)`
+  拿不到 → `if (!hit?.key) return;` 直接放行。**enabled=true 也没有任何效果**。
+- **爆炸半径**：静默失败（3 分），影响面 = 所有 QQ 会话的工具面判定；不碰用户数据、不花钱。
+  最坏情况是「以为拦住了、其实全放行」，比配错更危险。
+- **修法**：`consoleToken()` 改成五级候选（env `COREECHO_CONSOLE_TOKEN` → 统一配置 → `<repo>/config.json`
+  → `<repo>/state/console-token` → `~/.dsh/coreecho/console-token`），用 `REPO_ROOT =
+  path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')` 定位仓库根。
+  另外 `<repo>/state/console-token` 实测是 **2026-11-07 的旧令牌**（已失效），只当兜底，排在 config.json 之后。
+- **验证**：真机受控探针（`state/agents/_backup_20261205/probe-scene-gate.mjs`）用真实会话 id 走守卫，
+  样本按 `group:616202223 / venue=qq-group` 落盘 3 条 → 令牌链路、会话映射、判定、样本写入全通。
+  回归测试 `scripts/test-scene-gate-token.mjs`（7 条断言：假桥接 + 令牌对/错两路），已挂进 `test-audit`。
+- **生效**：守卫是 preset 级 ESM，改完对**新会话**生效；已开着的 QQ 会话仍在用旧模块，要重启 DSH 或等桥接换会话。
+- **仍未验证**：真实 QQ 群里第一条样本（得等她真的在群里调一次工具）。

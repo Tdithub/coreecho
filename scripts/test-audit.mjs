@@ -219,7 +219,7 @@ const tests = [
   // [localpatch:encode-modulation] 边④三维编码接线（身份+好感→R/A）。
   'test-encode-modulation-wiring.mjs',
   // [localpatch:tool-registry] 统一工具注册表：按名字归类，供场景过滤。
-  'test-tool-registry.mjs', 'test-scene-tool-gate.mjs',
+  'test-tool-registry.mjs', 'test-scene-tool-gate.mjs', 'test-scene-gate-token.mjs',
   // [sync] 两侧（PC 落地 / 手机 开发）同步对账：路径归类、ahead/behind、撞车判定、台账记账。
   // 全程 `--offline` + 临时 git 仓库，不碰本仓、不联网。
   'test-sync-status.mjs',
