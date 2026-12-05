@@ -81,6 +81,35 @@ npm run test:audit                        # 287/300，13 跳过，0 失败
 `[attend] 跳过唤醒 group:… （backlog）：backlog:quiet，p=0.2（enforce 已接管）`；
 同时 `state/attend-shadow.jsonl` 里对应行 `actual.blocked=true, blockReason="attend-backlog:quiet"`。
 
+### 6.5 生效记录（2026-12-05 20:09）
+
+桥接**只重启桥接、不重启 DSH**（`plugins/coreecho/lib/bridge.js` 的 `restart({dshWebUrl})`：先 `stop()`
+（`stop-qq-bot.bat` 收尾、清 `bridge.lock`）再 `spawn(detached)` 起新进程），pid **10480 → 19708**，
+`/api/status` 的 `dshReady=true`、SnowLuma `connected=true`。
+
+`state/bridge.log`（不是 `logs/bridge-*.log`）20:09:31 的启动行：
+
+```
+20:09:31 [bridge] 桥接已启动。按 Ctrl+C 退出。
+20:09:31 [bridge] 连接 DSH 事件流…
+20:09:31 [bridge] 本地控制台已启动：http://127.0.0.1:3100
+20:09:31 [bridge] SnowLuma 已连接：ws://127.0.0.1:3001
+20:09:31 [bridge] DSH 已就绪（模式：reserved2）
+20:09:43 [bridge] [reserved2] 启动补唤醒 group:616202223（boot）：积压 13 条未读
+```
+
+`boot` 不在 `enforceReasons` 里 → 照常唤醒（符合预期）。逻辑与线上配置对齐的实证（`decideAttendEnforcement`
+喂线上 `config.json` 的 `attendGate`）：
+
+| 场景 | 结果 |
+| --- | --- |
+| `backlog` + quiet + p=0.20 | **block / `backlog:quiet`** |
+| `backlog` + maybe + p=0.30 | pass / `not-low-value` |
+| `backlog` + quiet 但 `direct=1` | pass / `direct-or-owner` |
+| `replyCheck` + quiet | pass / `reason-not-enforced` |
+| `proactiveCheck` + quiet | pass / `reason-not-enforced` |
+| 30 秒前刚醒过 | pass / `just-woke` |
+
 ### 7. 回滚与残余
 
 - 回滚：`config.json` 里 `socialV2.attendGate.enforce = false`（一行人停机改回即可，代码不用动）。
