@@ -107,6 +107,29 @@ test('影子只记录不拦截这件事必须写在人类输出里', () => {
   assert.match(out, /判 quiet 但实际醒了/);
 });
 
+test('定时器类样本：默认吃 tick（quiet→maybe），--weights tick=0 退回原判', () => {
+  const timer = row(0.05, { ...base, gap: 0.5 }, 'quiet', { reason: 'backlog' });
+  const file = tmpShadow([timer]);
+  const plain = runJson(['--file', file, '--json']).json;
+  const noTickJson = runJson(['--file', file, '--json', '--weights', 'tick=0']).json;
+  const noTick = noTickJson;
+  assert.equal(plain.cand.verdicts.maybe, 1, '0.05 + tick 0.15 = 0.20 → maybe');
+  assert.equal(plain.cand.verdicts.quiet, 0);
+  assert.equal(noTick.cand.verdicts.quiet, 1, '关掉 tick 后回到 0.05 → quiet');
+  assert.equal(noTickJson.weights.tick, 0, '顶层 weights 应回显候选参数');
+});
+
+test('非定时器样本不受 tick 影响：private / atMention 判不变', () => {
+  const rows = [
+    row(0.2, { ...base, noteworthy: 1 }, 'maybe', { reason: 'private' }),
+    row(0.05, { ...base, gap: 0.5 }, 'quiet', { reason: 'atMention' }),
+  ];
+  const file = tmpShadow(rows);
+  const plain = runJson(['--file', file, '--json']).json.cand;
+  const noTick = runJson(['--file', file, '--json', '--weights', 'tick=0']).json.cand;
+  assert.deepEqual(plain.verdicts, noTick.verdicts, 'private/atMention 不该因为 tick 改判');
+});
+
 test('文件不存在 → exit 2 且报出找的路径', () => {
   const { code, err } = runRaw(['--file', path.join(os.tmpdir(), 'nope-attend-shadow.jsonl')]);
   assert.equal(code, 2);

@@ -75,3 +75,37 @@ node scripts/attend-replay.mjs --weights noteworthy=0.3,gap=0.2
 
 - 本轮**没有**改 `config.json`、没有改 `src/attend-gate.js` 的权重/阈值语义（只加了 `scoreFromInputs` 让实时与回放共用一套算法，实时算出来的 `p` 与之前逐位一致：`computeAttendScore(...)` 与 `scoreFromInputs(inputs)` 同值）。
 - 残余：`gap/budget` 两个 blockReason 只在 11-27 那代代码里有（176 条），现在的 `recordAttend` 不再产出——统计时要按时间段切开。
+
+## 八、第二轮：第 1、2 步已实施（2026-12-05 晚）
+
+用户 m01728「我们直接测试数据可以吗，没问题我们接着下一步」→ 用现有 1445 条影子样本当测试集，跑完通过后落了第 1、2 步；第 3 步（接管）仍未做，门还是 `shadow:true`。
+
+**1. 阈值（配置，热生效）**
+- `C:\Users\Muxi\coreecho\config.json` 的 `socialV2.attendGate.actAt/dropBelow`：`0.55/0.25` → **`0.40/0.10`**；备份 `C:\Users\Muxi\.dsh\_backups\coreecho-repo-config-20261205-185323.json`。
+- 生效方式：`src/bridge.js:13317` 每次唤醒现读 `cfg.socialV2?.attendGate`，不重启。
+
+**2. `tick` 因子（代码）**
+- `src/attend-gate.js` 权重表加 `tick: 0.15`，只对 `TIMER_REASONS = ['backlog','replyCheck','proactiveCheck']` 计分（`isTimerWake()` 精确匹配 + trim）。
+- **为什么只这三类**：`timeout` 是「睡醒自检」、`bootstrap` 是「重启首轮」，都不代表「该自己看一眼前情」；把它们算进来会让「重启即醒」看起来像被时间证明了合理性。
+- **为什么是 0.15 而不是更高**：`gap` 满分 0.10 + tick 0.15 = 0.25 < `actAt` 0.40 → **定时器自己能到 maybe，却永远不会单靠时间把自己叫醒**；要 act 必须有内容或有人。这一条已钉成断言。
+- 唯一已知边界：若将来配了 `maxWakesPerDay` 且额度没用完，`0.25 + quota 0.15 = 0.40` 正好踩线 → 定时器可以自己 act。语义上「额度没用完 = 今天还没怎么醒过」，接受；断言写在 `scripts/test-attend-gate.mjs`。
+
+**3. 回放侧配套**
+- `scripts/attend-replay.mjs` 加 `withTick(r)`：老样本没有 `tick` 字段，按 `reason` 现推（`isTimerWake`）；`--weights tick=0` 可一键退回旧口径对比。
+- `src/attend-gate.js` 实时与回放共用 `scoreFromInputs()`，`inputs` 里带上 `tick`，落盘可追溯。
+
+**4. 全量 1445 条回放（测试数据结论）**
+
+| 口径 | act | maybe | quiet | 「quiet 但醒了」 |
+| --- | --- | --- | --- | --- |
+| 线上（存下来的 verdict，0.55 时代） | 820 | 241 | 384 | 216（15%） |
+| 现参（0.40/0.10 + tick） | 1001 | 383 | 61 | **24（1.7%）** |
+
+**5. 验证**
+- `node scripts/test-attend-gate.mjs` **16/16**：原「reason 绝不参与计算」的契约被替换成「只有定时器类 reason 参与计算」（这是本轮唯一的语义变更，写进测试而不是悄悄改）；新增「tick 抬出静默区但不越过阈值」一条。
+- `node scripts/test-attend-replay.mjs` **10/10**（新增 2：定时器样本吃 tick、非定时器不受影响）。
+- `npm run test:audit` **286/299**（13 跳过、0 失败）。
+
+**6. 回滚**
+- 阈值：把 `actAt/dropBelow` 改回 `0.55/0.25`（或用上面那份备份覆盖）。
+- 代码：删 `tick` 权重 + `withTick()`；断言与回放同步删。行为上仍是 shadow，不会因为回滚改变任何一次唤醒。

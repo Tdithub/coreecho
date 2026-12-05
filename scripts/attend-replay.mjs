@@ -14,7 +14,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { normalizeAttendGate, scoreFromInputs } from '../src/attend-gate.js';
+import { normalizeAttendGate, scoreFromInputs, isTimerWake } from '../src/attend-gate.js';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -73,6 +73,8 @@ for (const pair of String(argOf('weights', '')).split(',').filter(Boolean)) {
   if (k && Number.isFinite(Number(v))) candidate.weights[k.trim()] = Number(v);
 }
 
+// 影子行里没有 tick 字段（那一代代码还没这个因子），所以按 reason 现推：定时器类记 1 分。
+const withTick = (r) => ({ ...r.inputs, tick: isTimerWake(r.reason) ? 1 : 0 });
 const blocked = (r) => r.actual?.blocked === true;
 const allowed = (r) => !blocked(r);
 
@@ -91,8 +93,8 @@ function tally(scoreOf) {
 }
 
 const now = tally((r) => ({ verdict: r.verdict })); // 存下来的就是线上判的
-const replay = tally((r) => scoreFromInputs(r.inputs, baseCfg)); // 用当前代码重算（应当与 now 完全一致）
-const cand = tally((r) => scoreFromInputs(r.inputs, candidate));
+const replay = tally((r) => scoreFromInputs(withTick(r), baseCfg)); // 用当前代码重算（应当与 now 完全一致）
+const cand = tally((r) => scoreFromInputs(withTick(r), candidate));
 
 const pct = (n, d) => (d ? `${Math.round((n / d) * 1000) / 10}%` : '0%');
 const verdictLine = (label, t) => `${label.padEnd(10, ' ')} act ${String(t.verdicts.act).padStart(4)} · maybe ${String(t.verdicts.maybe).padStart(4)} · quiet ${String(t.verdicts.quiet).padStart(4)}  （被挡 ${t.blocked}）`;
@@ -100,7 +102,7 @@ const verdictLine = (label, t) => `${label.padEnd(10, ' ')} act ${String(t.verdi
 const drift = Object.keys(now.verdicts).filter((k) => now.verdicts[k] !== replay.verdicts[k]);
 // 只对「最近一批」较真：老样本是旧阈值时代留下的，跨代不一致是正常的。
 const recent = rows.slice(-50);
-const recentDrift = recent.filter((r) => scoreFromInputs(r.inputs, baseCfg).verdict !== r.verdict).length;
+const recentDrift = recent.filter((r) => scoreFromInputs(withTick(r), baseCfg).verdict !== r.verdict).length;
 if (recentDrift > 0) {
   console.log(`[warn] 最近 ${recent.length} 条里有 ${recentDrift} 条回放不出线上判决（${drift.join('/')}）——样本跨配置代，先别拿这个结果调参`);
 }

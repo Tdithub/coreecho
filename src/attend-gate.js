@@ -38,9 +38,17 @@ export const DEFAULT_ATTEND_GATE = Object.freeze({
     quota: 0.15,       // 今天的唤醒额度还剩多少
     gap: 0.10,         // 距上次醒来的间隔（越久越该醒）
     owner: 0.10,       // 主人说话
+    // 定时器到点（backlog / replyCheck / proactiveCheck）：没人点名时，这是「该自己看一眼前情」的唯一凭据。
+    // 0.15 的用意是「抬出静默区、但不越过阈值」：gap 满分也只有 0.10+0.15=0.25 < actAt(0.40)，
+    // 所以定时器自己能到 maybe，却永远不会单靠时间把自己叫醒——要 act 必须有内容或有人。
+    tick: 0.15,
     fatigue: -0.20,    // 本回合已经连续等了几次（越等越钝）
   }),
 });
+
+/** 定时器驱动的唤醒原因：只有这些原因才吃 tick 权重。 */
+export const TIMER_REASONS = Object.freeze(['backlog', 'replyCheck', 'proactiveCheck']);
+export const isTimerWake = (reason) => TIMER_REASONS.includes(String(reason ?? '').trim());
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, Number.isFinite(Number(v)) ? Number(v) : lo));
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -67,6 +75,7 @@ export function normalizeAttendGate(input = {}) {
       quota: pos('quota'),
       gap: pos('gap'),
       owner: pos('owner'),
+      tick: pos('tick'),
       fatigue: Number.isFinite(fat) && fat <= 0 ? fat : d.weights.fatigue,
     },
   };
@@ -82,7 +91,7 @@ export function normalizeAttendGate(input = {}) {
  * @param {number}  ctx.maxDay        今天最多醒几次（0 = 不限；不限时额度因子不参与打分）
  * @param {number}  ctx.minutesSinceLastWake 距上次唤醒的分钟数
  * @param {number}  ctx.waitStreak    本回合已经连续等待了几次
- * @param {string}  ctx.reason        唤醒原因（只用于记录，不参与计算）
+ * @param {string}  ctx.reason        唤醒原因；定时器类（backlog/replyCheck/proactiveCheck）会给 tick 计 1 分
  */
 export function computeAttendScore(ctx = {}, config = {}) {
   const cfg = normalizeAttendGate(config);
@@ -104,6 +113,7 @@ export function computeAttendScore(ctx = {}, config = {}) {
     direct: direct === 1,
     noteworthy: noteworthy === 1,
     owner: owner === 1,
+    tick: isTimerWake(ctx.reason),
     quota,
     quotaActive,
     gap,
@@ -124,6 +134,7 @@ export function scoreFromInputs(inputs = {}, config = {}) {
   const direct = flag(src.direct);
   const noteworthy = flag(src.noteworthy);
   const owner = flag(src.owner);
+  const tick = flag(src.tick);
   const quotaActive = src.quotaActive === true || Number(src.quotaActive) === 1;
   const quota = clamp(num(src.quota), 0, 1);
   const gap = clamp(num(src.gap), 0, 1);
@@ -133,6 +144,7 @@ export function scoreFromInputs(inputs = {}, config = {}) {
     direct: direct * w.direct,
     noteworthy: noteworthy * w.noteworthy,
     owner: owner * w.owner,
+    tick: tick * w.tick,
     quota: quotaActive ? quota * w.quota : 0,
     gap: gap * w.gap,
     fatigue: fatigue * w.fatigue,
@@ -142,7 +154,7 @@ export function scoreFromInputs(inputs = {}, config = {}) {
     p: Math.round(p * 1000) / 1000,
     verdict: p >= cfg.actAt ? 'act' : (p < cfg.dropBelow ? 'quiet' : 'maybe'),
     factors: Object.fromEntries(Object.entries(factors).map(([k, v]) => [k, Math.round(v * 1000) / 1000])),
-    inputs: { direct, noteworthy, owner, quota: Math.round(quota * 1000) / 1000, quotaActive, gap: Math.round(gap * 1000) / 1000, fatigue: Math.round(fatigue * 1000) / 1000 },
+    inputs: { direct, noteworthy, owner, tick, quota: Math.round(quota * 1000) / 1000, quotaActive, gap: Math.round(gap * 1000) / 1000, fatigue: Math.round(fatigue * 1000) / 1000 },
   };
 }
 

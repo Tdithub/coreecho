@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_ATTEND_GATE, normalizeAttendGate, computeAttendScore, attendShadowRecord,
+  TIMER_REASONS, isTimerWake,
 } from '../src/attend-gate.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -30,7 +31,7 @@ test('默认配置：阴影档开、阈值与权重是文档里的那套', () =>
   assert.equal(cfg.actAt, 0.4);
   assert.equal(cfg.dropBelow, 0.1);
   assert.equal(cfg.gapRefMinutes, 10);
-  assert.deepEqual(cfg.weights, { direct: 0.4, noteworthy: 0.2, quota: 0.15, gap: 0.1, owner: 0.1, fatigue: -0.2 });
+  assert.deepEqual(cfg.weights, { direct: 0.4, noteworthy: 0.2, quota: 0.15, gap: 0.1, owner: 0.1, tick: 0.15, fatigue: -0.2 });
   assert.equal(DEFAULT_ATTEND_GATE.shadow, true);
 });
 
@@ -64,8 +65,8 @@ test('没人叫、没额度压力：p=quota 权重，判 quiet', () => {
   assert.equal(r.verdict, 'quiet');
   assert.equal(r.factors.quota, 0);
   assert.equal(r.inputs.quotaActive, false, '没有额度策略时必须留痕，别让人以为额度用尽了');
-  for (const k of ['direct', 'noteworthy', 'owner', 'gap', 'fatigue']) assert.equal(Math.abs(r.factors[k]), 0, k + ' 应为 0');
-  assert.deepEqual(r.inputs, { direct: 0, noteworthy: 0, owner: 0, quota: 0, quotaActive: false, gap: 0, fatigue: 0 });
+  for (const k of ['direct', 'noteworthy', 'owner', 'gap', 'tick', 'fatigue']) assert.equal(Math.abs(r.factors[k]), 0, k + ' 应为 0');
+  assert.deepEqual(r.inputs, { direct: 0, noteworthy: 0, owner: 0, tick: 0, quota: 0, quotaActive: false, gap: 0, fatigue: 0 });
 });
 
 test('被直接点名：单靠 direct 的 0.4 正好踩 actAt 边界', () => {
@@ -151,7 +152,7 @@ test('p 上限 0.95：五项正向权重全满也只有 0.95，不会到 1', () 
     direct: true, noteworthy: true, owner: true, dayCount: 0, maxDay: 10, minutesSinceLastWake: 30, waitStreak: 0,
   }, {});
   // 注意：疲劳为 0 时因子算出来是 -0（0 * -0.2），JSON 落盘是 0，但 deepEqual 会把它和 0 区分开
-  assert.deepEqual(Object.entries(r.factors).sort(), [['direct', 0.4], ['fatigue', -0], ['gap', 0.1], ['noteworthy', 0.2], ['owner', 0.1], ['quota', 0.15]]);
+  assert.deepEqual(Object.entries(r.factors).sort(), [['direct', 0.4], ['fatigue', -0], ['gap', 0.1], ['noteworthy', 0.2], ['owner', 0.1], ['quota', 0.15], ['tick', 0]]);
   assert.equal(Math.abs(r.factors.fatigue), 0);
   assert.equal(r.p, 0.95);
   assert.equal(r.verdict, 'act');
@@ -164,12 +165,36 @@ test('保留三位小数：0.7157 这类值要稳定成 0.716', () => {
   assert.equal(r.factors.gap, 0.03);
 });
 
-test('reason 只用于记录，绝不参与计算', () => {
+test('reason 只在定时器类时参与计算（tick）；其余原因纯记录', () => {
   const base = { direct: true, owner: true, minutesSinceLastWake: 4 };
   const a = computeAttendScore({ ...base, reason: 'atMention' }, {});
-  const b = computeAttendScore({ ...base, reason: 'backlog' }, {});
-  assert.equal(a.p, b.p);
+  const b = computeAttendScore({ ...base, reason: 'private' }, {});
+  assert.equal(a.p, b.p, '非定时器原因之间不许出现分数差');
   assert.deepEqual(a.factors, b.factors);
+  // 同一个 ctx，只把 reason 换成定时器类 → 恰好差 tick 的 0.15
+  const timer = computeAttendScore({ ...base, reason: 'backlog' }, {});
+  assert.equal(timer.p, Math.round((a.p + 0.15) * 1000) / 1000);
+  assert.deepEqual(TIMER_REASONS, ['backlog', 'replyCheck', 'proactiveCheck']);
+  for (const r of TIMER_REASONS) assert.equal(isTimerWake(r), true, r + ' 应算定时器');
+  for (const r of ['private', 'atMention', 'poke', 'speaker:某人', '', undefined, 'BACKLOG']) {
+    assert.equal(isTimerWake(r), false, String(r) + ' 不算定时器（大小写与空白都按精确匹配）');
+  }
+  assert.equal(isTimerWake(' backlog '), true, '首尾空白会被 trim');
+});
+
+test('tick 能抬出静默区，但不越过阈值：定时器自己叫不醒自己', () => {
+  // gap 满分（距上次醒 >= gapRefMinutes）+ 定时器：0.10 + 0.15 = 0.25 → maybe，不是 act
+  const alone = computeAttendScore({ reason: 'backlog', minutesSinceLastWake: 999 }, {});
+  assert.equal(alone.p, 0.25);
+  assert.equal(alone.verdict, 'maybe');
+  assert.equal(alone.factors.tick, 0.15);
+  // 没有 tick 时同一份 gap 只有 0.10，正好卡在 dropBelow 边界上（严格小于才 quiet）→ maybe
+  assert.equal(computeAttendScore({ reason: 'private', minutesSinceLastWake: 999 }, {}).p, 0.1);
+  // 已知边界：一旦配了 maxWakesPerDay 且额度没用 → 0.25 + 0.15 = 0.40 = actAt，定时器能自己踩线叫醒。
+  // 这是「有额度没用完说明今天还没怎么醒过」的语义，不是 bug；改动权重前先看这条断言。
+  const withQuota = computeAttendScore({ reason: 'backlog', minutesSinceLastWake: 999, dayCount: 0, maxDay: 20 }, {});
+  assert.equal(withQuota.p, 0.4);
+  assert.equal(withQuota.verdict, 'act');
 });
 
 test('影子记录：字段固定，actual 只收布尔与串', () => {
