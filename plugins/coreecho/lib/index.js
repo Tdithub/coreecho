@@ -932,6 +932,19 @@ export function apply(ctx) {
   //   两者不冲突，是同一个钩子的两种用途。
   //   brainline 默认 enabled:false（整条不收）；配置 memoryCard.brainline.enabled=true 才落盘。
   //   只写 brainline.jsonl，**不参与任何行为决定**（要不要醒 / 发什么，全不归它管）。
+  // [localpatch:snapshot-cache] 三个 context（liking/relation/priming）都要读整张卡，
+  // 而 applyInboxPerson 会**逐行**调 personOf → relationContext + likingContext。若每条都
+  // memoryCardSnapshot()（读盘 + 深冻结），4000 行 = 8000 次读卡，维护 tick 直接卡死（真机踩过）。
+  // 缓存 3 秒：同一批 inbox 行共享一份快照，够新也够省。
+  let ctxSnapshot = null;
+  let ctxSnapshotAt = 0;
+  function snapshotRecordsOnce(now = Date.now()) {
+    if (!ctxSnapshot || now - ctxSnapshotAt > 3000) {
+      ctxSnapshot = memoryCardSnapshot()?.records ?? [];
+      ctxSnapshotAt = now;
+    }
+    return ctxSnapshot;
+  }
   const brainlineHost = createBrainlineHost({
     log: pluginLog,
     config: () => readUnified().config?.memoryCard?.brainline ?? {},
@@ -954,7 +967,7 @@ export function apply(ctx) {
       try {
         const key = String(who ?? '').trim();
         if (!key) return 0;
-        const records = memoryCardSnapshot()?.records ?? [];
+        const records = snapshotRecordsOnce();
         const cfg = normalizeLikingConfig(readUnified().config?.memoryCard?.liking ?? {});
         const index = likingIndex(records, cfg);
         // 脑线给的 who 是记忆卡记录里的 speaker（可能是昵称）或 conversationKey。
@@ -975,7 +988,7 @@ export function apply(ctx) {
       try {
         const key = String(who ?? '').trim();
         if (!key) return 0;
-        const records = memoryCardSnapshot()?.records ?? [];
+        const records = snapshotRecordsOnce();
         const hit = records.find((r) => String(r.speaker ?? '') === key || String(r.conversationKey ?? '') === key);
         if (hit && Number.isInteger(Number(hit.personTier))) return Number(hit.personTier);
         const sid = key.replace(/^qq:/, '');
@@ -989,7 +1002,7 @@ export function apply(ctx) {
     },
     primingTexts: () => {
       try {
-        const records = memoryCardSnapshot()?.records ?? [];
+        const records = snapshotRecordsOnce();
         return records
           .slice()
           .sort((a, b) => Date.parse(b.lastSeenAt || b.createdAt || 0) - Date.parse(a.lastSeenAt || a.createdAt || 0))
