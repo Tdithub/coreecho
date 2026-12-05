@@ -6,6 +6,37 @@
 > 里面 `D:\deepseekwork\*` 等工作树**已全部不存在**，别照抄路径。**工作树的唯一真源是 `git worktree list`**；
 > 历史行保留不动（它们记录的是当时的会话，不是现在的状态）。
 
+## 0.0 当前同步纪律（2026-12-05 起 · main 直推模式，取代旧多工作树流程）
+
+> 现状：两边（**功能开发** / **维护调试**）都在 `main` 上直接提交，推同一个 GitHub 仓库。
+> 旧的多工作树 + `dev` 分支流程（下面 §0~§4）已停用，仅留作历史参考。
+
+### 三条纪律
+
+1. **小步快推**：做完一个小功能就 commit + push，别攒 20+ 笔（分歧越小越容易 rebase）。
+2. **先 fetch 再 rebase 再 push**：
+   ```bash
+   git fetch && git rebase origin/main      # 开始干活前
+   # … 干活 …
+   git fetch && git rebase origin/main      # 推之前再同步一次，确认没新提交
+   git push
+   ```
+3. **main 是唯一真相**：谁先推谁为准，后推的 rebase，不 `merge` 制造分叉提交。
+
+### 文件分工（避免同文件冲突，最重要）
+
+| 侧 | 负责范围 |
+| --- | --- |
+| 功能开发 | `core/`、`src/`（纯机制 + 工程层）、`docs/guides/`、`docs/handoffs/`、`scripts/test-*.mjs` |
+| 维护调试 | `src/bridge.js`、`plugins/` 接线、`runtime/`、真机 `config.json` |
+
+### 禁止项
+
+- 禁止 `--theirs` / `--ours` 盲合（冲突必须人工看 diff 决定；上次丢工作就是它）。
+- 网络不通时别用 REST 重放（压平历史、制造分叉）；先修网络/VPN，或用 `git bundle` 打包。
+
+---
+
 ## 0. 当前协调人
 
 **本对话（协调/发布会话）**：负责
