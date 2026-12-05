@@ -12,6 +12,7 @@
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg",
     "./qq-tool-restrict.mjs": "./qq-tool-restrict.mjs",
+    "./qq-scene-gate.mjs": "./qq-scene-gate.mjs",
     "./dispatch-tool-restrict.mjs": "./dispatch-tool-restrict.mjs"
   },
   "scripts": {
@@ -33,6 +34,7 @@
     "README.md",
     "presets",
     "qq-tool-restrict.mjs",
+    "qq-scene-gate.mjs",
     "dispatch-tool-restrict.mjs"
   ],
   "dsh": {

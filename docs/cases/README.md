@@ -6,6 +6,7 @@
 
 | 日期 | 案例 | 一句话 | 版本 |
 | --- | --- | --- | --- |
+| 2026-12-05 | [场景 → 工具闸门（A 影子版）](./2026-12-05-scene-tool-gate-shadow.md) | 群里她能摸到 cua / web_search / B站：DSH 没有「按会话取工具清单」的入口，补一层执行期 `tools.guard`（preset 挂载，作用域就是那一个 QQ 会话），按「谁在什么场景」判类别；tool-registry v1→v2 先认 MCP server（`mcp__cua__click` 原来落 generic）。缺省关，打开后影子只记样本到 `state/scene-gate-shadow.jsonl`，`shadow:false` 才真拦；守卫必须同步返回，所以 sessionId→会话 key 由后台 20 秒刷 | 未发布 |
 | 2026-12-04 | [窄屏下维护页两处读不下去：路径表断词、首屏被可选提示占满](./2026-12-04-narrow-screen-readability.md) | 706 宽复看：长路径被挤成 `bridge.j`+`s`；两条可选告警（本地推理 9880 / 云端语音 8767 没起）排在必检项前占满首屏，而健康判定还靠「名字里有没有『可选』」兜底。修法：体检项打 `optional` 标记、前端分「体检 / 可选提示（N）」两卡、路径只显示末两段 + 悬停看全 + 点击复制；健康判定改成只看必检项并回 `requiredFailed`/`optionalWarn` | 未发布 |
 | 2026-12-04 | [DSH 重启后她哑了：profile 的 MCP 脚本路径指向已搬走的 src/mcp-*.js](./2026-12-04-profile-mcp-script-missing.md) | 四个 MCP 条目 args 仍指核心提取前的 `src/mcp-*.js`（文件已搬进 plugins/coreecho-plus/lib/ 且从未进 git），DSH 拉 MCP 客户端失败且零日志 → 会话里 qq_* 工具集体缺席，模型只报 unknown tool/401、回复全落「内部输出」；profile 指回新路径（热重载生效）+ dsh-health 增 `brokenScripts` 与独立 L2 事件 dsh-profile-mcp-script-missing | 未发布 |
 | 2026-12-04 | [attend-shadow 只看得到「醒了的」：反事实样本 + 额度语义](./2026-12-04-attend-shadow-counterfactual.md) | 影子记录点排在四个闸门之后、actual 写死 blocked:false，于是「p 很高但被拦」的样本根本不存在（11-18~11-27 还有 180 条 blocked:true，之后归零，是记录点被挪走而不是拦截消失）；改成闸门前先算、每个闸门 return 前记一条带 blockReason 的反事实样本。额度因子同时改语义：没有 maxWakesPerDay 时贡献 0（不再常数抬升 0.15），阈值平移 0.40/0.10，372 条历史 parity 检验全一致 | 未发布 |

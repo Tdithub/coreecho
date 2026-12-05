@@ -36,6 +36,9 @@
           - id: qq-tool-restrict
             name: coreecho/qq-tool-restrict.mjs
             config: {}
+          - id: qq-scene-gate
+            name: coreecho/qq-scene-gate.mjs
+            config: {}
           - id: compaction
             name: cordis:group
             group: true

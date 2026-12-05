@@ -48,11 +48,12 @@ for (const name of PRESETS) {
     `${name}: preset.yml 的 name/description/order 原样带进 config`);
   ok(Array.isArray(row.config.plugins) && row.config.plugins.length > 0, `${name}: config.plugins 非空（新机制里必填）`);
 
-  // 与源行列表逐字对比：只允许守卫行的 name 被改写。
+  // 与源行列表逐字对比：只允许守卫行 / 场景闸门行的 name 被改写。
   const source = load(path.join(REPO_ROOT, 'dsh', 'agent-presets', name, 'agent.cordis.yml'));
   const expected = structuredClone(source);
   for (const r of expected) {
     if (r.name === './qq-tool-restrict.mjs') r.name = GUARD_SPECIFIER;
+    else if (r.name === './qq-scene-gate.mjs') r.name = 'coreecho/qq-scene-gate.mjs';
     else if (r.name === './dispatch-tool-restrict.mjs') r.name = 'coreecho/dispatch-tool-restrict.mjs';
   }
   assert.deepEqual(row.config.plugins, expected, `${name}: config.plugins 必须与 agent.cordis.yml 完全一致（守卫名除外）`);

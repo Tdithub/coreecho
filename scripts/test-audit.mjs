@@ -219,7 +219,7 @@ const tests = [
   // [localpatch:encode-modulation] 边④三维编码接线（身份+好感→R/A）。
   'test-encode-modulation-wiring.mjs',
   // [localpatch:tool-registry] 统一工具注册表：按名字归类，供场景过滤。
-  'test-tool-registry.mjs',
+  'test-tool-registry.mjs', 'test-scene-tool-gate.mjs',
   // [localpatch:vector-tier] 向量低活跃存储层：tier 透传 + 检索过滤。
   'test-vector-tier.mjs',
   // [localpatch:round-trap] 舍入陷阱修复：权重能跌破 θ2 到达 forgotten。

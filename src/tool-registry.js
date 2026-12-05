@@ -10,7 +10,22 @@
  * 纯函数、零 IO。categoryOfTool 是「名字 → 类别」的唯一来源，别处不要再手写一份。
  */
 
-export const TOOL_REGISTRY_VERSION = 1;
+export const TOOL_REGISTRY_VERSION = 2;
+
+/** MCP 工具名形如 `mcp__<server>__<tool>`：分类先看 server（cua / web-search-safe），再看内层名字（qq_ / bili_）。 */
+const MCP_NAME = /^mcp__(.+?)__(.+)$/;
+
+export function bareToolName(name) {
+  const n = String(name ?? '').trim();
+  const m = n.match(MCP_NAME);
+  return m ? m[2] : n;
+}
+
+/** MCP server 名（非 MCP 工具返回空串）。 */
+export function mcpServerOf(name) {
+  const m = String(name ?? '').trim().match(MCP_NAME);
+  return m ? String(m[1]) : '';
+}
 
 /** 名字前缀 → 类别（顺序敏感，先精确后前缀）。 */
 export const TOOL_CATEGORY_RULES = Object.freeze([
@@ -21,7 +36,11 @@ export const TOOL_CATEGORY_RULES = Object.freeze([
 ]);
 
 export function categoryOfTool(name) {
-  const n = String(name ?? '').trim();
+  const server = mcpServerOf(name);
+  // MCP server 本身就是能力边界：cua 服务器只供 cua 类，web-search-safe 只供 search 类。
+  if (server === 'cua') return 'cua';
+  if (/^web-?search/.test(server)) return 'search';
+  const n = bareToolName(name);
   if (!n) return 'generic';
   for (const rule of TOOL_CATEGORY_RULES) {
     if (rule.test(n)) return rule.category;

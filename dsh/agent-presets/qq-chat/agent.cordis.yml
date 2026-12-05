@@ -74,6 +74,13 @@
   name: ./qq-tool-restrict.mjs
   config: {}
 
+# ── 场景 → 工具（A 影子版，缺省关；enabled 后 shadow 还挡着才算真拦）──────────
+# 群聊只放行 qq + 通用、私聊除 B站 外全开 —— 判错会砍掉真实能力，所以先只记样本。
+
+- id: qq-scene-gate
+  name: ./qq-scene-gate.mjs
+  config: {}
+
 # ── 上下文管理（保留，避免长聊爆上下文） ────────────────────────────────────
 
 - id: compaction

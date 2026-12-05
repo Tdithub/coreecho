@@ -45,6 +45,7 @@ export const GUARD_SPECIFIER = 'coreecho/qq-tool-restrict.mjs';
 /** 源里允许出现的相对行名 → 新机制下的等价引用。其它相对名一律报错（避免静默装不上）。 */
 const RELATIVE_ROW_REWRITES = new Map([
   ['./qq-tool-restrict.mjs', GUARD_SPECIFIER],
+  ['./qq-scene-gate.mjs', 'coreecho/qq-scene-gate.mjs'],
   ['./dispatch-tool-restrict.mjs', 'coreecho/dispatch-tool-restrict.mjs'],
 ]);
 
