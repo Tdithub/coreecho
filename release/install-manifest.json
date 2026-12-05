@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "version": "1.3.0",
   "source": "git:HEAD",
-  "generatedAt": "2026-12-05T08:17:45.860Z",
+  "generatedAt": "2026-12-05T08:20:34.562Z",
   "files": {
     ".gitattributes": "4a05edd661bab4a7110f9562a2508c745a0551e57924bf7e1453baf2b1d0b084",
     ".gitignore": "23025612fea4b763bd9c43df3854ba2f99fcc43722423e8691d1d0f8b9f44cbd",
@@ -811,7 +811,7 @@
     "scripts/make-manifest.mjs": "780321a4db6d869fce2fe6722d6b87c29e1366a4da5465fcfd47d5ea27ce8296",
     "scripts/memory-route-dryrun.mjs": "5ecb69f0803fd195469f4f5b9df8a8dd0782a47044846cbc3f09ed23937688f3",
     "scripts/migrate-config.mjs": "ba58afcb65ac861276c82738838bce2430b5e66425efdf85bd0af042ff68cbcc",
-    "scripts/patch-dsh-session-guard.mjs": "f99b46b7a152a1128fbbe1892e5fa9ec955afde426ab1f6eb9a33d5d257b91e1",
+    "scripts/patch-dsh-session-guard.mjs": "fa8c51b0cd0d5fb754effb68b4e4410ceb7d6f0377449ba499a533435db9e98f",
     "scripts/patch-snowluma-sdk.mjs": "cc3b9da52bb0dbd23e63683b207d6a41584004eaff71229ece9eb1b74bd2ecd6",
     "scripts/privacy-rules-lib.mjs": "b78e77404dd62e65c37ed690a0d454976c6512e8cf09e6536029ce7ee26ad1f0",
     "scripts/privacy-rules.example.json": "2ba19886db061a0b4cb3db7f350b4e4fdc821c725db471b9a487e52814dd97e2",
