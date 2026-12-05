@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "version": "1.3.0",
   "source": "git:HEAD",
-  "generatedAt": "2026-12-05T08:29:30.853Z",
+  "generatedAt": "2026-12-05T08:29:45.942Z",
   "files": {
     ".gitattributes": "4a05edd661bab4a7110f9562a2508c745a0551e57924bf7e1453baf2b1d0b084",
     ".gitignore": "23025612fea4b763bd9c43df3854ba2f99fcc43722423e8691d1d0f8b9f44cbd",
@@ -414,7 +414,7 @@
     "docs/handoffs/2026-11-28-coreecho-ui-migration.md": "d67c48a15b63c572a208e32d3d23ddc8abc4cccd59e5746026f81b025bdfea14",
     "docs/handoffs/2026-12-01-emotion-v50-wiring-plan.md": "979f917aba8f87d42b68b7a27d48249f7691163676b73bd1fc7bf8bc68a1aab3",
     "docs/handoffs/2026-12-02-release-train-1.1.0.md": "d065819604a813a4c2f15d0e243efcaf3018be9de003e703ae2daf230553083f",
-    "docs/handoffs/2026-12-04-full-package.md": "a1ed35149baf07ee23d290c03b861756e7ad5c67bea5ad0811e6433de1e67d59",
+    "docs/handoffs/2026-12-04-full-package.md": "ce531763c98605913d5209c4accacffcb6e107aa6944efa3f12a336bc65eeea1",
     "docs/handoffs/2026-12-04-wiring-points.md": "8a64b63858c5a3ca01ca9486a022548c16a5c321208b8d4af66000fc586ba164",
     "dsh/agent-presets/coreecho-dispatch/agent.cordis.yml": "7d613ee5eb9e01d72318c1217cfa68ac90c856b6278350dcac7fa7b811a845e5",
     "dsh/agent-presets/coreecho-dispatch/dispatch-tool-restrict.mjs": "1be26d43217be2926dd32af3b85805a47a47f255039fada09c71441ad5da2345",
