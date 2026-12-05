@@ -162,6 +162,63 @@ export function createBrainlineHost({
     return added;
   }
 
+  /** inbox 行（桥接写的 JSON）→ 脑线入站 envelope；与 toRaw 同一套映射，只是字段名不同。 */
+  function toRawFromInbox(item) {
+    const platform = String(item?.platform ?? '').trim().toLowerCase();
+    const convKey = String(item?.conversationKey ?? '');
+    const privateFlag = item?.private === true || convKey.startsWith('private:');
+    const t = Number(item?.messageTs);
+    const at = Date.parse(String(item?.at ?? ''));
+    return {
+      surface: toSurface(platform),
+      kind: 'message',
+      venue: privateFlag ? 'private' : 'semi-public',
+      who: String(item?.sender ?? convKey ?? ''),
+      relation: null,
+      text: String(item?.text ?? ''),
+      ts: Number.isFinite(t) && t > 0 ? t : (Number.isFinite(at) && at > 0 ? at : undefined),
+      context: { conversationKey: convKey },
+    };
+  }
+
+  /**
+   * [localpatch:preperceive] §13「感知在记忆写入之前」的前置感知（Option A）：
+   * 在 ingest **之前**给一条 inbox 行算 salience（0~1），交给记忆卡的选择性编码闸门。
+   *
+   * 为什么在这里而不是桥接：salience 要「当前脑线流 + 心境」当上下文，这些只有本进程有；
+   * 桥接写 inbox 时脑线还没到（它是**摄取之后**才 observe 的）。所以按「摄取的入口」算，
+   * 用上一条留下的流当历史（第一条消息流为空 → novelty=1，符合 §13 的代价）。
+   *
+   * @returns {number|null} 算不出（脑线关着 / 空文本 / 异常）一律 null → 闸门 fail-open。
+   */
+  function salienceOf(item) {
+    try {
+      const cfg = readCfg();
+      if (!cfg.enabled) return null;             // 脑线关着：零开销，也就等于不筛
+      const raw = toRawFromInbox(item);
+      if (!raw.text.trim()) return null;
+      const bl = ensure();
+      if (!bl) return null;
+      const recent = bl.recent({ limit: 40 }) ?? [];
+      const recentTexts = recent.map((ev) => String(ev?.text ?? '')).filter(Boolean);
+      const lastRetrieved = recent.map((ev) => ev?.e).filter(Boolean);
+      let mood = null;
+      try { mood = typeof moodContext === 'function' ? (moodContext() ?? null) : null; } catch { mood = null; }
+      const perceived = perceive(raw, {
+        // 心境只给双效价；I/R 用中性值——前置感知要的是「显著度」，不该被情绪强度放大到失真。
+        emotion: { Vpos: Number(mood?.Vcp) || 0, Vneg: Number(mood?.Vcn) || 0, I: 0.5, R: 0.5 },
+        history: { recentTexts, lastRetrieved },
+        config: cfg,
+        now,
+      });
+      const s = Number(perceived?.salience);
+      return Number.isFinite(s) ? s : null;
+    } catch (error) {
+      log('[brainline] 前置感知失败（已忽略，本条不筛）：', String(error?.message ?? error).slice(0, 160));
+      return null;
+    }
+  }
+
   /**
    * onIngested 钩子：记忆卡刚摄取进来的新记录 → 脑线事件。
    * 绝不影响记忆卡整理流程（外层已 try/catch，这里再兜一层）。
@@ -288,6 +345,8 @@ export function createBrainlineHost({
     version: BRAINLINE_HOST_VERSION,
     /** 记忆卡 onIngested 钩子，返回入流条数。 */
     observe,
+    /** [localpatch:preperceive] §13 前置感知：ingest 之前给 inbox 行算 salience（0~1 / null）。 */
+    salienceOf,
     /** 首次接线时把重要记忆导成种子；宿主启动调一次即可（幂等）。 */
     seed: seedIfNeeded,
     /** 只读状态：给设置页/诊断用。 */

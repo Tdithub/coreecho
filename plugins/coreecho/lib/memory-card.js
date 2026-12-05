@@ -208,6 +208,59 @@ function readBiliEntries() {
   }
 }
 
+// [localpatch:preperceive] §13「感知在记忆写入之前」的前置感知（Option A）。
+// 分工：salience 由脑线（perceive）算，但**必须在 ingest 之前**；桥接进程写 inbox 时
+// 还没到脑线（observe 是摄取之后才跑的），所以只能在本进程算——上一条留下的脑线流当历史。
+// 算得出来才把字段写回该行；算不出来（脑线关着 / 空文本）原样返回，闸门 fail-open。
+const inboxSalienceCache = new Map(); // 行指纹 -> salience|null
+const INBOX_SALIENCE_CACHE_MAX = 8000;
+let inboxSalienceProvider = null;
+
+/** 宿主注入前置感知函数：item（解析后的 inbox 行）→ salience(0~1) 或 null。 */
+export function setInboxSalienceProvider(fn) {
+  inboxSalienceProvider = typeof fn === 'function' ? fn : null;
+}
+
+/**
+ * 给 inbox 原始行（JSON 文本）补 salience 字段。
+ * @param {string[]} lines
+ * @param {Function} [salienceOf]
+ * @param {Map} [cache]
+ * @returns {string[]} 与输入等长的行数组（能算的已带 salience，其余原样）
+ */
+export function applyInboxSalience(lines, salienceOf = inboxSalienceProvider, cache = inboxSalienceCache) {
+  const list = Array.isArray(lines) ? lines : [];
+  if (typeof salienceOf !== 'function' || !list.length) return list;
+  return list.map((line) => {
+    if (typeof line !== 'string' || !line.trim()) return line;
+    let item = null;
+    try { item = JSON.parse(line); } catch { return line; }
+    if (!item || typeof item !== 'object' || Number.isFinite(Number(item.salience))) return line;
+    // 指纹用「会话 + 时间 + 消息号 + 正文前 40 字」：同一行跨 tick 复用，不必重算。
+    const key = `${item.conversationKey ?? ''}|${item.at ?? ''}|${item.messageId ?? ''}|${String(item.text ?? '').slice(0, 40)}`;
+      let value;
+    if (cache.has(key)) {
+      value = cache.get(key);
+    } else {
+      let raw;
+      try { raw = salienceOf(item); } catch { raw = null; }
+      // Number(null) === 0 的坑：null/undefined/'' 一律当「算不出来」，不能变成 0 这条「合法信号」。
+      if (raw === null || raw === undefined || raw === '') {
+        value = null;
+      } else {
+        const n = Number(raw);
+        // salience 是 0~1 的概率量；超出范围说明给了别的量纲（例如 importance 37~100），宁可丢也不猜。
+        value = Number.isFinite(n) && n >= 0 && n <= 1 ? n : null;
+      }
+      // 上限只是防内存慢慢长；到顶就整体清空，代价是重算一轮（可接受）。
+      if (cache.size >= INBOX_SALIENCE_CACHE_MAX) cache.clear();
+      cache.set(key, value);
+    }
+    if (value == null) return line;
+    return JSON.stringify({ ...item, salience: value });
+  });
+}
+
 function readInboxLines() {
   const lines = [];
   // [localpatch:inbox-lock] 桥接在 1MB 时保留两代（inbox → .1 → .2）。维护器按「老 → 新」
@@ -224,7 +277,7 @@ function readInboxLines() {
   };
   // 拿不到锁也照读（锁只是避免改名竞争，读多由 inboxSeen 兜）；不阻塞整理。
   withLock(inboxLockPath(inbox), readAll, { opts: { retries: 2, intervalMs: 30 }, fallback: undefined }) ?? readAll();
-  return lines.slice(-4000);
+  return applyInboxSalience(lines.slice(-4000));
 }
 
 function readCardSafe() {

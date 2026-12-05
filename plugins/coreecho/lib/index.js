@@ -77,6 +77,7 @@ import {
   applyMemoryCardAction, compactMemoryCardNow, fullMemoryCardSnapshot, memoryCardIdle, memoryCardSnapshot,
   memoryCardStatusNow, notifyOwnerIfNeeded, restoreMemoryCardBackup, runMemoryCardMaintenance,
   startMemoryCardTimer,
+  setInboxSalienceProvider,
 } from './memory-card.js';
 import { createBrainlineHost } from './core-brainline-host.js';
 // [localpatch:v19-alignment] §9 七因子所需的两个换算入口：
@@ -992,6 +993,8 @@ export function apply(ctx) {
     log: pluginLog,
     config: () => readUnified().config?.memoryCard?.forever ?? {},
   });
+  // [localpatch:preperceive] §13 前置感知：ingest 之前算 salience（脑线关着时零开销）。
+  setInboxSalienceProvider((item) => brainlineHost.salienceOf(item));
   memoryCardTimer = startMemoryCardTimer({ log: pluginLog, callBridge, onIngested: brainlineHost.observe });
   // seed 一次性导入（brainline 内部按 cardId 幂等）：等首轮整理（8 秒）跑完再导，否则读到旧卡。
   brainlineSeedTimer = setTimeout(() => {

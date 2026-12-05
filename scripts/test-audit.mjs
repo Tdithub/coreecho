@@ -412,6 +412,7 @@ const tests = [
   '../plugins/coreecho/scripts/test-admin-config-api.mjs',
   '../plugins/coreecho/scripts/test-register-optional-tools.mjs',
   '../plugins/coreecho/scripts/test-diary-tools.mjs',
+    '../plugins/coreecho/scripts/test-inbox-preperceive.mjs',
   // 拆分 P2-2c（2026-11-30）：QQ 详设的字段表随 QQTab 搬进独立 bundle coreecho-qq，
   // coreecho 的契约脚本再也拿不到 client.QQ_FIELDS → 那 7 处运行时断言分裂到渠道自己的
   // 契约脚本里。它必须显式进清单才不会跑（本清单是硬编码数组，新脚本不会自动入列），
