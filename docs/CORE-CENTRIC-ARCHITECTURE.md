@@ -71,7 +71,7 @@
 | §13 语义图式 | `schema.js` v2 | ✅ 已有 |
 | §14 事件分段 | `segment-curve.js`（414 行） | ✅ 已有 |
 | §16 好感 + 反哺 | `liking.js` + `predict-affect.js` halo/kappaLike | ✅ 大部分 |
-| §7 场地/检索门控 | `venue-gate.js` + `attend-gate.js`（shadow） | ✅ 已有 |
+| §7 场地/检索门控 | `venue-gate.js` + `attend-gate.js`（shadow）；**唤醒节律的门规见 §12** | ✅ 已有 |
 | §8 预测+决策 | `predict-affect.js` + `core-terminal.js` | ✅ 已有 |
 | §15 元认知 | `metacognition.js` v3 | ✅ 已有 |
 | §5 联想网络 | `associative-network.js`（bigram Dice，无向量） | ✅ 已有 |
@@ -82,7 +82,7 @@
 | §26 末两因子 + §28 威胁优先·启动效应 | 未建；prime 依赖「最近检索了啥」（检索回路还没接通＝无源）；threat 需另开一条「提防」通路且当前无真实安全场景 | ⚪ 暂缓（检索接通后再补） |
 | §27a `encode_with_update` 效价翻转更新 | 记忆卡 ingest 无「同 target 效价翻转合并」 | 🟡 **做**｜`resolveByTarget` 纯函数已落地（2026-11-21，`src/memory-consolidation.js`，默认关零接线）；**待接记忆卡 ingest**：冲突时更新旧记忆 gist/效价、boost W、记版本，而非新增矛盾副本 |
 | §27b `encode_flashbulb` 闪光灯 | 记忆卡无「高惊讶+高情绪差异化衰减」 | 🟡 **衰减侧已完成（2026-11-22）**｜`applyFlashbulb` + `flashbulbDecayFactor` 纯函数已落地（`src/memory-consolidation.js`）+ `forgetting-curve` 已消费 `flashbulb`（λ 或 power 的 d 乘 0.3，`decayWeight`/`stepForgetting` 的 `flashbulb` 选项）；**待接记忆卡 ingest 打标**（mark 之后衰减侧就自动生效）；「每个信息权重不一样」的落地 |
-| §27c `sleep_consolidate` 睡眠巩固 | 无；**不是衰减配角**——是「core 判断要不要休眠 + 活跃度控制」+ 记忆巩固（attend-gate 的 fatigue 只是单轮权重，非完整节律） | 🟡 **做（独立立项）**｜`shouldSleep` + `sleepConsolidate` 纯函数已落地（同上）；**待接宿主维护期/休眠调度**：休眠判断 + 离线重放高 W（强化）+ 情绪剥离（V/A/I 衰减） |
+| §27c `sleep_consolidate` 睡眠巩固 | 无；**不是衰减配角**——是「core 判断要不要休眠 + 活跃度控制」+ 记忆巩固（attend-gate 的 fatigue 只是单轮权重，**完整节律契约见 §12**） | 🟡 **做（独立立项）**｜`shouldSleep` + `sleepConsolidate` 纯函数已落地（同上）；**待接宿主维护期/休眠调度**：休眠判断 + 离线重放高 W（强化）+ 情绪剥离（V/A/I 衰减） |
 | §19 联想跳跃 / §25 情绪滤镜·冲动 / §21 Ebbinghaus 拟合 | 无 | ⚪ 暂缓（探索层） |
 
 **结论（2026-11-21 用户 m01618 纠正后）：主线是「点火 + 校准 + 补 2 个真缺口（脑线
@@ -533,3 +533,81 @@ ctx.get('coreecho') = {
 - **门禁**：脚本按 §10.3 的 C1–C4 自动打勾，没全过就明确输出「继续观察，别点火」。
 - **生效条件**：观测代码在 `src/bridge.js`，改动后**必须重启 QQ 桥接**（桥接只在启动时加载代码）；
   配置 `memoryCard.core.shadow` 每次现读，改配置本身不用重启。
+
+## 12. 唤醒节律（attend 门规，2026-12-05 定稿）
+
+> 归属：§2.3 表「§7 场地/检索门控 → `venue-gate.js` + `attend-gate.js`」、§27c 注「attend-gate 的 fatigue 只是单轮权重，非完整节律」、`docs/RISK_REGISTER.md` R21「安静时段 + 每日上限」——三处都只登记了模块或缓解手段，**没有任何一处规定行为语义**。本节把它补成契约。
+> 实现：`src/attend-gate.js`（纯函数）、编排胶水在 `src/bridge.js` `sendWakePromptV2`。本节是**契约**；与代码不一致处见 §12.4「现状偏差」，按偏差表改，不改本节。
+
+### 12.1 分数构成（谁影响「该不该醒」）
+
+| 因子 | 权重 | 输入含义 |
+| --- | --- | --- |
+| `direct` | 0.40 | 被直接点名：@、私聊、引用、拍一拍、叫到名字 |
+| `noteworthy` | 0.20 | 消息本身值得接（内容判断，不是「有人在说话」） |
+| `owner` | 0.10 | 这条来自主人 |
+| `gap` | 0.10 | 距上次唤醒的时长，按 `gapRefMinutes`（默认 10 分钟）饱和到 1 |
+| `quota` | 0.15 | 当日额度余量；**只有配了 `maxWakesPerDay` 才参与**，没配则恒为 0 |
+| `tick` | 0.15 | **只有定时器类 reason 给分**：`backlog` / `replyCheck` / `proactiveCheck` |
+| `fatigue` | −0.20 | 疲劳惩罚（单轮权重，不是节律） |
+
+三档判定：`p ≥ actAt` → **act**；`p ≥ dropBelow` → **maybe**；否则 **quiet**。默认 `actAt 0.40 / dropBelow 0.10`。
+
+### 12.2 三条不可协商的规则
+
+**规则 1 · 定时器不算信号。**
+`tick` 的上限设计值是 0.15，`gap` 满分 0.10，两者相加 0.25 < `actAt` 0.40 —— 定时器只能把唤醒推到 **maybe**，**永远不能靠自己把 `p` 推过 act 线**。「到点了」不是理由，「有人找我 / 内容值得接」才是。
+
+**规则 2 · 静音优先于配额。**
+`quietHours` 命中时**无条件拦**（`enforceReasons` 或 `quietHours.also` 里的 reason），不经过 hour/day 配额判断。理由：深夜里最需要安静，而配额是按「已经拦了多少」消耗的，若先判配额，白天密集拦截会把额度烧光、深夜反而全放行——这与静音的目的正好相反。
+
+**规则 3 · 配额是「放出上限」，不是「拦截上限」。**
+语义：**每天最多放行 N 次低价值定时唤醒，其余全部拦**。不允许出现「拦满 N 次后一律放行」的形态——那种语义等于「越吵越拦不住」。
+
+配套一条防连锁静默的保护：距上次真正醒来 `< minGapMinutesForEnforce`（默认 2 分钟）时**不拦**。
+
+### 12.3 硬触发豁免（任何档位、任何配额都放行）
+
+`direct` / `owner` 为真时永不拦截。落到具体入口：群里 @ 或点名、私聊、引用回复、拍一拍、主人说话。`noteworthy`（内容值得接）同样不拦——它属于「有信号」，只是权重比 `direct` 低。
+
+### 12.4 与实现的一致性检查
+
+判定顺序必须固定为：
+
+```
+enforce 关？ → 放行
+无信号（direct/owner/noteworthy 都假）且 verdict ≠ act 吗？ → 否则放行
+reason 在 enforceReasons 或命中静音？ → 否则放行
+刚醒过（< minGap）？ → 放行
+静音命中？ → 拦（不看配额）
+今日放出数已达上限？ → 拦
+否则拦
+```
+
+### 12.5 观测（怎么知道它工作）
+
+| 现象 | 在哪看 |
+| --- | --- |
+| 建议（影子） | `state/attend-shadow.jsonl`：`p / verdict / factors / inputs / actual.{blocked,blockReason}` |
+| 真拦 | `state/bridge.log` 的 `[attend] 跳过唤醒 …`，`blockReason` 形如 `attend-backlog:quiet` |
+| 回放 | `node scripts/attend-replay.mjs --since 2026-12-01`（含「真门投影」段） |
+| 单测 | `scripts/test-attend-gate.mjs`（16）、`scripts/test-attend-enforce.mjs`（10）、`scripts/test-attend-replay.mjs`（10） |
+
+### 12.6 现状偏差（2026-12-05 21:28 线上配置 + 3 天合成流量模拟）
+
+模拟口径：389 个唤醒事件（白天密、夜里稀），状态机按「被拦 = 真的没醒，`lastWakeAt` 不动」推进。配置为 `enforce:true, enforceReasons:['backlog'], enforceBelow:0.25, minGapMinutesForEnforce:2, enforceMaxPerHour:3, enforceMaxPerDay:12, quietHours:null`。
+
+| 偏差 | 现象 | 证据 |
+| --- | --- | --- |
+| 违反规则 1 | `enforceBelow 0.25` 恰好等于 `tick 0.15 + gap 满分 0.10`，判定是严格小于 → **静默 ≥10 分钟一律放行**，「到点没话找话」拦不住 | 静默 9 分钟 p=0.24 拦；10 / 30 / 120 分钟 p=0.25 全部放行 |
+| 违反规则 2 | 配额先判、静音后判 → 白天把 12 次额度烧光后，夜里全放行 | 阈值 0.30 + 夜间静音（23–8）与不带静音的结果**完全一致**：拦 36、夜里醒 9 |
+| 违反规则 3 | `enforceMaxPerHour/MaxPerDay` 计的是「已拦次数」，拦满即放行 | 连续 6 次低价值：`拦 拦 拦 → hour-cap → hour-cap → hour-cap` |
+
+阈值扫描（同一批事件，去掉节流看阈值本身）：`below 0.25` 拦 129/389（33%）、`below 0.30` 拦 251/389（64.5%，平均间隔 16→29 分钟、最长静默 215→588 分钟）；带上 3/时 · 12/天 后两种阈值都只剩 36 次（9.3%，被日配额卡住）——**说明当前真正的限流来自配额，不是阈值**。
+
+### 12.7 待改清单（按本节契约对齐代码）
+
+1. `src/attend-gate.js` `decideAttendEnforcement`：把 `lowValue` 从「`verdict === 'quiet'` 或 `p < enforceBelow`」改成「无 `direct/owner/noteworthy` 且 `verdict ≠ 'act'`」，`enforceBelow` 降级为兼容用的可选项（默认 0 表示不启用该判据）。
+2. 判定顺序改成 §12.4：静音判断提到配额之前，且静音命中时直接拦。
+3. 配额字段改为 `enforceMaxAllowPerDay`（放出上限）：计数「已放行的低价值唤醒」，达到上限后**继续拦**；`enforceMaxPerHour/MaxPerDay` 标记为待废弃（保留一版兼容）。
+4. 三条规则各补断言到 `scripts/test-attend-enforce.mjs`：定时器不得越过 act 线、静音不受配额影响、放出满额后仍拦。
