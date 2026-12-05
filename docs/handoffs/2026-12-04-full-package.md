@@ -147,6 +147,17 @@ buildLocalComplete(model) → complete({system, text})（OpenAI 兼容口）
 **行为提醒**：`sceneToolPolicy` 现规则 = 群聊只 qq+generic（会挡 web_search/bili/cua）、私聊除 B站外全开、
 B站只 bili+generic、桌宠全开。A 影子先拿真实场景判定分布，确认没判错再上 B。
 
+**落地状态（2026-12-05 对账）**：A 影子已经接成代码，不再只是「已就绪」——
+
+- 判定层 `src/scene-tool-gate.js`（纯函数：`normalizeSceneGateConfig` / `platformOfKey` / `decideSceneTool` / `shadowSample`）；
+- 执行层 `plugins/coreecho/qq-scene-gate.mjs`：`inject:['tools']` + `ctx.tools.guard`，**preset 行级作用域**（一行 = 一个 QQ 会话），
+  同步返回不挂 promise；`sessionId → 会话 key` 走后台 20 秒拉 `/api/sessions`，查不到就 fail-open；
+- 两个 QQ preset 各插一行 `- id: qq-scene-gate`；`scripts/build-agent-preset-patches.mjs` 里登记了
+  `./qq-scene-gate.mjs → coreecho/qq-scene-gate.mjs` 的相对名改写（不登记会在生成 patch 时抛错）。
+- **缺省全关**：`tools.sceneGate.enabled` 未配 = 守卫不在（零开销）；打开后缺省仍是 `shadow:true`，只往
+  `~/.dsh/coreecho/scene-gate-shadow.jsonl` 记样本，`shadow:false` 才真拦。真机现在 `tools.sceneGate` 为 `null`（关着）。
+- `toolsForScene()` 仍归 B 路径（注册期 `when`）复用，A 影子只做执行期拦截、不从 schema 隐藏工具。
+
 ```js
 import { resolveInfoFlow, toolsForScene } from './info-flow.js?rev=20261204-v13';
 const flow = resolveInfoFlow({ key, platform, message, isOwner, relationTier, source });
@@ -205,8 +216,10 @@ const allowed = toolsForScene(flow.scene, allTools);  // 纯模块已就绪，�
 | 2026-12-05 | 接收侧透传：`makeRecord` 落 `salience`、inbox / bili 五处 ingest 透传（开发侧） | `bb53bdf3` |
 | 2026-12-05 | 前置感知：维护 tick 里 ingest 前用脑线流 + 心境算 salience 写回 inbox 行（维护侧） | `9d40739` |
 | 2026-12-05 | 观测管道：`maintainMemoryCard` 带出 `skippedLowSalience`（QQ+B站 合计），tick 日志改 salience 口径（维护侧） | `916266c` |
-| 2026-12-05 | 边④ 身份/好感注入：`applyInboxPerson` + `personOf` + `relationContext`，inbox 行补 relationTier/likingNet，5 处 ingest 透传 + 记录落盘 | 本批 |
-| 2026-12-05 | 场景→工具：`toolsForScene` 一键入口（供桥接在 DSH tools service 暴露工具时用） | 本批 |
+| 2026-12-05 | 边④ 身份/好感注入：`applyInboxPerson` + `personOf` + `relationContext`，inbox 行补 relationTier/likingNet，5 处 ingest 透传 + 记录落盘 | `b120e1e` |
+| 2026-12-05 | 场景→工具：`toolsForScene` 一键入口（供桥接在 DSH tools service 暴露工具时用） | `b120e1e` |
+| 2026-12-05 | 边④ 带出的卡死：维护 tick 每轮重读 6.3MB `memory-card.json`（一核钉死 13 秒/分钟）→ `snapshotRecordsOnce()` 缓存 | `0c8ee9a` |
+| 2026-12-05 | 场景→工具 **接线**（A 影子，§4.5 落地）：`src/scene-tool-gate.js` + `plugins/coreecho/qq-scene-gate.mjs` + 两个 QQ preset 各一行 | `938ffd4` |
 
 **三件事拍板（2026-12-05，与维护侧对齐）：**
 
@@ -217,6 +230,16 @@ const allowed = toolsForScene(flow.scene, allTools);  // 纯模块已就绪，�
 ```
 
 ## 9. 两边待办（2026-12-05 对齐）
+
+**对账结论（2026-12-05 16:30，逐条比对提交 / 代码 / 真机配置）**：
+
+- §8 每一行的提交号都真实存在（`73f9e94` / `91f84cd` / `39fcd6d` / `bb53bdf` / `9d40739` / `916266c` / `b120e1e` / `0c8ee9a` / `938ffd4`）；
+  原表里两处「本批」已回填成 `b120e1e`，并补了 `0c8ee9a`（tick 卡死）与 `938ffd4`（场景闸门接线）两行。
+- 维护侧的代码指控全部对得上：`salienceOf` 3 处、`applyInboxSalience` 2 处、`skippedLowSalience` 3 处；
+  `toolsForScene` 在 `src/info-flow.js:76-80`（B 路径用）。
+- 真机 `~/.dsh/coreecho/config.json`：`agent = { enabled:true, shadow:true, maxSteps:1, allowedLevels:["read"] }`（③ 已按拍板开影子）；
+  `tools.sceneGate` **未配置**（闸门关着，等看样本）；`vectorMemory.maxRecords = 5000`。
+- `regex-loop` 的 kind 只在 `src/degradation-log.js:21` / `src/emergency-switch.js:23` 登记，写入点确实还没建（与 §9 描述一致）。
 
 **维护侧（已做，供开发侧核对）：**
 
