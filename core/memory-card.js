@@ -2869,7 +2869,7 @@ export function addMemoryRecord(card, input, config = {}, now = Date.now()) {
   const cfg = normalizeMemoryCardConfig(config);
   const record = makeRecord(input, cfg, now);
   if (!record) return { added: false, record: null };
-  // [localpatch:selective-encoding] §13 选择性编码：importance 低于阈值就不编码（默认关）。
+  // [localpatch:selective-encoding] §13 选择性编码：salience（0~1）低于阈值就不编码（默认关）。
   if (cfg.selectiveEncoding?.enabled === true) {
     const theta = Number(cfg.selectiveEncoding.theta);
     // §13 设计稿：salience < SALIENCE_THETA → 略过。salience 是感知层（attention-gate）的 0~1 量，
