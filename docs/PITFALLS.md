@@ -4836,3 +4836,31 @@ console.log(String(re), re.test("向量记忆 · 运行中"));  // 期望命中
 **怎么验证**：CDP 探针 dump `.qbw-app` 的直接子节点 class 列表 + `.qbw-body` 宽度。修前 `["qbw-shell","qbw-group"]`/553px，修后 `["qbw-shell"]`/1160px。这个判据比「看截图觉得对了」硬得多，应该固化进 `ui-qq-panel.mjs`。
 
 **怎么预防**：① 搬块（move）类改动**先 grep 目标文案的出现次数**，`Select-String -Pattern '<唯一文案>'` 命中数从 1 变 2 就是漏删；② 判据别只看「新的是否在」，要同时看「旧的是否不在」（正向 + 墓碑一对钉）；③ 顺序上「先查自己刚写的文件」永远排在「查构建链」之前 —— 构建链的问题概率低，而我自己的 edit 错率高两个数量级。
+
+## #150 · `git fsck` 报 `missing tree`：别急着重拉全量，用 Trees API 重建那个 tree（2026-12-05）
+
+**症状**：`git fsck` 报
+
+```
+broken link from  commit bb53bdf370447d48ae288a6d6d7c74427776f492
+              to    tree b36d8acf874e4984c68c00fdad8270014abb014a
+```
+
+`git log --diff-filter=A` 直接 `fatal: unable to read tree`；但 `git status` 干净、`HEAD` 与 `origin/main` 一致、`git push` 正常 —— 坏的是**历史里某一个提交的根树**，不是当前分支。
+
+**当时走的弯路**（全都白走）：① `git fetch --refetch origin --prune` 连跑 6 轮，全部 `fatal: early EOF` / `fetch-pack: invalid index-pack output`；② 挂后台重试循环跑 5 轮，同样失败；③ `git clone --mirror` 到临时目录，`curl 92 HTTP/2 stream 5 reset by server`，54MB 包重下不来。先确认了两件事才没继续瞎试：`git merge-base --is-ancestor bb53bdf origin/main` = 0（**远端确实有这个提交**，不是本地野提交）、`git config --get remote.origin.partialclonefilter` 为空（**不是 partial clone**，不存在「按需拉取」的解释）。
+
+**根因**：本地对象库丢了一个 tree 对象（大概率是某次 gc/prune 与并发写撞车），而 `bb53bdf` 的树与其他提交都不共享，所以没有任何别的对象能顺带把它带回来；GitHub 对「按 SHA 单取对象」默认关闭（`uploadpack.allowAnySHA1InWant=false`），`fetch origin <tree-sha>` 也拿不到。
+
+**修法**：tree 对象是**确定性**的 —— 内容 = 按 git 排序规则拼起来的 `mode SP name NUL sha` 序列。所以只要知道它的条目清单，就能重建出**同一个 SHA**：
+
+1. `GET https://api.github.com/repos/<owner>/<repo>/git/trees/<tree-sha>?recursive=1`（返回 1419 条 `path/mode/type/sha`）；
+2. 按目录分组，**从最深的目录往上**逐层建树，子树的 SHA 用上一层刚算出来的；
+3. 每层喂给 `git mktree --missing`（**不是** `git hash-object -t tree --stdin`：那个要的是二进制树内容，喂文本会报 `error: too-short tree object` / `badTree: cannot be parsed as a tree`），`--missing` 允许 blob 不在本地；
+4. 最后比 `root tree rebuilt = b36d8ac… (expect b36d8ac…) OK` —— 对上了才说明重建正确。
+
+脚本落在 `state/agents/_backup_20261205/rebuild-tree.mjs`（不进仓库，`state/` 被 ignore）。
+
+**怎么验证**：`git fsck --connectivity-only` 的 `broken link|missing` 计数从 2 → **0**；`git diff --stat bb53bdf^ bb53bdf` 能正常输出（`core/memory-card.js | 8 ++++++++`、`scripts/test-selective-encoding.mjs | 9 +++++++++`）。
+
+**怎么预防**：① 看到 `missing tree` 先判三件事——该提交是否在远端、是否 partial clone、tree 是否与其他提交共享；② 别把「重拉全量」当第一手段，慢且容易撞线路；③ `mktree` 会**自己排序**，但重建时最好仍按 git 规则（目录名视作带 `/`）排好，否则算出的 SHA 对不上却看不出哪里错；④ 两个 `badDate` 悬空提交（`b5e8111`、`3e3de15`）是垃圾对象，`fsck --no-dangling` 才会报，不影响使用，别为它们动 `reflog expire`。
