@@ -225,6 +225,9 @@ const tests = [
   // [sync] 两侧（PC 落地 / 手机 开发）同步对账：路径归类、ahead/behind、撞车判定、台账记账。
   // 全程 `--offline` + 临时 git 仓库，不碰本仓、不联网。
   'test-sync-status.mjs',
+  // [ops] 运行时路径/令牌的唯一出口（runtime-paths）+ 影子样本离线回放（attend-replay）：
+  // 前者防「写死 surfcore 路径 → 每天静默 401」，后者让阈值调整先回放历史样本再上线。
+  'test-ops-runtime-paths.mjs', 'test-attend-replay.mjs',
   // [localpatch:vector-tier] 向量低活跃存储层：tier 透传 + 检索过滤。
   'test-vector-tier.mjs',
   // [localpatch:round-trap] 舍入陷阱修复：权重能跌破 θ2 到达 forgotten。

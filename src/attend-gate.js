@@ -99,6 +99,35 @@ export function computeAttendScore(ctx = {}, config = {}) {
   const gap = clamp(num(ctx.minutesSinceLastWake) / cfg.gapRefMinutes, 0, 1);
   const fatigue = clamp(num(ctx.waitStreak) / 6, 0, 1);
 
+  // 打分统一走 scoreFromInputs，保证「实时算」与「回放重算」是同一套权重语义。
+  return scoreFromInputs({
+    direct: direct === 1,
+    noteworthy: noteworthy === 1,
+    owner: owner === 1,
+    quota,
+    quotaActive,
+    gap,
+    fatigue,
+  }, config);
+}
+
+/**
+ * 用**已经归一化**的 inputs 重算 p/verdict —— 影子行里存的就是这些值。
+ * 供离线回放（scripts/attend-replay.mjs）校准权重用：同一份历史样本，换参数重算，
+ * 不再需要 dayCount/maxDay 这类当时态。与 computeAttendScore 共用同一套权重语义。
+ */
+export function scoreFromInputs(inputs = {}, config = {}) {
+  const cfg = normalizeAttendGate(config);
+  const src = inputs && typeof inputs === 'object' ? inputs : {};
+  // 影子行里 direct/noteworthy/owner 存的是 0/1 数字，内存里是布尔——两种都认。
+  const flag = (v) => (v === true || Number(v) === 1 ? 1 : 0);
+  const direct = flag(src.direct);
+  const noteworthy = flag(src.noteworthy);
+  const owner = flag(src.owner);
+  const quotaActive = src.quotaActive === true || Number(src.quotaActive) === 1;
+  const quota = clamp(num(src.quota), 0, 1);
+  const gap = clamp(num(src.gap), 0, 1);
+  const fatigue = clamp(num(src.fatigue), 0, 1);
   const w = cfg.weights;
   const factors = {
     direct: direct * w.direct,
@@ -108,22 +137,12 @@ export function computeAttendScore(ctx = {}, config = {}) {
     gap: gap * w.gap,
     fatigue: fatigue * w.fatigue,
   };
-  const raw = Object.values(factors).reduce((a, b) => a + b, 0);
-  const p = clamp(raw, 0, 1);
-  const verdict = p >= cfg.actAt ? 'act' : (p < cfg.dropBelow ? 'quiet' : 'maybe');
+  const p = clamp(Object.values(factors).reduce((a, b) => a + b, 0), 0, 1);
   return {
     p: Math.round(p * 1000) / 1000,
-    verdict,
+    verdict: p >= cfg.actAt ? 'act' : (p < cfg.dropBelow ? 'quiet' : 'maybe'),
     factors: Object.fromEntries(Object.entries(factors).map(([k, v]) => [k, Math.round(v * 1000) / 1000])),
-    inputs: {
-      direct,
-      noteworthy,
-      owner,
-      quota: Math.round(quota * 1000) / 1000,
-      quotaActive,
-      gap: Math.round(gap * 1000) / 1000,
-      fatigue: Math.round(fatigue * 1000) / 1000,
-    },
+    inputs: { direct, noteworthy, owner, quota: Math.round(quota * 1000) / 1000, quotaActive, gap: Math.round(gap * 1000) / 1000, fatigue: Math.round(fatigue * 1000) / 1000 },
   };
 }
 
