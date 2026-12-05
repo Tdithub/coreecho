@@ -68,7 +68,7 @@ scheme 名：butler1-kernel2-module3
 | 记忆（经历/分析/规律） | 记忆卡 + 图式蒸馏 + KG 传递推理 | ✅ 基本对应 |
 | 条件反射 + 能力清单 | 醒睡门控 + agent 工具 + tool-registry | ✅ 基本对应 |
 | 信息流（框架图 + 依据） | 决策链（resolveInfoFlow→queryCore→cognize→decideWake→assistant） | 🟡 链在，但没显式化「依据」 |
-| 能力分级（谁决定动作） | security-gate + allowedLevels + 紧急总闸 | ✅ 有雏形，粒度不同 |
+| 能力分级（谁决定动作） | security-gate + allowedLevels + 紧急总闸 | ⚠️ **不照搬**：SurfCore 是「管家监管鲸鱼娘」的主仆模型，CoreEcho 是「伙伴」——没有管家，边界靠她的自觉 + 敏感操作问主人 |
 | 行为环 | 无显式行为环 | ❌ 缺 |
 
 ## 4. 推进方向：从「反应」到「自主」
