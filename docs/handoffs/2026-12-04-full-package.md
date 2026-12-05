@@ -129,17 +129,29 @@ addMemoryRecord(card, { text, emotion, relationTier, likingNet }, cfg, now);
 buildLocalComplete(model) → complete({system, text})（OpenAI 兼容口）
 ```
 
-### 4.5 场景→工具过滤（toolsForScene，待桥接在 DSH tools service 处接线）
+### 4.5 场景→工具过滤（toolsForScene 已就绪，接线走 A 影子 → 视情况上 B）
+
+**纠正**：DSH `tools` service **没有「按会话取一份工具清单」的入口**——工具注册一次就全局可见。
+真正的钩子有两个：`register(def, { when })`（`when(context)` 每步重求值，拿到 `{agent, modelSelection, signal}`，
+不满足就不进 schema）和 `tools.guard(execution => denial)`（执行期拦截，但**不从 schema 隐藏**）。
+仓库已有同层实现 `plugins/coreecho/qq-tool-restrict.mjs`（preset 级 restrict + guard）。
+
+三条路径（拍板：**先 A 影子**）：
+
+| 方案 | 怎么做 | 取舍 |
+| --- | --- | --- |
+| **A 执行期守卫**（选） | `tools.guard` + `sessionId↔key`（bridge 的 purposeRun 已在维护）→ `resolveInfoFlow` → `sceneToolPolicy` 拒绝，先 shadow 只记日志 | 最小改动、可回退；schema 仍可见，模型可能重试 |
+| B 注册期 when | 每个平台工具 `register(def,{when:c => policy(sceneOf(c.agent))})` | 工具彻底不进 schema（无诱导重试）；每个注册点都要包一层 |
+| C 拆 preset | group/private 拆两个 preset | 与现机制一致；会话翻倍、人设/模型配置复制一大坨 |
+
+**行为提醒**：`sceneToolPolicy` 现规则 = 群聊只 qq+generic（会挡 web_search/bili/cua）、私聊除 B站外全开、
+B站只 bili+generic、桌宠全开。A 影子先拿真实场景判定分布，确认没判错再上 B。
 
 ```js
 import { resolveInfoFlow, toolsForScene } from './info-flow.js?rev=20261204-v13';
-// DSH tools service 按会话暴露工具时（通用 + QQ/B站 + 搜索 + cua）：
 const flow = resolveInfoFlow({ key, platform, message, isOwner, relationTier, source });
-const allowed = toolsForScene(flow.scene, allTools);  // 群聊只 qq+通用、B站只 bili+通用、桌宠全开
+const allowed = toolsForScene(flow.scene, allTools);  // 纯模块已就绪，供 A/B 的 policy 判定用
 ```
-
-> 说明：`assistant` 的 `tools` 只是通用 15 工具的子集（QQ/B站 平台工具在 DSH tools service，不在 TOOL_LIST），
-> 所以场景过滤必须接在 **tools service 暴露工具的那一层**，不是 agent-loop。纯模块（`toolsForScene` / `categoryOfTool`）已就绪，缺的只是这一层调用。
 
 ---
 
