@@ -1,0 +1,19 @@
+# 两侧同步台账（SYNC-LEDGER）
+
+> 两边**不在同一台机器、也不需要实时连接**：PC 侧做落地（真机跑、验证、改接线），手机侧做开发（写 code / 文档）。
+> 结论只有一条：**框架必须同步** —— 代码与文档走同一个 GitHub 仓库，谁跟到哪一笔，记在这里，不用互相猜。
+>
+> 命令：`npm run sync:status`（对账，只读）、`npm run sync:status -- --mark pc`（同步完记一行）。
+> 纪律见 [`docs/guides/TWO-SESSIONS-SYNC.md`](../guides/TWO-SESSIONS-SYNC.md)，分工表见 [`docs/COORDINATION.md`](../COORDINATION.md) §0.0。
+
+## 怎么用
+
+1. **开工前**：`npm run sync:status` —— 看 `behind` 是否 > 0；> 0 就先 `git fetch && git rebase origin/main`。
+2. **收工前**：`git push` 成功后再 `npm run sync:status -- --mark <pc|phone>`，让对方下次一眼看到你到哪了。
+3. **看到两侧都有脏文件**（命令会红）：不要交叉改同一个文件，先各自提交，再换手。
+
+## 台账
+
+| 时间 | 侧 | 跟到的提交 | 动作 | 备注 |
+| --- | --- | --- | --- | --- |
+| 2026-12-05 16:34 | pc | d0a9021 | 已对齐 | 对账轮收尾：清单/guard/handoff 三笔已推，两边都基于 d0a9021 |

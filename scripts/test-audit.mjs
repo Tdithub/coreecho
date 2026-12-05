@@ -220,6 +220,9 @@ const tests = [
   'test-encode-modulation-wiring.mjs',
   // [localpatch:tool-registry] 统一工具注册表：按名字归类，供场景过滤。
   'test-tool-registry.mjs', 'test-scene-tool-gate.mjs',
+  // [sync] 两侧（PC 落地 / 手机 开发）同步对账：路径归类、ahead/behind、撞车判定、台账记账。
+  // 全程 `--offline` + 临时 git 仓库，不碰本仓、不联网。
+  'test-sync-status.mjs',
   // [localpatch:vector-tier] 向量低活跃存储层：tier 透传 + 检索过滤。
   'test-vector-tier.mjs',
   // [localpatch:round-trap] 舍入陷阱修复：权重能跌破 θ2 到达 forgotten。

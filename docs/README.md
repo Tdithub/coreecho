@@ -27,6 +27,7 @@
 | [guides/DSH_SETUP.md](guides/DSH_SETUP.md) | DSH 端安装说明：`qq-chat` / `qq-chat-v2` preset 与三个 MCP server 怎么挂到目标设备的 DSH 上 | ✅ |
 | [guides/TOKEN_USAGE_CONSOLE.md](guides/TOKEN_USAGE_CONSOLE.md) | 控制台「令牌与花费」看板：数据来源、计价口径（峰谷分时）、API、配置 | ✅ |
 | [guides/CONSOLE-UI-TESTING.md](guides/CONSOLE-UI-TESTING.md) | 控制台离线预览（`npm run preview:console`）与离线浏览器回归（`npm run test:console-ui`）怎么用 | ✅ 2026 整理时自 `scripts/` 移入 |
+| [guides/TWO-SESSIONS-SYNC.md](guides/TWO-SESSIONS-SYNC.md) | **两侧同步（PC 落地 ↔ 手机 开发）**：分工表、每轮固定动作、`npm run sync:status` 的退出码 0/1/2、撞车与回滚、为什么运行时数据（`~/.dsh/coreecho` 2.96GB）不走 git | ✅ **两个会话开工前先看这篇**（2026-12-05 新增） |
 | [guides/SECURITY_BASELINE.md](guides/SECURITY_BASELINE.md) | **安全基线与威胁模型**：威胁主体、已实现的边界（准入/工具面/出站/控制台/落盘/网络）、已知残余风险、发布前回归清单、改动检查单 | ✅ **改动安全相关代码前必读**（2026-09-20 新增） |
 | [guides/MEMORY_CARD.md](guides/MEMORY_CARD.md) | **记忆卡设计与使用**：衰减卡 vs 全量卡、重要度评分、「最初」30 天概率与初次相遇指定、清晰度/遗忘、80/90/100% 容量告警、压缩、全量存档/召回、隐私 scope、配置/API/验证 | ✅ 2026-10-22 新增 |
 | [guides/VECTOR_MEMORY.md](guides/VECTOR_MEMORY.md) | **向量记忆（独立系统）**：与叙事记忆并列、两套存储各自继续、`memory.mode` 只影响读取；独立 JSONL/索引、三模型、检索打分与过滤、注入预算、配置/API/失败降级/回滚 | ✅ 2026-11-02 新增 |

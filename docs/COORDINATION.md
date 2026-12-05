@@ -8,7 +8,8 @@
 
 ## 0.0 当前同步纪律（2026-12-05 起 · main 直推模式，取代旧多工作树流程）
 
-> 现状：两边（**功能开发** / **维护调试**）都在 `main` 上直接提交，推同一个 GitHub 仓库。
+> 现状：两边都在 `main` 上直接提交，推同一个 GitHub 仓库——一边是 **PC 会话（落地）**，一边是 **手机 会话（开发）**
+> （用户 2026-12-05 定名：「这边进行落地，另一边进行开发」「框架要同步」）。
 > 旧的多工作树 + `dev` 分支流程（下面 §0~§4）已停用，仅留作历史参考。
 
 ### 三条纪律
@@ -22,13 +23,18 @@
    git push
    ```
 3. **main 是唯一真相**：谁先推谁为准，后推的 rebase，不 `merge` 制造分叉提交。
+4. **每轮先对账**：`npm run sync:status`（做法见 [`guides/TWO-SESSIONS-SYNC.md`](guides/TWO-SESSIONS-SYNC.md)）。
+   落后 > 0 或两侧同时有脏文件 → 退出码 1，先沟通再动手；推成功后 `npm run sync:status -- --mark pc`（或 `--mark phone`）记台账。
 
 ### 文件分工（避免同文件冲突，最重要）
 
 | 侧 | 负责范围 |
 | --- | --- |
-| 功能开发 | `core/`、`src/`（纯机制 + 工程层）、`docs/guides/`、`docs/handoffs/`、`scripts/test-*.mjs` |
-| 维护调试 | `src/bridge.js`、`plugins/` 接线、`runtime/`、真机 `config.json` |
+| 手机 会话（开发） | `core/`、`src/`（纯机制 + 工程层）、`docs/guides/`、`docs/handoffs/`、`docs/cases/`、`scripts/test-*.mjs` |
+| PC 会话（落地） | `src/bridge.js`、`plugins/` 接线、`runtime/`、`dsh/`（preset）、真机 `config.json`、`~/.dsh` 运行时 |
+| 两侧都可改（撞车时先推为准） | `package.json`、`docs/README.md`、`docs/SYNC-LEDGER.md`、根级脚本 |
+
+> 这张表是 `scripts/sync-status.mjs` 里 `OWNERS` 的唯一人读版；改这里要同步改那里，反之亦然。
 
 ### 禁止项
 
