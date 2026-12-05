@@ -1859,3 +1859,28 @@ test('§13d B站 注入块必须吃 runtimeSharing.recordFilter（安全过滤�
   const filtered = fs.readFileSync(paths.promptBili, 'utf8');
   assert.ok(!filtered.includes('测试视频标题'), 'runtimeSharing.recordFilter 必须作用于 B站 块');
 });
+
+test('§13e 闸门挡下的条数必须从维护结果里出来（否则卡片在涨、日志永远不响）', () => {
+  // 端到端：inbox 行带 salience -> ingest 挡下 -> 维护结果必须报出同一个数。
+  // 这里守的是「观测管道」，不是闸门本身（§13c 守闸门）。
+  const cfg = normalizeMemoryCardConfig({ selectiveEncoding: { enabled: true, theta: 0.3 } });
+  const paths = resolveMemoryCardPaths(tempDir());
+  fs.mkdirSync(paths.dir, { recursive: true });
+  const quiet = {
+    at: new Date(NOW).toISOString(), platform: 'qq', kind: 'private', sender: '土豆',
+    senderId: '2021116102', isOwner: true, conversationKey: 'private:2021116102', private: true,
+    text: '嗯', messageId: 'probe-1', messageTs: NOW, salience: 0.05,
+  };
+  const biliQuiet = { id: 'BV1quiet', type: 'video', title: '低显著的视频', salience: 0.02 };
+
+  // inbox 行是「文件里的 JSON 行」（字符串）——ingest 自己 parse，别直接塞对象。
+  const result = maintainMemoryCard({ paths, config: cfg, inboxLines: [JSON.stringify(quiet)], biliEntries: [biliQuiet], now: NOW });
+  assert.equal(result.skippedLowSalience, 2, 'QQ 一条 + B站 一条，都必须从维护结果里报出来');
+  assert.equal(result.qq, 0);
+  assert.equal(result.bili, 0);
+  assert.equal(result.card.stats.skippedLowSalience, 2, '同一个数也要落在卡片统计里');
+
+  // 闸门关着时不报
+  const off = maintainMemoryCard({ paths, config: normalizeMemoryCardConfig({}), inboxLines: [quiet], biliEntries: [], now: NOW + 60_000 });
+  assert.equal(off.skippedLowSalience, 0);
+});

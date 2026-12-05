@@ -4063,6 +4063,7 @@ export function ingestInboxLines(card, lines, config = {}, now = Date.now(), moo
 export function ingestBiliEntries(card, entries, config = {}, now = Date.now()) {
   const cfg = normalizeMemoryCardConfig(config);
   let added = 0;
+  const skippedBefore = Number(card.stats?.skippedLowSalience) || 0;
   const seen = new Set(card.meta.sourceSeen);
   const list = asArray(entries);
   for (const entry of list) {
@@ -4108,7 +4109,7 @@ export function ingestBiliEntries(card, entries, config = {}, now = Date.now()) 
     card.stats.fromBili = (Number(card.stats.fromBili) || 0) + added;
     card.stats.lastIngestAt = iso(now);
   }
-  return { added };
+  return { added, skippedLowSalience: (Number(card.stats?.skippedLowSalience) || 0) - skippedBefore };
 }
 
 function ownerImportant(record, cfg) {
@@ -5540,6 +5541,9 @@ export function maintainMemoryCard({
     bili: bili.added,
     qq: Math.max(0, (qq.added || 0) - (qq.addedPet || 0)),
     pet: qq.addedPet || 0,
+    // [localpatch:selective-encoding] 本轮被 salience 闸挡下的条数（QQ + B站）。
+    // 不带出来 -> 插件拿不到 -> 卡片统计在涨、日志永远不响（观测口径断在这）。
+    skippedLowSalience: (Number(qq.skippedLowSalience) || 0) + (Number(bili.skippedLowSalience) || 0),
     judgeQueue,
     // [localpatch:person-decay] 本轮盖了多少条档位戳（0 = 关系没变，正常）
     personTiers: tierStamp.changed,
