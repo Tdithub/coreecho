@@ -22,7 +22,27 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-export const ASAR_DEFAULT = 'D:\\deepseek\\resources\\app.asar';
+// 2026-12-05：官方包从 `D:\deepseek` 搬到了 `D:\软件\deepseek`，旧常量会让 guard:check 检查一个不存在的
+// 路径（报 ENOENT 而不是「未打补丁」）。这里改成「按候选顺序取第一个真实存在的 asar」：
+// 环境变量 DSH_ASAR 优先 → 现装目录 → 旧目录（保留兼容）。两边都读同一个文件时行为不变。
+export const ASAR_CANDIDATES = [
+  process.env.DSH_ASAR,
+  'D:\\软件\\deepseek\\resources\\app.asar',
+  'D:\\deepseek\\resources\\app.asar',
+].filter(Boolean);
+
+export function resolveAsarDefault(candidates = ASAR_CANDIDATES) {
+  for (const candidate of candidates) {
+    try {
+      if (fs.statSync(candidate).isFile()) return candidate;
+    } catch {
+      // 不存在就试下一个
+    }
+  }
+  return candidates[candidates.length - 1];
+}
+
+export const ASAR_DEFAULT = resolveAsarDefault();
 export const TARGET = '/dsh/node_modules/@deepseek-ai/dsh-session-persistence-jsonl/lib/index.js';
 
 const OLD = 'throw new Error(`corrupt session log "${path}": header id "${meta.id}" and cwd identify "${expectedPath}"`)';
