@@ -1,8 +1,11 @@
 /**
  * attend-gate「真门」（enforce）的判定测试。
  *
- * 真门是 2026-12-05 才接上的：影子只记录，enforce 才拦。
- * 这里钉的是「什么情况下允许拦」，不是数值分布——分布用 scripts/attend-replay.mjs 验。
+ * 契约来源：设计稿 §12（docs/CORE-CENTRIC-ARCHITECTURE.md）三条规则：
+ *   1. 定时器不算信号 —— 低价值 = 没有 direct/owner/noteworthy，且判决不是 act；
+ *   2. 静音优先于配额 —— 落在静音时段直接拦，不看配额；
+ *   3. 配额是「放出上限」 —— 数已放行的低价值唤醒，数满继续拦。
+ * 数值分布用 scripts/attend-replay.mjs 验；这里只钉语义。
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,103 +13,120 @@ import {
   normalizeAttendGate, decideAttendEnforcement, inQuietHours, computeAttendScore,
 } from '../src/attend-gate.js';
 
-const QUIET = { direct: 0, noteworthy: 0, owner: 0, tick: 1, quota: 0, quotaActive: false, gap: 1, fatigue: 0 };
+const LOW = { direct: 0, noteworthy: 0, owner: 0, tick: 1, quota: 0, quotaActive: false, gap: 1, fatigue: 0 };
 const DAY = new Date('2026-12-05T14:00:00+08:00').getTime();
 const NIGHT = new Date('2026-12-05T02:00:00+08:00').getTime();
 
 const decide = (over = {}) => decideAttendEnforcement({
-  verdict: 'quiet',
+  verdict: 'maybe',
   reason: 'backlog',
-  inputs: QUIET,
+  inputs: LOW,
   config: { enforce: true },
   now: DAY,
   lastWakeAt: 0,
   history: [],
+  allowHistory: [],
   ...over,
 });
 
-test('默认不接管：enforce 缺省为 false，行为与今天一致', () => {
+test('默认不接管：enforce 缺省 false，行为与今天一致', () => {
   assert.equal(normalizeAttendGate({}).enforce, false);
-  const d = decide({ config: {} });
-  assert.deepEqual(d, { block: false, why: 'enforce-off' });
+  assert.deepEqual(decide({ config: {} }), { block: false, why: 'enforce-off', release: false });
 });
 
-test('默认只拦 backlog：replyCheck / proactiveCheck 白天仍放行', () => {
-  assert.deepEqual(normalizeAttendGate({ enforce: true }).enforceReasons, ['backlog']);
-  assert.equal(decide().block, true);
-  assert.equal(decide().why, 'backlog:quiet');
-  assert.deepEqual(decide({ reason: 'replyCheck' }), { block: false, why: 'reason-not-enforced' });
-  assert.deepEqual(decide({ reason: 'proactiveCheck' }), { block: false, why: 'reason-not-enforced' });
+test('规则 1：定时器不算信号——maybe 也算低价值，act 才算理由', () => {
+  // 只有 tick 0.15 + gap 满分 0.10 = 0.25 → maybe，但没有任何「该醒」的理由 → 低价值
+  assert.equal(decide({ verdict: 'maybe' }).why, 'backlog:released', '未到放出上限时先放行并计数');
+  assert.equal(decide({ verdict: 'maybe' }).release, true);
+  // act = 内容值得接，不是低价值
+  assert.deepEqual(decide({ verdict: 'act' }), { block: false, why: 'verdict-act', release: false });
 });
 
-test('有人点名 / 主人说话：结构上永远放行', () => {
-  for (const inputs of [{ ...QUIET, direct: 1 }, { ...QUIET, direct: true }, { ...QUIET, owner: 1 }]) {
-    assert.deepEqual(decide({ inputs }), { block: false, why: 'direct-or-owner' });
+test('硬触发豁免：direct / owner / noteworthy 结构上永远放行', () => {
+  for (const inputs of [{ ...LOW, direct: 1 }, { ...LOW, direct: true }, { ...LOW, owner: 1 }, { ...LOW, noteworthy: 1 }]) {
+    assert.deepEqual(decide({ inputs }), { block: false, why: 'direct-or-owner', release: false });
   }
 });
 
-test('只有低价值才拦：act / maybe 且未配 enforceBelow 时一律放行', () => {
-  assert.deepEqual(decide({ verdict: 'act' }), { block: false, why: 'not-low-value' });
-  assert.deepEqual(decide({ verdict: 'maybe' }), { block: false, why: 'not-low-value' });
-  // enforceBelow 打开后，maybe 但 p 低于门槛也算低价值（tick 把定时器抬进 maybe 区，只认 quiet 会空转）
-  const cfg = { enforce: true, enforceBelow: 0.25 };
-  assert.equal(decide({ verdict: 'maybe', p: 0.2, config: cfg }).block, true);
-  assert.equal(decide({ verdict: 'maybe', p: 0.25, config: cfg }).block, false, '等于门槛不放行拦截');
-  assert.equal(decide({ verdict: 'quiet', config: cfg }).block, true, 'quiet 不看 p');
+test('默认只接管 backlog：replyCheck / proactiveCheck 不进真门', () => {
+  assert.deepEqual(normalizeAttendGate({ enforce: true }).enforceReasons, ['backlog']);
+  assert.deepEqual(decide({ reason: 'replyCheck' }), { block: false, why: 'reason-not-enforced', release: false });
+  assert.deepEqual(decide({ reason: 'proactiveCheck' }), { block: false, why: 'reason-not-enforced', release: false });
 });
 
-test('刚醒过不拦：距上次唤醒不足 minGapMinutesForEnforce', () => {
-  assert.equal(decide({ lastWakeAt: DAY - 5 * 60 * 1000 }).why, 'just-woke');
-  assert.equal(decide({ lastWakeAt: DAY - 11 * 60 * 1000 }).block, true);
-  // lastWakeAt=0（从没醒过）不触发这条，否则新会话永远不拦。
-  assert.equal(decide({ lastWakeAt: 0 }).block, true);
-});
-
-test('节流：每小时 / 每天上限到了就放行', () => {
-  const hourHit = [DAY - 1, DAY - 2, DAY - 3].map(Number);
-  assert.equal(decide({ history: hourHit }).why, 'hour-cap');
-  assert.equal(decide({ history: hourHit.slice(0, 2) }).block, true, '两次还没到 3 次上限');
-  const dayHit = Array.from({ length: 20 }, (_, i) => DAY - (i + 1) * 60 * 60 * 1000);
-  assert.equal(decide({ history: dayHit }).why, 'day-cap');
+test('规则 3：配额是放出上限——数已放行的低价值，数满继续拦', () => {
+  const cfg = { enforce: true, enforceMaxAllowPerHour: 3, enforceMaxAllowPerDay: 12 };
+  const two = [DAY - 60_000, DAY - 120_000];
+  assert.equal(decide({ config: cfg, allowHistory: two }).release, true, '放个 2 次还没到上限');
+  const three = [DAY - 60_000, DAY - 120_000, DAY - 180_000];
+  assert.equal(decide({ config: cfg, allowHistory: three }).why, 'allow-cap-hour');
+  assert.equal(decide({ config: cfg, allowHistory: three }).block, true);
+  // 一天放满 12 次后，哪怕隔了很久也拦
+  const dayFull = Array.from({ length: 12 }, (_, i) => DAY - (i + 1) * 90 * 60 * 1000);
+  assert.equal(decide({ config: cfg, allowHistory: dayFull }).why, 'allow-cap-day');
   // 0 = 不限
-  assert.equal(decide({ history: dayHit, config: { enforce: true, enforceMaxPerDay: 0, enforceMaxPerHour: 0 } }).block, true);
+  assert.equal(decide({ config: { enforce: true, enforceMaxAllowPerHour: 0, enforceMaxAllowPerDay: 0 }, allowHistory: dayFull }).release, true);
 });
 
-test('静音时段：支持跨零点，also 里的原因在该时段同样被拦', () => {
+test('规则 2：静音优先于配额——配额已放满，夜里照样拦', () => {
+  const cfg = { enforce: true, quietHours: { from: 23, to: 7, also: ['proactiveCheck'] } };
+  const dayFull = Array.from({ length: 100 }, (_, i) => DAY - (i + 1) * 60 * 1000);
+  // 配额早爆了，但静音判定排在配额之前：夜间正确落在静音分支
+  assert.equal(decide({ config: cfg, now: NIGHT, allowHistory: dayFull }).why, 'backlog@quiet-hours');
+  // 同一份配额，白天走配额分支
+  assert.equal(decide({ config: cfg, now: DAY, allowHistory: dayFull }).why, 'allow-cap-hour');
+  // 静音时段对定时器类一律生效，不必把每个 reason 写进 also
+  assert.equal(decide({ config: cfg, now: NIGHT, reason: 'replyCheck' }).why, 'replyCheck@quiet-hours');
+  // 非定时器原因、且不在 also 里 → 不受静音影响
+  assert.equal(decide({ config: cfg, now: NIGHT, reason: 'history' }).why, 'reason-not-enforced');
+});
+
+test('静音时段的边界：跨零点、from==to 视为未启用', () => {
   const cfg = { enforce: true, quietHours: { from: 23, to: 7, also: ['proactiveCheck'] } };
   assert.equal(inQuietHours(normalizeAttendGate(cfg).quietHours, NIGHT), true);
   assert.equal(inQuietHours(normalizeAttendGate(cfg).quietHours, DAY), false);
-  assert.equal(decide({ reason: 'proactiveCheck', config: cfg, now: NIGHT }).why, 'proactiveCheck@quiet-hours');
-  assert.equal(decide({ reason: 'proactiveCheck', config: cfg, now: DAY }).block, false);
-  // from == to 视为未启用，避免「配错成 0-0 就全天静音」
   assert.equal(inQuietHours({ from: 0, to: 0, also: [] }, DAY), false);
   assert.equal(normalizeAttendGate({}).quietHours, null, '不给 quietHours 就不该静音');
 });
 
-test('配置收口：非法值回落，越界收敛', () => {
-  const cfg = normalizeAttendGate({ enforce: 'yes', enforceReasons: 'backlog', minGapMinutesForEnforce: 999, enforceMaxPerHour: -1 });
+test('刚醒过不拦：距上次唤醒不足 minGapMinutesForEnforce（防连锁静默）', () => {
+  assert.equal(decide({ lastWakeAt: DAY - 5 * 60 * 1000 }).why, 'just-woke');
+  assert.equal(decide({ lastWakeAt: DAY - 5 * 60 * 1000 }).release, true, '放行了就要计数');
+  assert.equal(decide({ lastWakeAt: DAY - 11 * 60 * 1000 }).why, 'backlog:released');
+  // lastWakeAt=0（从没醒过）不触发这条
+  assert.equal(decide({ lastWakeAt: 0 }).why, 'backlog:released');
+});
+
+test('配置收口：只有严格 true 才算开，越界收敛，旧字段名兼容映射', () => {
+  const cfg = normalizeAttendGate({ enforce: 'yes', enforceReasons: 'backlog', minGapMinutesForEnforce: 999, enforceMaxAllowPerHour: -1 });
   assert.equal(cfg.enforce, false, '只有严格的 true 才算开');
   assert.deepEqual(cfg.enforceReasons, ['backlog']);
   assert.equal(cfg.minGapMinutesForEnforce, 240);
-  assert.equal(cfg.enforceMaxPerHour, 0);
+  assert.equal(cfg.enforceMaxAllowPerHour, 0);
   assert.equal(normalizeAttendGate({ enforce: true, minGapMinutesForEnforce: 0 }).minGapMinutesForEnforce, 0, '0 合法：不设最小间隔');
+  // 旧名字（拦的次数）映射成新名字（放的次数），不让配置变成无人读取的死键
+  const legacy = normalizeAttendGate({ enforce: true, enforceMaxPerHour: 5, enforceMaxPerDay: 40 });
+  assert.equal(legacy.enforceMaxAllowPerHour, 5);
+  assert.equal(legacy.enforceMaxAllowPerDay, 40);
 });
 
-test('判定是纯函数：不改 inputs，也不受调用次数影响', () => {
-  const inputs = { ...QUIET };
-  const snapshot = JSON.parse(JSON.stringify(inputs));
-  decide({ inputs });
-  decide({ inputs });
-  assert.deepEqual(inputs, snapshot);
+test('判定是纯函数：不改 inputs、不改历史数组，也不受调用次数影响', () => {
+  const inputs = { ...LOW };
+  const history = [DAY - 1000];
+  const snapshot = JSON.stringify([inputs, history]);
+  decide({ inputs, history, allowHistory: history });
+  decide({ inputs, history, allowHistory: history });
+  assert.equal(JSON.stringify([inputs, history]), snapshot);
 });
 
-test('端到端：实时分数落 quiet 才会被拦，maybe 不会', () => {
-  // 只有 tick 0.15（无内容、无点名）→ p=0.15 → maybe，不该拦
+test('端到端：实时分数落 maybe/quiet 都算低价值，落 act 才不被拦', () => {
+  // 只有 tick 0.15（无内容、无点名）→ p=0.25 → maybe；契约上仍是「没理由」，进真门
   const maybe = computeAttendScore({ reason: 'backlog', minutesSinceLastWake: 999 }, {});
   assert.equal(maybe.verdict, 'maybe');
-  assert.equal(decide({ verdict: maybe.verdict, p: maybe.p, inputs: maybe.inputs }).block, false);
-  // 连续等待把疲劳拉满（waitStreak 6 → −0.20）→ p=0.15-0.20 → 落 quiet（夹到 0），该拦
-  const quiet = computeAttendScore({ reason: 'backlog', minutesSinceLastWake: 0, waitStreak: 6 }, {});
-  assert.equal(quiet.verdict, 'quiet');
-  assert.equal(decide({ verdict: quiet.verdict, p: quiet.p, inputs: quiet.inputs }).block, true);
+  assert.equal(decide({ verdict: maybe.verdict, p: maybe.p, inputs: maybe.inputs }).why, 'backlog:released');
+  // 有内容 → noteworthy → act，不进真门
+  const act = computeAttendScore({ reason: 'backlog', noteworthy: true, minutesSinceLastWake: 999 }, {});
+  assert.equal(act.verdict, 'act');
+  assert.equal(decide({ verdict: act.verdict, p: act.p, inputs: act.inputs }).block, false);
+  assert.equal(decide({ verdict: act.verdict, p: act.p, inputs: act.inputs }).why, 'verdict-act');
 });

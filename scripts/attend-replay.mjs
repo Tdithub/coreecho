@@ -131,8 +131,10 @@ if (hasFlag('json')) {
   const enforceCfg = normalizeAttendGate(baseCfg);
   if (enforceCfg.enforce) {
     const hist = [];
+    const released = [];
     let lastWake = 0;
     let hit = 0;
+    let freed = 0;
     const perDay = new Map();
     const why = new Map();
     for (const r of rows) {
@@ -140,7 +142,7 @@ if (hasFlag('json')) {
       const at = Date.parse(r.at);
       const d = decideAttendEnforcement({
         p: sc.p, verdict: sc.verdict, reason: r.reason, inputs: sc.inputs,
-        config: enforceCfg, now: at, lastWakeAt: lastWake, history: hist,
+        config: enforceCfg, now: at, lastWakeAt: lastWake, history: hist, allowHistory: released,
       });
       why.set(d.why, (why.get(d.why) || 0) + 1);
       if (d.block) {
@@ -148,14 +150,17 @@ if (hasFlag('json')) {
         hist.push(at);
         const day = String(r.at).slice(0, 10);
         perDay.set(day, (perDay.get(day) || 0) + 1);
+      } else if (d.release) {
+        freed += 1;
+        released.push(at);
       }
       if (!blocked(r)) lastWake = at;
     }
     const days = perDay.size;
     const topWhy = [...why.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${k}=${n}`).join(' ');
-    console.log(`\n真门投影（enforce=on，原因 ${enforceCfg.enforceReasons.join('/')}，below=${enforceCfg.enforceBelow || '—'}，`
-      + `间隔≥${enforceCfg.minGapMinutesForEnforce}分，${enforceCfg.enforceMaxPerHour}/时·${enforceCfg.enforceMaxPerDay}/天）：`
-      + `会拦 ${hit} 条 · 覆盖 ${days} 天 · 日均 ${(hit / Math.max(1, days)).toFixed(1)}`);
+    console.log(`\n真门投影（enforce=on，原因 ${enforceCfg.enforceReasons.join('/')}，`
+      + `间隔≥${enforceCfg.minGapMinutesForEnforce}分，放出上限 ${enforceCfg.enforceMaxAllowPerHour}/时·${enforceCfg.enforceMaxAllowPerDay}/天）：`
+      + `会拦 ${hit} 条 · 覆盖 ${days} 天 · 日均 ${(hit / Math.max(1, days)).toFixed(1)} · 放行低价值 ${freed} 条`);
     console.log(`  判定去向：${topWhy}`);
   } else {
     console.log('\n真门投影：配置里 enforce 未开（只记录不拦截）。');

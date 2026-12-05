@@ -98,16 +98,20 @@ export function normalizeAttendGate(input = {}) {
     /** 只有这些原因会被真门拦（判 quiet 时）。默认只拦 backlog：它占了定时器类空转的 87%。 */
     enforceReasons: strList(src.enforceReasons, ['backlog']),
     /**
-     * 真门的分数门槛：p 低于它就当「低价值」拦掉，0 = 只用 verdict quiet。
-     * 为什么需要它：tick 权重 0.15 把定时器抬进了 maybe 区，backlog 几乎不再落 quiet，
-     * 只认 quiet 的话真门等于空转。0.25 = 「连 gap 都没攒满」的那一类（纯到点、没内容）。
+     * 已废弃（契约 §12.7）：真门不再用 p 阈值判「低价值」，改由 verdict + direct/owner/noteworthy 决定。
+     * 保留在归一化输出里只为回显，判定不使用——写了也不会生效，见 normalize 上方的告警。
      */
     enforceBelow: clamp(src.enforceBelow ?? 0, 0, 1),
     /** 距上次醒来不足这么多分钟就不拦：防止「刚醒→马上到点→判 quiet→不醒」连锁成整天静默。 */
     minGapMinutesForEnforce: int(src.minGapMinutesForEnforce, 10, 0, 240),
-    /** 节流：每小时 / 每天最多拦几次（0 = 不限）。 */
-    enforceMaxPerHour: int(src.enforceMaxPerHour, 3, 0, 100),
-    enforceMaxPerDay: int(src.enforceMaxPerDay, 20, 0, 1000),
+    /**
+     * 配额 = **放出上限**（契约 §12.2 第 3 条）：每小时 / 每天最多放行几次「低价值」唤醒。
+     * 数到上限就继续拦，而不是「拦够次数就放行」——后者的效果是白天把额度烧光、
+     * 夜里反而全放行，静音被配额吃掉（模拟里 `0.30+夜间静音` 与 `0.30+节流` 两次结果完全一致）。
+     * 0 = 不限。
+     */
+    enforceMaxAllowPerHour: int(src.enforceMaxAllowPerHour ?? src.enforceMaxPerHour, 3, 0, 100),
+    enforceMaxAllowPerDay: int(src.enforceMaxAllowPerDay ?? src.enforceMaxPerDay, 12, 0, 1000),
     /** 静音时段（可跨零点）。给了才生效；`also` 里的原因在该时段同样会被拦。 */
     quietHours: src.quietHours && typeof src.quietHours === 'object'
       ? {
@@ -131,39 +135,58 @@ export function inQuietHours(quietHours, now = Date.now()) {
 /**
  * 「真门」判定：这条唤醒该不该被 attend 拦掉。
  *
- * 只对 verdict==='quiet' 生效（p < dropBelow，即「此刻不值得醒」）；
- * direct / owner 结构上永远放行——有人点名、主人说话都进不了这里。
- * 返回 { block, why }：why 用来写影子行的 blockReason 与日志，别让它变成不可解释的布尔值。
+ * 契约见设计稿 §12（`docs/CORE-CENTRIC-ARCHITECTURE.md`）：
+ *  1. 定时器不算信号 —— 低价值 = 「没有 direct/owner/noteworthy，且判决不是 act」；
+ *  2. 静音优先于配额 —— 落在静音时段直接拦，不看配额还剩多少；
+ *  3. 配额是「放出上限」 —— 数已放行的低价值唤醒，数满继续拦。
+ * direct / owner / noteworthy 结构上永远放行，进不了这里。
+ *
+ * 返回 `{ block, why, release }`：
+ *  - `why` 写进影子行的 blockReason 和日志，别让它变成不可解释的布尔值；
+ *  - `release=true` 表示「这次低价值唤醒被放行了」，调用方要把它记进
+ *    `st.attendReleaseTimes`，否则放出上限无从计数。
  */
 export function decideAttendEnforcement({
-  p, verdict, reason, inputs = {}, config = {}, now = Date.now(), lastWakeAt = 0, history = [],
+  p, verdict, reason, inputs = {}, config = {}, now = Date.now(), lastWakeAt = 0,
+  history = [], allowHistory = [],
 } = {}) {
   const cfg = normalizeAttendGate(config);
-  if (!cfg.enforce) return { block: false, why: 'enforce-off' };
-  const below = cfg.enforceBelow > 0 ? cfg.enforceBelow : null;
-  const pFinite = Number.isFinite(Number(p));
-  // p 缺失时不能因为 NaN 比较而误判成「低价值」：只有 verdict 说了算。
-  const lowValue = String(verdict ?? '') === 'quiet'
-    || (below !== null && pFinite && num(p) < below);
-  if (!lowValue) return { block: false, why: 'not-low-value' };
+  if (!cfg.enforce) return { block: false, why: 'enforce-off', release: false };
   const src = inputs && typeof inputs === 'object' ? inputs : {};
   const flag = (v) => v === true || Number(v) === 1;
-  if (flag(src.direct) || flag(src.owner)) return { block: false, why: 'direct-or-owner' };
   const r = String(reason ?? '').trim();
+  // 低价值：没有一个「为什么该醒」的理由成立。verdict 'act' 本身就是理由（内容值得接）。
+  // 这里不再用 p 阈值判低价值——tick 权重让定时器的 p 长期停在 0.25，
+  // 用阈值判等于把「到点没内容」这一类整片漏掉（模拟里静默 ≥10 分钟全部放行）。
+  const v = String(verdict ?? '').trim();
+  const lowValue = v !== 'act' && !flag(src.direct) && !flag(src.owner) && !flag(src.noteworthy);
+  if (!lowValue) {
+    const why = v === 'act' ? 'verdict-act' : 'direct-or-owner';
+    return { block: false, why, release: false };
+  }
   const reasonHit = cfg.enforceReasons.includes(r);
-  const quietHit = inQuietHours(cfg.quietHours, now) && cfg.quietHours.also.includes(r);
-  if (!reasonHit && !quietHit) return { block: false, why: 'reason-not-enforced' };
+  // 静音时段对「定时器类」一律生效（契约 §12.2 第 2 条），不再要求把每个 reason 写进 also。
+  const quietHit = inQuietHours(cfg.quietHours, now) && (isTimerWake(r) || cfg.quietHours.also.includes(r));
+  if (!reasonHit && !quietHit) return { block: false, why: 'reason-not-enforced', release: false };
   // 刚醒过就别拦：这一条是防「连锁静默」，比省 token 重要。
   const gapMs = Number(now) - Number(lastWakeAt || 0);
-  if (Number(lastWakeAt) > 0 && gapMs < cfg.minGapMinutesForEnforce * 60 * 1000) return { block: false, why: 'just-woke' };
-  const times = Array.isArray(history) ? history.map(Number).filter((t) => Number.isFinite(t)) : [];
+  if (Number(lastWakeAt) > 0 && gapMs < cfg.minGapMinutesForEnforce * 60 * 1000) {
+    return { block: false, why: 'just-woke', release: true };
+  }
+  // 静音优先：落在静音时段就拦，不看配额（配额是白天的预算，不是夜里放行的借口）。
+  if (quietHit) return { block: true, why: `${r}@quiet-hours`, release: false };
+  // 配额 = 放出上限：数的是「已经放行了几次低价值」，数满就继续拦。
+  const released = Array.isArray(allowHistory) ? allowHistory.map(Number).filter((t) => Number.isFinite(t)) : [];
   const hourAgo = Number(now) - 60 * 60 * 1000;
   const dayAgo = Number(now) - 24 * 60 * 60 * 1000;
-  const lastHour = times.filter((t) => t >= hourAgo).length;
-  const lastDay = times.filter((t) => t >= dayAgo).length;
-  if (cfg.enforceMaxPerHour > 0 && lastHour >= cfg.enforceMaxPerHour) return { block: false, why: 'hour-cap' };
-  if (cfg.enforceMaxPerDay > 0 && lastDay >= cfg.enforceMaxPerDay) return { block: false, why: 'day-cap' };
-  return { block: true, why: quietHit && !reasonHit ? `${r}@quiet-hours` : `${r}:quiet` };
+  if (cfg.enforceMaxAllowPerHour > 0 && released.filter((t) => t >= hourAgo).length >= cfg.enforceMaxAllowPerHour) {
+    return { block: true, why: 'allow-cap-hour', release: false };
+  }
+  if (cfg.enforceMaxAllowPerDay > 0 && released.filter((t) => t >= dayAgo).length >= cfg.enforceMaxAllowPerDay) {
+    return { block: true, why: 'allow-cap-day', release: false };
+  }
+  void p; void history;
+  return { block: false, why: `${r}:released`, release: true };
 }
 
 /**

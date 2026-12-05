@@ -605,9 +605,15 @@ reason 在 enforceReasons 或命中静音？ → 否则放行
 
 阈值扫描（同一批事件，去掉节流看阈值本身）：`below 0.25` 拦 129/389（33%）、`below 0.30` 拦 251/389（64.5%，平均间隔 16→29 分钟、最长静默 215→588 分钟）；带上 3/时 · 12/天 后两种阈值都只剩 36 次（9.3%，被日配额卡住）——**说明当前真正的限流来自配额，不是阈值**。
 
-### 12.7 待改清单（按本节契约对齐代码）
+### 12.7 对齐清单（2026-12-05 23:45 已全部落地）
 
-1. `src/attend-gate.js` `decideAttendEnforcement`：把 `lowValue` 从「`verdict === 'quiet'` 或 `p < enforceBelow`」改成「无 `direct/owner/noteworthy` 且 `verdict ≠ 'act'`」，`enforceBelow` 降级为兼容用的可选项（默认 0 表示不启用该判据）。
-2. 判定顺序改成 §12.4：静音判断提到配额之前，且静音命中时直接拦。
-3. 配额字段改为 `enforceMaxAllowPerDay`（放出上限）：计数「已放行的低价值唤醒」，达到上限后**继续拦**；`enforceMaxPerHour/MaxPerDay` 标记为待废弃（保留一版兼容）。
-4. 三条规则各补断言到 `scripts/test-attend-enforce.mjs`：定时器不得越过 act 线、静音不受配额影响、放出满额后仍拦。
+| # | 改动 | 落地位置 | 结果 |
+| --- | --- | --- | --- |
+| 1 | 低价值判据改成「无 `direct/owner/noteworthy` 且 `verdict ≠ 'act'`」，`enforceBelow` 降级为只回显的兼容项 | `src/attend-gate.js` `decideAttendEnforcement` | 定时唤醒不论静默多久都进真门，不再有「p 恰好等于门槛就整片放行」的漏洞 |
+| 2 | 判定顺序按 §12.4：静音提到配额之前，命中直接拦 | 同上 | 配额放满时夜里仍拦（`backlog@quiet-hours` 优先于 `allow-cap-*`） |
+| 3 | 配额改为「放出上限」：`enforceMaxAllowPerHour / enforceMaxAllowPerDay`，计数的是**已放行的低价值唤醒** | `src/attend-gate.js` 归一化 + `src/bridge.js` `st.attendReleaseTimes` | 白天放 3 次/时、12 次/天，其余全拦；旧字段名 `enforceMaxPerHour/MaxPerDay` 兼容映射，被配置时启动告警一次 |
+| 4 | 三条规则各补断言 | `scripts/test-attend-enforce.mjs`（11 条） | 定时器不进 act、静音压过配额、放满继续拦 |
+
+对齐后投影（`scripts/attend-replay.mjs --since 2026-11-20`，历史真实影子样本）：**拦 38 条 · 6 天 · 日均 6.3 · 放行低价值 104 条**；判定去向 `verdict-act=862 / reason-not-enforced=254 / just-woke=69`。
+
+> 注：`shadow` 仍是 `true`，所以影子照记；`enforce` 已接管实际行为。要退回「只记不拦」，把 `socialV2.attendGate.enforce` 置 `false` 即可（无需改代码）。

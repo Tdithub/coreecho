@@ -129,7 +129,9 @@ import {
   buildPersonCard, loadRelations, relationsPathFor,
 } from './person-card.js?rev=20261204-v13';
 // [localpatch:attend-gate] 统一门控（shadow 记录 + enforce 真门，两个开关独立）
-import { computeAttendScore, decideAttendEnforcement, normalizeAttendGate } from './attend-gate.js?rev=20261205-v14';
+import { computeAttendScore, decideAttendEnforcement, normalizeAttendGate } from './attend-gate.js?rev=20261205-v15';
+// 废弃配置只告警一次（每次启动归零），避免每条唤醒都刷日志。
+let attendDeprecationWarned = false;
 import { decideWake } from './wake-decision.js?rev=20261204-v13';
 import { buildLocalComplete } from './local-models.js?rev=20261204-v13';
 import {
@@ -13415,14 +13417,21 @@ const askWaiters = new Map(); // key -> { qq, at }
         log('[attend-gate] 影子记录异常：', error?.message ?? error);
       }
     };
-    // [localpatch:attend-gate] 真门（2026-12-05）：判 quiet 的定时器类唤醒不再进 agent。
+    // [localpatch:attend-gate] 真门（2026-12-05 / 契约 §12）：低价值定时唤醒不再进 agent。
     // 与 shadow 独立：shadow 管记不记，enforce 管拦不拦；被拦的样本照样落一条 blockReason='attend-…'，
     // 于是「新门拦了多少、拦得对不对」和影子数据同一个口径。
+    // 配额是「放出上限」：放行的低价值唤醒记进 st.attendReleaseTimes，数满之后继续拦。
     if (attend) {
       const gateCfg = normalizeAttendGate(cfg.socialV2?.attendGate ?? {});
+      const rawGate = cfg.socialV2?.attendGate ?? {};
+      if (!attendDeprecationWarned && (rawGate.enforceMaxPerHour !== undefined || rawGate.enforceMaxPerDay !== undefined)) {
+        attendDeprecationWarned = true;
+        log('[attend] enforceMaxPerHour / enforceMaxPerDay 已废弃：配额按「放出上限」计数，请改用 enforceMaxAllowPerHour / enforceMaxAllowPerDay');
+      }
       if (gateCfg.enforce) {
         const wakeTimes = Array.isArray(st.wakeTimes) ? st.wakeTimes.map(Number).filter((t) => Number.isFinite(t)) : [];
         const history = Array.isArray(st.attendEnforceTimes) ? st.attendEnforceTimes : [];
+        const allowHistory = Array.isArray(st.attendReleaseTimes) ? st.attendReleaseTimes : [];
         const now = Date.now();
         const decision = decideAttendEnforcement({
           p: attend.p,
@@ -13433,6 +13442,7 @@ const askWaiters = new Map(); // key -> { qq, at }
           now,
           lastWakeAt: wakeTimes.length ? Math.max(...wakeTimes) : 0,
           history,
+          allowHistory,
         });
         if (decision.block) {
           st.attendEnforceTimes = [...history, now].slice(-200);
@@ -13440,6 +13450,10 @@ const askWaiters = new Map(); // key -> { qq, at }
           recordAttend(true, `attend-${decision.why}`);
           log(`[attend] 跳过唤醒 ${key}（${reason}）：${decision.why}，p=${attend.p}（enforce 已接管）`);
           return;
+        }
+        if (decision.release) {
+          st.attendReleaseTimes = [...allowHistory, now].slice(-500);
+          try { saveSocialV2State(); } catch (error) { log('[attend] 保存放行计数失败：', error?.message ?? error); }
         }
       }
     }

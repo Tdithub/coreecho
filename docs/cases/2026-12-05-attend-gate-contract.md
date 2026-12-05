@@ -32,8 +32,20 @@
 ## 验证
 
 - 文档：`Select-String '## 12. 唤醒节律'` 命中；§12.6 表格里的数字与 `sim-attend-day.mjs` 输出一致（A 36/9.3%、C 251/64.5%、D==E）。
-- 代码一致性（待办）：按 §12.7 改完 `src/attend-gate.js` 后，`scripts/test-attend-enforce.mjs` 应有三条新断言——定时器不得越过 act 线、静音不受配额影响、放出满额后仍拦。
-- 回归：`npm run test:audit`。
+- 代码对齐（2026-12-05 23:45 已做，见下节）。
+
+## 对齐：把 §12.7 四条落进代码
+
+| 契约 | 代码 | 关键取舍 |
+| --- | --- | --- |
+| 规则 1 定时器不算信号 | `decideAttendEnforcement` 的 `lowValue = verdict !== 'act' && !direct && !owner && !noteworthy` | 不再用 p 阈值判低价值：`tick 0.15 + gap 满分 0.10 = 0.25` 正好卡在旧 `enforceBelow` 上，判「严格小于」等于把静默 ≥10 分钟的定时提前整片放行 |
+| 规则 2 静音优先 | `quietHit` 分支提到 `allow-cap-*` 之前；静音对全部 `TIMER_REASONS` 生效，不再依赖 `quietHours.also` 逐个列 | 配额是白天的预算，不是夜里放行的借口（模拟里 D==E 就是这条被违反的直接证据） |
+| 规则 3 配额=放出上限 | 新字段 `enforceMaxAllowPerHour / enforceMaxAllowPerDay`，计数 `st.attendReleaseTimes`（放行时刻），`decision.release` 交给调用方记账 | 旧 `enforceMaxPerHour/MaxPerDay` 兼容映射（语义从「拦几次」变「放几次」），配置里出现旧名时启动告警一次 |
+| 硬触发豁免 | `direct/owner/noteworthy` 与 `verdict==='act'` 在低价值判断里结构上排除 | 与 §12.3 一致；`replyCheck` 仍不在 `enforceReasons` 里，属于「有人在等」不动 |
+
+对齐后实测（`node scripts/attend-replay.mjs --since 2026-11-20`）：拦 38 条 · 6 天 · 日均 6.3 · 放行低价值 104 条；去向 `verdict-act=862 / reason-not-enforced=254 / just-woke=69`。
+
+测试：`node scripts/test-attend-enforce.mjs` **11/11**（新增：`maybe` 也算低价值、静音对 `replyCheck` 同样生效、放满额后仍拦、旧字段名映射）、`test-attend-gate.mjs`、`test-attend-replay.mjs` 全绿；`npm run test:audit` 见提交说明。
 
 ## 影响面
 
