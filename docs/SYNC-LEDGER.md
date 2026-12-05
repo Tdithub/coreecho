@@ -19,3 +19,4 @@
 | 2026-12-05 16:34 | pc | d0a9021 | 已对齐 | 对账轮收尾：清单/guard/handoff 三笔已推，两边都基于 d0a9021 |
 | 2026-12-05 16:48 | pc | d1a737b | 已对齐 | 两侧同步框架上线（sync:status / 台账 / 指南 / 12 条自测），已推 origin/main |
 | 2026-12-05 18:46 | pc | b40d5bf | 已对齐 | 由 sync:status --mark 记录 |
+| 2026-12-05 19:14 | pc | 02bfbc9 | 已对齐 | 由 sync:status --mark 记录 |
