@@ -196,6 +196,27 @@ check('台账不存在时 --mark 拒绝（不偷偷造文件）', () => {
   assert.equal(fs.existsSync(path.join(dir, 'docs', 'SYNC-LEDGER.md')), false);
 });
 
+check('--mark 记的是本机时间（`toISOString` 的 UTC 差 8 小时坑）', () => {
+  const dir = makeRepo();
+  fs.mkdirSync(path.join(dir, 'docs'), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, 'docs', 'SYNC-LEDGER.md'),
+    '# x\n\n| 时间 | 侧 | 跟到的提交 | 动作 | 备注 |\n| --- | --- | --- | --- | --- |\n',
+  );
+  execFileSync(process.execPath, [SCRIPT, '--mark', 'phone'], { cwd: dir, encoding: 'utf8' });
+  const row = fs
+    .readFileSync(path.join(dir, 'docs', 'SYNC-LEDGER.md'), 'utf8')
+    .split(/\r?\n/)
+    .find((line) => line.startsWith('| 20'));
+  const stamp = row.split('|')[1].trim();
+  const now = new Date().toLocaleString('sv-SE', { hour12: false }).slice(0, 16);
+  assert.equal(stamp.slice(0, 10), now.slice(0, 10), `日期不符：${stamp} vs ${now}`);
+  const diffMinutes = Math.abs(
+    Date.parse(stamp.replace(' ', 'T')) - Date.parse(now.replace(' ', 'T')),
+  ) / 60000;
+  assert.ok(diffMinutes <= 2, `时间差了 ${diffMinutes} 分钟（多半是写成 UTC 了）：${stamp} vs ${now}`);
+});
+
 const failed = results.filter(([ok]) => !ok).length;
 console.log(`\nAudit: ${results.length - failed}/${results.length} 通过${failed ? `，${failed} 条失败` : ''}`);
 process.exit(failed ? 1 : 0);

@@ -126,7 +126,8 @@ function mark(side) {
   const head = short(git(['rev-parse', 'HEAD']));
   const behind = Number(git(['rev-list', '--count', 'HEAD..origin/main'], { allowFail: true }) ?? 0);
   const action = behind > 0 ? '待拉取' : '已对齐';
-  const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
+  // 台账时间用**本机时区**：toISOString() 是 UTC，写进去会比本地少 8 小时，对账时容易误判先后。
+  const stamp = new Date().toLocaleString('sv-SE', { hour12: false }).slice(0, 16);
   if (!fs.existsSync(LEDGER)) {
     console.error(`[sync-status] 台账不存在：${LEDGER}`);
     process.exit(2);
