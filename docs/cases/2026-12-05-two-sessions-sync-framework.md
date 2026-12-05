@@ -35,16 +35,17 @@
 ## 修法
 
 - 新增 `scripts/sync-status.mjs`：`collect({offline})` 用 `git status --porcelain -uall`；`parseLedger` 只认 `| 20` 开头的行；`mark(side)` 只认 `pc`/`phone`，台账缺失直接拒绝（不偷偷造文件）；退出码 0/1/2。
-- 自测抓到两个真 bug（都已修，各留一条断言钉住）：
+- 自测抓到三个真 bug（都已修，各留一条断言钉住）：
   1. **`-uall`**：不带它时 git 把整个未跟踪目录折叠成 `?? src/`，分类退化成 `other`。
   2. **整段 `trim()`**：`git status --porcelain` 首行形如 ` M path`，第一位是状态空格；早期实现把整段 stdout `.trim()` 了，首行少一个字符（`src/bridge.js` → `rc/bridge.js`），分类从 `landing` 掉到 `other`。现在 `git()` 支持 `{trim:false}`，只去行尾 `\r`。
+  3. **台账时间写成 UTC**：`toISOString()` 让 `16:48` 记成 `08:48`，差 8 小时会让「谁先谁后」错读；改 `toLocaleString('sv-SE', {hour12:false})`（恰好 `YYYY-MM-DD HH:mm`）。
 - 新增 `docs/SYNC-LEDGER.md`（表头 + 首行对齐记录）、`docs/guides/TWO-SESSIONS-SYNC.md`（分工、每轮动作、退出码表、撞车与回滚、运行时数据为什么不走 git）。
 - `package.json` 加 `"sync:status"`；`scripts/test-audit.mjs`（硬编码清单，新脚本不会自动入列）在 `test-scene-tool-gate.mjs` 后挂 `test-sync-status.mjs`。
 - 回滚：删三个新文件 + 两处清单/脚本行即可，零运行时依赖。
 
 ## 验证
 
-- 自动化：`node scripts/test-sync-status.mjs` → **12/12 通过，exit 0**（分类 4 条（含首行空格回归）、ahead/behind/退出码 4 条、撞车 2 条、`--mark` 2 条；全部在 `os.tmpdir()` 的临时 git 仓库里跑，`--offline`，不联网、不碰本仓）。
+- 自动化：`node scripts/test-sync-status.mjs` → **13/13 通过，exit 0**（分类 5 条（含首行空格回归）、ahead/behind/退出码 4 条、撞车 2 条、`--mark` 3 条（含本机时间回归）；全部在 `os.tmpdir()` 的临时 git 仓库里跑，`--offline`，不联网、不碰本仓）。
 - 失败路径（看得见 + 可行动）：`behind>0` → 退出码 1 + 「先 fetch/rebase」；两侧都脏 → 退出码 1 + 「先沟通，同文件以先推者为准」；`--mark` 写错侧 → exit 2 且不落盘；台账缺失 → exit 2 且不造文件。
 - 集成：`npm run test:audit` 全绿（见提交时的输出）。
 - 没验证到的：手机侧真实 clone 上的行为（本机只有一台）；台账并发写（两侧同时 `--mark` 会各自追加，`--mark` 已按「追加、不重排」实现，但未做文件锁）。
