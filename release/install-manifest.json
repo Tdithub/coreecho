@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "version": "1.3.0",
   "source": "git:HEAD",
-  "generatedAt": "2026-12-05T11:14:12.194Z",
+  "generatedAt": "2026-12-05T11:14:32.297Z",
   "files": {
     ".gitattributes": "4a05edd661bab4a7110f9562a2508c745a0551e57924bf7e1453baf2b1d0b084",
     ".gitignore": "23025612fea4b763bd9c43df3854ba2f99fcc43722423e8691d1d0f8b9f44cbd",
@@ -61,7 +61,7 @@
     "docs/RELEASE.md": "1b081174671b400ef3bdb21b9c7eee2389028ff58671e63eadc5686305f0e229",
     "docs/RISK_REGISTER.md": "383d556a766a60f11a71a813d9fa2edc4f446f880110370e3a0baf9d6ce48ed8",
     "docs/ROADMAP.md": "d424b2db92b62293c2a3117473a5b47c873bb325c9856ecefe8f82e75081b90b",
-    "docs/SYNC-LEDGER.md": "fd39fdd0d38c3bcfa335e12335e94e538d5145ed14b13e5437ce79a8f3896c2f",
+    "docs/SYNC-LEDGER.md": "6e4af1f4a5412540d1d1f14d32a2d55f46e57422a448758f6e1539a6ad825f24",
     "docs/TESTING-CHECKLIST.md": "4513904d757bfcd75415e19b242cc47e9ed6ea1c25e268dac9ceb8f06efc6bb1",
     "docs/TOKEN-OPTIMIZATION-PROGRESS.md": "1fbb6555e2f71e824365577a09d731806c85e33b5386168f8a81e97d1f49a303",
     "docs/VOICE-PACKS.md": "6c08406ba92019d2fb67a7cf64065ace2702d3521bd79f13cb6d7d1f4aee19fc",
