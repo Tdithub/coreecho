@@ -92,7 +92,7 @@ archive 层 已忘 → 归档 JSONL，不注入不检索
 import { recordDegradation } from './degradation-log.js?rev=20261204-v13';
 // 向量召回/embedding 的 catch 里：
 if (err?.code === 'vector.model-space-mismatch') {
-  recordDegradation(STATE_DIR, { kind: 'embedding-model-space-mismatch', detail: String(err?.message ?? '') }, fs);
+  recordDegradation(COREECHO_DIR, { kind: 'embedding-model-space-mismatch', detail: String(err?.message ?? '') }, fs);
 }
 ```
 
@@ -100,9 +100,18 @@ if (err?.code === 'vector.model-space-mismatch') {
 
 ```js
 // OOM / 疑似密钥泄露 / 正则死循环 / 崩溃循环处，记高危事件：
-recordDegradation(STATE_DIR, { kind: 'oom', detail: '...' }, fs);   // kind ∈ HIGH_RISK_KINDS
+recordDegradation(COREECHO_DIR, { kind: 'oom', detail: '...' }, fs);   // kind ∈ HIGH_RISK_KINDS
 // emergencyState 窗口内高危事件数 ≥ highRiskThreshold(默认3) 即自动熔断
 ```
+
+> **目录陷阱（照抄必踩）**：降级日志写入/读取目录必须一致，都是 `COREECHO_DIR`
+> （`path.join(DSH_HOME, 'coreecho')`）。**照抄 `STATE_DIR` 会导致 `recentDegradations` 读到空数组、
+> `emergencyState` 的 autoTrip 恒 0**。bridge 里已有 `noteDegradation()` 包装（限速+脱敏+写 COREECHO_DIR+绝不抛），
+> 优先用它，别自己拼 `recordDegradation`。
+
+> **regex-loop 已登记未接线**：`regex-loop` 在 `HIGH_RISK_KINDS` 与 `DEGRADATION_KINDS` 都登记为高危，
+> 但全仓还没有「正则死循环检测点」去写它（OOM/sensitive-leak/crash-loop 三类已接，正则兜底循环的检测还没建）。
+> 这是**待建检测点**，不是接线漏项——检测点本身（防灾难回溯）还没实现；留着这个 kind 是对的，别删。
 
 ### 4.3 边④编码的 relationTier / likingNet 注入
 
