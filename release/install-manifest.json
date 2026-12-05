@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "version": "1.3.0",
   "source": "git:HEAD",
-  "generatedAt": "2026-12-05T12:15:25.847Z",
+  "generatedAt": "2026-12-05T13:51:52.936Z",
   "files": {
     ".gitattributes": "4a05edd661bab4a7110f9562a2508c745a0551e57924bf7e1453baf2b1d0b084",
     ".gitignore": "23025612fea4b763bd9c43df3854ba2f99fcc43722423e8691d1d0f8b9f44cbd",
@@ -55,7 +55,7 @@
     "docs/DESKTOP-PET-PROPOSAL.md": "c91593c4fbca570d546dd611858d0051323308024c732cebe4aa554a643edc8d",
     "docs/FOLDER_MAP.md": "8425768647f06c7a525ecd9dcf5985304743cc5a617716ca281e45ebd277128e",
     "docs/OPTIMIZATION-BACKLOG.md": "a07fad608a7e6c1181a1e3e2be569e15ef9846982c6eed18e726aa99b100f338",
-    "docs/PITFALLS.md": "18b7dde39c93fa025281d5e6c061410d0aeddde3b972875d0a7142224d412be5",
+    "docs/PITFALLS.md": "ceb005f287a95c4ea7e6e4d40bad21bc7b16bd663262884747084398d0597606",
     "docs/README.md": "88cf008eb571e8bd82c702c64190c51e7f1089645def8f60c73ce4f00b0b5643",
     "docs/RELEASE-QUEUE.md": "66e15378014b74044bbcc10184253cf8c93739be04fa132bec4fca34798ee0b9",
     "docs/RELEASE.md": "1b081174671b400ef3bdb21b9c7eee2389028ff58671e63eadc5686305f0e229",
