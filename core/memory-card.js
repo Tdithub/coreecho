@@ -5234,8 +5234,21 @@ export function readPromptBlock(paths, platform) {
   }
 }
 
+// [localpatch:status-render-cache] 维护成本增量化：memoryCardStatus 每轮都要渲染 3 份（full+qq+bili），
+// 但卡内容没变时结果不变——按 updatedAt + 条数 + 配置 + 日期缓存，跨 tick 复用（上限 8 份）。
+const statusRenderCache = new Map();
+
 export function memoryCardStatus(card, config = {}, now = Date.now()) {
   const cfg = normalizeMemoryCardConfig(config);
+  const cacheKey = [
+    card?.updatedAt ?? '',
+    card?.records?.length ?? 0,
+    cfg.maxChars, cfg.warnChars,
+    cfg.injectMaxChars?.qq ?? '', cfg.injectMaxChars?.bili ?? '',
+    todayKey(now),
+  ].join('|');
+  const cached = statusRenderCache.get(cacheKey);
+  if (cached) return cached;
   const full = renderMemoryCard(card, { config: cfg, full: true, now, learn: false });
   const chars = full.length;
   const unlimited = cfg.maxChars === 0;
@@ -5258,7 +5271,7 @@ export function memoryCardStatus(card, config = {}, now = Date.now()) {
     if (record.isInitial) counts.initial += 1;
     if (record.firstMet) counts.firstMet += 1;
   }
-  return {
+  const status = {
     chars,
     maxChars: cfg.maxChars,
     warnChars: cfg.warnChars,
@@ -5281,6 +5294,9 @@ export function memoryCardStatus(card, config = {}, now = Date.now()) {
     alert: { ...card.alerts },
     stats: { ...card.stats },
   };
+  if (statusRenderCache.size >= 8) statusRenderCache.delete(statusRenderCache.keys().next().value);
+  statusRenderCache.set(cacheKey, status);
+  return status;
 }
 
 /** 维护后写盘：json + 人看的 md + QQ/B站 两份注入块。原子写，失败不覆盖旧文件。 */

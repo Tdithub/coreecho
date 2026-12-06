@@ -960,6 +960,16 @@ test('遗忘→可见性：只滤 forgotten，保留 fading/unconscious；off �
   assert.ok(on.every((r) => r.forgetState !== 'forgotten'), 'on 后不应有 forgotten');
 });
 
+test('memoryCardStatus 渲染缓存：卡没变时复用同一结果（不重复渲染）', () => {
+  const card = createEmptyCard(NOW);
+  card.updatedAt = new Date(NOW).toISOString();
+  addMemoryRecord(card, { source: 'qq-owner', platform: 'qq', scope: 'qq', text: '缓存测试', isOwner: true, conversationKey: 'private:10001' }, CFG, NOW);
+  const a = memoryCardStatus(card, CFG, NOW);
+  const b = memoryCardStatus(card, CFG, NOW);
+  assert.equal(a, b, '未变化的卡应命中缓存，返回同一对象');
+  assert.equal(a.counts.total, 1);
+});
+
 test('主动抑制：用回避动机 Avo 而不是强度 I；joy 不抑制、fear 高抑制', () => {
   const card = createEmptyCard(NOW);
   addMemoryRecord(card, {
