@@ -451,6 +451,11 @@ ctx.get('coreecho') = {
 | C3 | **低故障率** | 解析失败率 < **1%**，且 bridge.log 观察期内 `[core-wiring]` 失败 ≤ **2 次** | report 的 C3 行 + 日志 |
 | C4 | **决策合理**（人工） | 抽样 **20 条**，decision 与 message 语义匹配率 ≥ **90%**（无明显误判：负面消息判「趋近」、亲昵判「回避」等） | report 的 C4 样本 |
 
+> 2026-12-06 第二次校正（C2 拆成两半看）：C2 里的「语气非 neutral ≥ 10%」测的是 **`core/affect.js` 的 `TONE_TABLES`**
+> （两字词记 2 分、`bestScore < 2` 判 neutral），由 `affectPromptLine` **独立注入**，点火只翻 `memoryCard.core`、不动这张词表 ——
+> 拿它拦点火等于拿 A 系统的指标拦 B 系统。实测 869 条里非 neutral 仅 2.5%（22/869）。
+> 因此 C2 **只保留「decision 出现 ≥ 2 种取值」作为门禁**（实测 3 种），语气一项降为报告项；词表本身的调优另案。
+
 **翻转动作**：`~/.dsh/coreecho/config.json` 的 `memoryCard.core` 从 `{ shadow: true }` 改成 `{ enabled: true }`（改前备份）。
 翻转后仍需回头校准阈值，尤其 C1 的 500 条 / C2 的 10% 这两个拍脑袋值。
 
