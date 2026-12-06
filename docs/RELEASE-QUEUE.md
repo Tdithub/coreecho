@@ -26,8 +26,9 @@
   所以真机上她说话一个字都不会变；变的只是影子日志多两列、以及**将来**点火后注入的那一行不再撒谎。
   核心模块版本号（PREDICT_AFFECT_VERSION 3 / CORE_TERMINAL_VERSION 6 / CORE_SHADOW_VERSION 3）属内部契约，不是对外 API。
 - case：[docs/cases/2026-12-06-core-evidence-gate.md](cases/2026-12-06-core-evidence-gate.md)
-- 新增坑：**PITFALLS #151**（JSDoc 里写 `eValence*/eIntensity` 的 `*/` 提前闭合块注释 → 整个 core 模块语法错、8 个测试连坐）／
-  **PITFALLS #152**（用 0.5 当「无数据」哨兵 → `Vp >= Vn` 对 `0 >= 0` 恒真，48.6% 样本误判「趋近」）。
+- 新增坑：**PITFALLS #152**（JSDoc 里写 `eValence*/eIntensity` 的 `*/` 提前闭合块注释 → 整个 core 模块语法错、8 个测试连坐）／
+  **PITFALLS #153**（用 0.5 当「无数据」哨兵 → `Vp >= Vn` 对 `0 >= 0` 恒真，48.6% 样本误判「趋近」）。
+  注：本批提交信息里写的是 #151/#152 —— 合并 `origin/main` 时上游同批也新增了一条 #151（DSH 探活防抖），故编号顺延为 #152/#153。
 - 改了什么：
   1. `core/predict-affect.js`（v2→v3）：三处 early return 补 `affectMass: 0`；聚合段累加「带情绪分量的权重占比」
      `affectMass = Σ lw[vp>0 || vn>0] / total`（用**调完光环之后**的 vp/vn 判，避免把光环算成情绪证据）；
@@ -60,7 +61,7 @@
 改了哪些文件：core/predict-affect.js（v2→v3：affectMass + decide 无证据短路）、
   core/core-terminal.js（v5→v6：evidenceCount/affectMass 透传 + 三态措辞 + 影子 v3）、
   scripts/summarize-core-shadow.mjs（证据分档 + 「零证据却判趋近」计数）、4 个测试文件、
-  docs/cases/2026-12-06-core-evidence-gate.md + README 行 + PITFALLS #151/#152、
+  docs/cases/2026-12-06-core-evidence-gate.md + README 行 + PITFALLS #152/#153、
   全仓 rev 字面量 20261204-v13 → 20261206-v14（111 文件 343 处，docs/ 历史记录未动）。
 测过什么：npm run test:audit 286/299（13 跳过）exit 0；test-predict-affect 36/36、test-core-terminal 25/25、
   test-core-wiring / test-core-rev-sync / test-emotion-reactivation 全绿；真实 871 行影子重算 趋近 551→128、观望 288→711。

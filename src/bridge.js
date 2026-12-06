@@ -4256,10 +4256,18 @@ async function main() {
   };
   const checkDsh = async () => {
     let ok = false;
-    try {
-      await api.settings.describe({});
-      ok = true;
-    } catch {}
+    // [localpatch:dsh-probe-debounce] 实测：DSH 侧每 60 秒有一段 ~13 秒的满载（每秒 1 核），
+    //   期间 `/api/settings` 单次 RPC 会超时。原先「一次失败就翻 dshReady=false」，
+    //   于是日志每 60 秒刷一行「⚠️ DSH 不可用」、发送路径跟着走排队分支（115 次/2 小时）。
+    //   现在重试两次（各等 1 秒），三次都失败才认定不可用——抖动不该被当成宕机。
+    for (let attempt = 0; attempt < 3 && !ok; attempt += 1) {
+      try {
+        await api.settings.describe({});
+        ok = true;
+      } catch {
+        if (attempt < 2) await new Promise((resolve) => { setTimeout(resolve, 1000); });
+      }
+    }
     if (ok) {
       await refreshMode();
       // DSH 起来后拉一次 preset 清单；DSH 重启（dshReady 由 false 变 true）时再拉一次。
