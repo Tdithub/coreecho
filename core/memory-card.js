@@ -4532,6 +4532,20 @@ export function selectVisibleRecords(card, { platform = 'qq', config = {}, conve
   return visibleFor(card, platform, cfg, conversationKey, runtimeSharing);
 }
 
+/**
+ * [localpatch:forgotten-visibility] 遗忘→可见性的口径：哪些记录「真该从注入块消失」。
+ * 只认 forgetState==='forgotten' 或 clarity==='forgotten'；fading（正在淡忘）与
+ * unconscious（压抑，靠 intrude 闯入召回）都保留——一刀切滤掉会断「突然想起来」的回路。
+ */
+export function isForgottenForVisibility(record) {
+  return record?.forgetState === 'forgotten' || record?.clarity === 'forgotten';
+}
+
+/** 数一下：这批记录里有多少会被「遗忘→不可见」过滤掉（shadow 观测用，纯计数不改行为）。 */
+export function countForgottenVisible(records) {
+  return (Array.isArray(records) ? records : []).filter(isForgottenForVisibility).length;
+}
+
 function visibleFor(card, platform, cfg, conversationKey = '', runtimeSharing = {}) {
   const current = String(conversationKey ?? '').trim();
   const currentGroup = /^group:(\d+)$/.exec(current)?.[1] ?? '';
@@ -4541,6 +4555,11 @@ function visibleFor(card, platform, cfg, conversationKey = '', runtimeSharing = 
   const sharing = { ...(cfg.sharing ?? {}), ...(runtimeSharing ?? {}) };
   const allowedGroups = allowedGroupIdsFor(current, sharing);
   return card.records.filter((record) => {
+    // [localpatch:forgotten-visibility] 遗忘→不可见（'on' 才滤；off/shadow 不滤）。
+    // 完整卡（platform='all'）给管理员看，保留全部，不受 visibility 影响。
+    if (cfg.forgetting?.visibility === 'on' && platform !== 'all' && isForgottenForVisibility(record)) {
+      return false;
+    }
     // [localpatch:quarantine] 待审隔离区的记录不进注入块（完整卡给管理员看仍保留）。
     if (record.quarantined === true) return platform === 'all';
     // 完整卡（platform='all'）保留敏感条目供管理员查看；注入提示词的 QQ / B站 两版都排除。

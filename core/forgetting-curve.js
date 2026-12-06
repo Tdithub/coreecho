@@ -107,6 +107,14 @@ export const DEFAULT_FORGETTING_CONFIG = Object.freeze({
    * （落一行到 forgetting-shadow.jsonl），不碰任何记录字段、不改检索排序。
    */
   shadow: false,
+  /**
+   * [localpatch:forgotten-visibility] 遗忘→可见性：forgotten 记录要不要从注入块消失。
+   *   'off'（默认）→ 现状：forgotten 只降序、不消失；
+   *   'shadow'     → 仍不滤，供调用方用 countForgottenVisible 观测「若过滤会少几条」；
+   *   'on'         → 真滤：forgetState==='forgotten' 或 clarity==='forgotten' 不进注入块
+   *                  （fading / unconscious 一律保留——unconscious 靠 intrude 闯入召回，滤了回路就断）。
+   */
+  visibility: 'off',
   mode: 'exp', // 'exp' | 'power'
   /**
    * [localpatch:v27-recharge-gate] 设计稿 v27 §22（一年尺度校准）：检索回冲只对
@@ -203,6 +211,7 @@ export function normalizeForgettingConfig(input) {
   return {
     enabled: raw.enabled !== false,
     shadow: raw.shadow === true,
+    visibility: ['off', 'shadow', 'on'].includes(raw.visibility) ? raw.visibility : 'off',
     mode: raw.mode === 'power' ? 'power' : 'exp',
     lambda0: num(raw.lambda0, d.lambda0, 0, 0.2),
     rhoLam: num(raw.rhoLam, d.rhoLam, 0, 10),

@@ -14,6 +14,7 @@ import {
   resolveMemoryCardPaths, scoreMemory, shouldNotifyOwner, targetClarity, zeroNeutralValence,
   refreshForgetting, refreshIntrusion, computeWeight0, applySatiationScale, addPeakEndAndRetrieval, parseEmotionJudge, importMemory, touchMemories,
   saveMemoryCardOutputs,
+  selectVisibleRecords, isForgottenForVisibility, countForgottenVisible,
   markMemory, unmarkMemory, taggedMemories,
 } from '../src/memory-card.js';
 import { refreshSchemas } from '../src/schema.js';
@@ -930,6 +931,32 @@ test('加性效果层：峰终 + 检索回冲 由 addPeakEndAndRetrieval 统一�
   const ew = { peakEnd: { enabled: true, deltaPeak: 0.3, epsEnd: 0.2 } };
   const got = addPeakEndAndRetrieval({ weight: 1.5, emotionHistory: [{ I: 0.2 }, { I: 0.8 }] }, ew);
   assert.ok(Math.abs(got - 1.9) < 1e-9, `峰终应加到 1.9，实际 ${got}`);
+});
+
+test('遗忘→可见性：只滤 forgotten，保留 fading/unconscious；off 不滤、on 才滤', () => {
+  // 口径：forgetState==='forgotten' 或 clarity==='forgotten' 才算「该消失」
+  assert.equal(isForgottenForVisibility({ forgetState: 'forgotten' }), true);
+  assert.equal(isForgottenForVisibility({ clarity: 'forgotten' }), true);
+  assert.equal(isForgottenForVisibility({ forgetState: 'fading' }), false, 'fading 正在淡忘，不该滤');
+  assert.equal(isForgottenForVisibility({ forgetState: 'unconscious' }), false, 'unconscious 靠闯入召回，不该滤');
+  assert.equal(isForgottenForVisibility({ forgetState: 'active' }), false);
+
+  const card = createEmptyCard(NOW);
+  const base = { source: 'qq-owner', platform: 'qq', scope: 'qq', isOwner: true, isPrivate: true, direct: true, senderId: '10001', conversationKey: 'private:10001' };
+  addMemoryRecord(card, { ...base, text: '已经忘掉的一件事' }, CFG, NOW);
+  addMemoryRecord(card, { ...base, text: '正在淡忘的一件事' }, CFG, NOW);
+  addMemoryRecord(card, { ...base, text: '压抑的一段' }, CFG, NOW);
+  card.records[0].forgetState = 'forgotten';
+  card.records[1].forgetState = 'fading';
+  card.records[2].forgetState = 'unconscious';
+  assert.equal(countForgottenVisible(card.records), 1, '只有 forgotten 计入');
+
+  // off（默认）不滤；on 才滤掉 forgotten
+  const off = selectVisibleRecords(card, { platform: 'qq', config: { forgetting: { visibility: 'off' } }, conversationKey: 'private:10001' });
+  assert.equal(off.length, 3, 'off 不滤，3 条都在');
+  const on = selectVisibleRecords(card, { platform: 'qq', config: { forgetting: { visibility: 'on' } }, conversationKey: 'private:10001' });
+  assert.equal(on.length, 2, 'on 只滤 forgotten，剩 fading + unconscious');
+  assert.ok(on.every((r) => r.forgetState !== 'forgotten'), 'on 后不应有 forgotten');
 });
 
 test('主动抑制：用回避动机 Avo 而不是强度 I；joy 不抑制、fear 高抑制', () => {
