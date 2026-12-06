@@ -201,6 +201,9 @@ const allowed = toolsForScene(flow.scene, allTools);  // 纯模块已就绪，�
 ✅ 一年多模拟测试 + 舍入陷阱修复
 ⬜ 发版验证矩阵（发版时按 docs/RELEASE.md 一·六 填环境）
 ⬜ 桌宠前端（等做出来再接 Agent 工具层）
+⚠️ 七因子 attention 双实现（未对齐）：brainline.js 内部一套（attnTheta=0.4 + 滞回带），
+   attention-gate.js 又一套（ATTN_THETA=0.5，纯模块未接线）。权重一样、阈值漂着——
+   接线前要定「谁当 §9 短时记忆门控的唯一实现」+ 阈值统一，否则同一事件会被判两遍。
 ```
 
 ---
