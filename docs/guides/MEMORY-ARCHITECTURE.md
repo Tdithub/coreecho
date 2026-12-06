@@ -76,6 +76,12 @@
 - ✅「检索期」调偏置：liking 五通路（检索/决策/光环/抑制/经R）。
 - ✅「编码期」按身份+好感调制 A/I/R：`core/memory-card.js` `encodeModulation`（R↑亲近 / A↑威胁），
   输入 `relationTier`/`likingNet` 由宿主前置注入（`applyInboxPerson` + `personOf` + `relationContext`），默认关。
+- ✅ **weight 效果层统一模型**（2026-12-06 收口）：
+  `weight = computeWeight0(I/A/R) × satiationScale + peakEnd + retrievalBoost`
+  （纯 W0 → satiation 乘 → 峰终/回冲 加）。三个重算点（好感重算 `refreshAffectWeights` / 情绪淡出
+  `refreshEmotionFade` / 模型重判 `refineEmotionWeights`）**必须**走 `addPeakEndAndRetrieval` 统一回乘；
+  satiationScale / retrievalBoost 是持久字段（随遗忘衰减），**任何新加的效果层都要进这个入口**，
+  否则会被重算点从零覆盖抹掉（satiation/peakEnd/回冲 都踩过这个坑）。
 
 ## 6. 检索分层 —— 稳定层恒定，近期层按需（防近因偏差） ✅
 
