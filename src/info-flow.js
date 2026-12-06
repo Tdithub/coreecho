@@ -18,7 +18,7 @@ export const INFO_FLOW_VERSION = 1;
  * @param {object} opts { key, platform, message, now, isOwner, relationTier, source, conversationKey }
  * @returns { scene, personaScene, decision, time, source, message }
  */
-export function resolveInfoFlow({ key = '', platform = '', message = '', now = Date.now(), isOwner = false, relationTier = 0, source = '' } = {}) {
+export function resolveInfoFlow({ key = '', platform = '', message = '', now = Date.now(), isOwner = false, relationTier = 0, source = '', conversationKey = '' } = {}) {
   const k = String(key ?? '');
   const scene = resolveScene({
     key: k,
@@ -37,6 +37,8 @@ export function resolveInfoFlow({ key = '', platform = '', message = '', now = D
     time: Number(now) || Date.now(),
     source: String(source ?? platform ?? ''),
     message: String(message ?? ''),
+    // 会话标识：供 trace / 下游按会话归集（文档承诺过，之前签名漏接）。
+    conversationKey: String(conversationKey ?? k ?? ''),
   };
 }
 

@@ -37,6 +37,7 @@ import { createQqAdapter } from '../surface/adapters/qq.js';
 import { createAgent } from '../src/agent-runtime.js?rev=20261206-v14';
 import { discoverLocalModels, buildLocalComplete } from '../src/local-models.js?rev=20261206-v14';
 import { composeDecisionTrace } from '../src/decision-trace.js?rev=20261206-v14';
+import { resolveInfoFlow } from '../src/info-flow.js?rev=20261206-v14';
 
 const TICK_INTERVAL_MS = 60 * 1000;
 const LOG_MAX_BYTES = 5 * 1024 * 1024;
@@ -265,12 +266,28 @@ async function main() {
     const adapter = surface === 'pet'
       ? createPetAdapter({ log, send: live ? (text, opts) => sendToCoo(text, opts) : null })
       : createQqAdapter({ log });
+    // [localpatch:info-flow] 信息流解析：把 envelope 解析成 场景+安全+人格场景（不再硬编码 venue）。
+    // 桌宠是私域一对一：isOwner 恒真、relationTier 恒 4（主人）。
+    const flowOf = (envelope) => resolveInfoFlow({
+      key: String(envelope?.context?.conversationKey ?? ''),
+      platform: surface,
+      message: String(envelope?.text ?? ''),
+      isOwner: true,
+      relationTier: Number(envelope?.relation) || 4,
+      source: surface,
+    });
     const surfaceRt = createSurfaceRuntime({
       adapter,
       readEvents: () => brainline.recent({ surface, limit: 20 }),
       decide: agent
         ? async (envelope) => {
-            const verdict = runtime.decide(envelope);
+            const flow = flowOf(envelope);
+            // 把 info-flow 的场景/安全/人格场景喂给终端（venue 用隐私档，scene/security 进 context 供 trace/下游）。
+            const verdict = runtime.decide({
+              ...envelope,
+              venue: flow.scene?.privacy ?? envelope?.venue ?? 'private',
+              context: { ...(envelope?.context ?? {}), scene: flow.scene, security: flow.decision, personaScene: flow.personaScene },
+            });
             try {
               const out = await agent.run(String(envelope?.text ?? '').trim() || '', {
                 memories: Array.isArray(verdict?.memories) ? verdict.memories : [],
@@ -281,7 +298,7 @@ async function main() {
               // [localpatch:decision-trace] 决策链 trace：把 感知→世界模型→行动 的依据收成一份，落一行可回放。
               try {
                 const trace = composeDecisionTrace({
-                  scene: { venue: 'private', platform: surface },
+                  scene: flow.scene ?? null,
                   perceive: verdict ?? null,
                   cognize: out?.cognition ?? null,
                   wake: null, // decideWake 未接进桌面 surface，暂空
@@ -293,7 +310,14 @@ async function main() {
             } catch (e) { log(`[agent] decide 失败：${e?.message ?? e}`); }
             return verdict;
           }
-        : (envelope) => runtime.decide(envelope),
+        : (envelope) => {
+            const flow = flowOf(envelope);
+            return runtime.decide({
+              ...envelope,
+              venue: flow.scene?.privacy ?? envelope?.venue ?? 'private',
+              context: { ...(envelope?.context ?? {}), scene: flow.scene, security: flow.decision, personaScene: flow.personaScene },
+            });
+          },
       dryRun: !live,
       log,
     });
