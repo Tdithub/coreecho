@@ -6,6 +6,7 @@
 
 | 日期 | 案例 | 一句话 | 版本 |
 | --- | --- | --- | --- |
+| 2026-12-06 | [一年压力仿真：365 天会不会失控](2026-12-06-year-stress.md) | 离线跑满一年（10 条/天）：条数 3602、W50 掉到 0.0054、75% 进 forgotten，但注入块稳定在 1.9–2.1k（上限 4.2k）、tier active 恒定 ~200、三决策都有。三处真问题：① 实际衰减是 **3%/天**（遗忘 1% + 睡眠巩固 2%，半衰期 23 天而非文档的 69 天）；② `visibleFor` 不看过 `forgetState`，遗忘的记录照样进召回（visible 3043）；③ 维护成本在 5000 条时一轮 20–40 秒，60 秒 tick 撑不住。另：`satiationScale`/`retrievalBoost` 不在 `normalizeRecord` 白名单，load→save 抹掉（不变式 FAIL 钉住） | 未发布 |
 | 2026-12-06 | [cognition 点火 + tier 池记账](2026-12-06-cognition-tier-pool.md) | 两个「开了但不算数」的键：`cognition.enabled` 被自己的 `shadow` 挡着（遥测 `cognitionChars` 恒 0，改 `shadow:false` 后 72 字符、【认知】块真进了提示词）；`tier.enabled` 只挂在渲染层、终端仍看全量，且 `tierRecordFilter` 与 `DEFAULT_TIER_CONFIG` 两套默认值（`activeMinW` 1.0 vs 0.5）让 7 天窗口只放行 13.8%。修法：默认值单一真源、窗口改 30d/0.5（放行 97.5%）、fire 遥测加 `poolTotal/poolActive` 先只记账不改行为 | 未发布 |
 | 2026-12-06 | [host 每分钟吃掉一个核 20 秒](2026-12-06-dsh-host-cpu-burn.md) | 「DSH 每隔一分钟卡一次」查到最后不是插件：host 每 60 秒满核 20–25 秒，来自可见页面对大会话的一次全量快照（最小化即降到 0.13 核、停桥接无变化、session 文件零写入）。官方侧问题，本仓库不改代码，缓解 = 不用时最小化 + 长会话收尾 | 未发布 |
 | 2026-12-06 | [点火：11 个开关一次性打开 + 决策账](2026-12-06-core-ignition.md) | 用户 m00648 要求「把没点火的配置打开」，点火前门禁实况 C1 过 / C3 过 / C2 口径有误 / C4 约 13/20 —— 指令跳过前置门，改成「先跑真实链路再拿真实数据判」。翻 11 个键时撞到真机制：`core-line.js` 的 shadow 档强制子引擎全开、fire 档走 `sub()` 默认全关，所以只翻 `enabled:true` 会让 `decision` 恒为 null（注入块只剩图式）。顺带补 `core.telemetry`：fire 路径原本一行不落，点火起就统计不出决策分布，而 §10.4.1 的行为观察期要拿它对照回话 | 未发布 |
