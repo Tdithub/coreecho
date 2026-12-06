@@ -134,5 +134,14 @@ export async function assistant({
     allowedLevels,
     ...(execTool ? { execTool } : {}),
   });
-  return { ...loop, cognition };
+  return {
+    ...loop,
+    cognition,
+    // [localpatch:basis] P2「做了依据」：显式带出「为什么做（purpose）+ 依据哪条记忆（recalled 文本）」，
+    // 供 shadow/审计追「这次工具动作 ↔ 哪条意图/记忆」。只读、不写记忆。
+    basis: {
+      purpose: String(purpose ?? 'answer'),
+      recalled: (cognition?.recalled ?? []).map((t) => String(t ?? '').slice(0, 60)).filter(Boolean),
+    },
+  };
 }

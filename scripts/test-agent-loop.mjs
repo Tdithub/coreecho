@@ -65,3 +65,19 @@ test('assistant 与 cognize 咬合', async () => {
   assert.equal(out.status, 'done');
   assert.ok(out.cognition, '有认知结果');
 });
+
+test('assistant 带 basis：purpose + recalled（做了依据，供审计追意图/记忆）', async () => {
+  const out = await assistant({
+    request: '帮我记一条日记', purpose: 'answer', memories: [], V_cur: 0,
+    complete: async ({ messages }) => (messages.length === 0
+      ? { tool: 'write_diary', args: { text: '今天很开心' } }
+      : { final: '记好了' }),
+  });
+  assert.equal(out.status, 'done');
+  assert.ok(out.basis, '应有 basis 依据');
+  assert.equal(out.basis.purpose, 'answer');
+  assert.ok(Array.isArray(out.basis.recalled), 'recalled 应是数组');
+  // 每条步骤也带着「做了什么」；basis 里是「为什么做 + 依据哪些记忆」。
+  assert.ok(out.steps.length >= 1, '有工具步骤');
+  assert.equal(out.steps[0].tool, 'write_diary');
+});
