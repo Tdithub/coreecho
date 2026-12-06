@@ -475,6 +475,18 @@ ctx.get('coreecho') = {
 > `cognition.enabled`、`tier.enabled`、`emotionWeight` 的 `fade/satiation/peakEnd/spacing/recharge` 五项、
 > `rerank.purpose.enabled`、新增 `memoryCard.brainline`、`core.wakeRhythm.shadow`→`false`。
 
+> **2026-12-06 第三次校正（两条“开了但不算数”的键，用户 m01017 批准）**：
+> ① `memoryCard.cognition.enabled=true` **并没有注入**——`cognition-line.js:95-97` 的 `shadow = cfg.shadow !== false` 把 fire 档拿住了，
+> 实测 `context-telemetry-bridge.jsonl` 里 `cognitionChars` 一直是 0。改 `shadow:false` 后同一条遥测变成 **72 字符**
+> （16:38:01 的 backlog 唤醒），提示词里出现【认知】块；回退就是 `shadow:true`。
+> ② `memoryCard.tier.enabled=true` 只挂在**渲染层**（`core/memory-card.js:4568` 消费 `runtimeSharing.recordFilter`），
+> 终端的 `selectVisibleRecords` 只传 `{ownerPrivateKey}`；且 `memoryCard.tier` 的默认窗口有**两套值**
+> （`src/memory-orchestration.js` 写死 `activeMinW:1.0`，`src/memory-tier.js` 的 `DEFAULT_TIER_CONFIG` 是 `0.5`），
+> 于是 7 天窗口实际只放行 358/2594（13.8%）。本批：默认值统一取 `DEFAULT_TIER_CONFIG`，
+> 配置改 `{activeDays:30, activeMinW:0.5}`（实测放行 2530/2594 = 97.5%），终端**暂不接**过滤，
+> 只把 `poolTotal/poolActive` 记进 fire 遥测（首行 81/81）。下一轮看这两个数再决定要不要把 tier 接进终端。
+> 详见 [`docs/cases/2026-12-06-cognition-tier-pool.md`](cases/2026-12-06-cognition-tier-pool.md)。
+
 **翻转动作**：`~/.dsh/coreecho/config.json` 的 `memoryCard.core` 从 `{ shadow: true }` 改成
 `{ enabled: true, affect: true, venueGate: { enabled: true }, predict: { enabled: true, topK: 3, minSimilarity: 0.15 }, schema: { enabled: true }, liking: { enabled: true } }`（改前备份）。
 翻转后仍需回头校准阈值，尤其 C1 的 500 条 / C2 的 10% 这两个拍脑袋值。

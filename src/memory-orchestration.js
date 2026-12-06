@@ -14,7 +14,7 @@ import { resolvePersonId, pickPersonArchive } from './person-archive.js?rev=2026
 import { securityDecision, recordVisible } from './security-gate.js?rev=20261206-v14';
 import { modulateEmotionByRelation } from './encode-modulation.js?rev=20261206-v14';
 import { composeRetrievalLayers } from './retrieval-layers.js?rev=20261206-v14';
-import { assignMemoryTier, partitionByTier } from './memory-tier.js?rev=20261206-v14';
+import { assignMemoryTier, partitionByTier, DEFAULT_TIER_CONFIG } from './memory-tier.js?rev=20261206-v14';
 
 export const MEMORY_ORCHESTRATION_VERSION = 1;
 
@@ -53,7 +53,16 @@ export function normalizeOrchestrationConfig(input = {}) {
  * vector（低活跃）层留给向量语义检索，archive 层已归档——都不进活跃注入块。
  * 由宿主经 runtimeSharing.recordFilter 注入；默认关（config.memoryCard.tier.enabled）。
  */
-export function tierRecordFilter({ activeDays = 7, activeMinW = 1.0, archiveMaxW = 0.3 } = {}) {
+// [localpatch:tier-defaults-single-source] 默认值必须跟 memory-tier 的 DEFAULT_TIER_CONFIG 同源。
+//   以前这里写死 activeDays=7 / activeMinW=1.0，而 assignMemoryTier 的默认是 7 / 0.5 ——
+//   两套默认值让「同一个开关」在两处判出不同的 active 数（实测同一张 2594 条的卡：
+//   7d/1.0 只有 358 条 active，7d/0.5 是 368 条；且 1.0 把 1583 条 W<1 的记录全踢出候选池）。
+//   改为一律从 DEFAULT_TIER_CONFIG 取值，谁要不同的窗口就在 memoryCard.tier 里显式写。
+export function tierRecordFilter({
+  activeDays = DEFAULT_TIER_CONFIG.activeDays,
+  activeMinW = DEFAULT_TIER_CONFIG.activeMinW,
+  archiveMaxW = DEFAULT_TIER_CONFIG.archiveMaxW,
+} = {}) {
   return (record, _ctx = {}) => {
     const t = record?.createdAt ? Date.parse(record.createdAt) : NaN;
     const ageDays = Number.isFinite(t) ? Math.max(0, (Date.now() - t) / 86400000) : 0;

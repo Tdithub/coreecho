@@ -116,6 +116,9 @@ import { judgeTurnTone, affectPromptLine } from './affect.js?rev=20261206-v14';
 // [localpatch:core-wiring] 把 CORE 终端（语气/场地/图式/好感/情绪预测+决策）接进唤醒提示：
 //   以前 queryCore 只被脚本调用，真正回话时只用了 judgeTurnTone，六个引擎大半白写。
 import { queryCore, corePromptBlock, coreShadowRecord, normalizeCoreTerminalConfig } from './core-terminal.js?rev=20261206-v14';
+// [localpatch:core-tier-pool] CORE 遥测要能算出「套上 tier 过滤会剩几条」——只用它的过滤器口径，
+//   不改终端行为（真实接线见 docs/cases/2026-12-06-core-ignition.md 的 tier 缺口一节）。
+import { tierRecordFilter } from './memory-orchestration.js?rev=20261206-v14';
 // [localpatch:bridge-core-line] Phase 5 第一波：CORE 提示词块抽成依赖注入工厂（VM harness 靠 context 注入同名导出）
 import { createCoreLine } from './bridge/core-line.js?rev=20261206-v14';
 // [localpatch:bridge-cognition-line] 设计稿 v40 三支柱：默认 shadow，只写观测、不进提示词。
@@ -12958,6 +12961,8 @@ const askWaiters = new Map(); // key -> { qq, at }
     getOwnerQQ: () => cfg.ownerQQ, personRelations, personFocusV2,
     getMoodValence: () => currentMoodValence(),
     queryCore, coreShadowRecord, corePromptBlock,
+    // [localpatch:core-tier-pool] 只用于遥测里的 poolActive/poolTotal（不改行为）
+    tierRecordFilter,
   });
   // [localpatch:bridge-cognition-line] 三支柱：默认 shadow，构造失败也不该弄坏唤醒。
   const { cognitionPromptLine } = createCognitionLine({

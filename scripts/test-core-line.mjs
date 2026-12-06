@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createCoreLine, CORE_LINE_VERSION } from '../src/bridge/core-line.js';
+import { tierRecordFilter } from '../src/memory-orchestration.js';
+import { DEFAULT_TIER_CONFIG } from '../src/memory-tier.js';
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'core-line-')); }
 
@@ -301,4 +303,82 @@ test('sender 直传：给了 sender 时用它的 userId（不看 personFocusV2�
     return calls.query[0].context.who;
   })();
   assert.equal(ownerDirect, 'owner');
+});
+
+
+// ── [localpatch:core-tier-pool] tier 池记账（2026-12-06 用户 m01017）────────────
+// 背景：tier.enabled 的 recordFilter 只被渲染层消费，core 终端仍拿全量可见记录 →
+// 「终端判倾向的池」和「注入块写出来的池」不是同一个。本版只记账不改行为：
+// 额外落 poolTotal/poolActive 两个数，观察一轮再决定要不要真接。
+
+function tierFixture() {
+  const now = Date.now();
+  return [
+    // 新 + 权重够 → active
+    { id: 'a', text: '新的', weight: 1.2, createdAt: new Date(now - 3600e3).toISOString() },
+    // 出了活跃窗 → vector
+    { id: 'b', text: '旧的', weight: 0.6, createdAt: new Date(now - 30 * 864e5).toISOString() },
+    // 权重太低 → archive
+    { id: 'c', text: '轻的', weight: 0.1, createdAt: new Date(now - 3600e3).toISOString() },
+  ];
+}
+
+test('tier.enabled + 注入口径 → fire 行带 poolTotal/poolActive，且终端仍吃全量', () => {
+  const recs = tierFixture();
+  const { deps, calls, setSettings } = makeDeps({
+    readMemoryCardForRecall: () => ({ records: recs }),
+    tierRecordFilter,
+  });
+  setSettings({ memoryCard: { core: { enabled: true, telemetry: true }, tier: { enabled: true, activeDays: 7, activeMinW: 0.5, archiveMaxW: 0.3 } } });
+  const { corePromptLine } = createCoreLine(deps);
+  assert.equal(corePromptLine('private:999', '在吗', {}), '【判断倾向】趋近');
+  assert.equal(calls.query[0].card.records.length, 3, '不改行为：终端仍拿全量可见记录');
+  const line = JSON.parse(fs.readFileSync(path.join(deps.coreDir, 'core-shadow.jsonl'), 'utf8').trim());
+  assert.equal(line.mode, 'fire');
+  assert.equal(line.poolTotal, 3);
+  assert.equal(line.poolActive, 1, '只有「新 + 权重够」那条算 active');
+});
+
+test('tier 关 或 没注入 tierRecordFilter → fire 行不带 pool 字段（旧样）', () => {
+  // (a) tier.enabled=false
+  const a = makeDeps({ readMemoryCardForRecall: () => ({ records: tierFixture() }), tierRecordFilter });
+  a.setSettings({ memoryCard: { core: { enabled: true, telemetry: true }, tier: { enabled: false } } });
+  createCoreLine(a.deps).corePromptLine('private:999', '在吗', {});
+  const lineA = JSON.parse(fs.readFileSync(path.join(a.deps.coreDir, 'core-shadow.jsonl'), 'utf8').trim());
+  assert.equal('poolTotal' in lineA, false);
+
+  // (b) harness 之类没注入过滤器
+  const b = makeDeps({ readMemoryCardForRecall: () => ({ records: tierFixture() }) });
+  b.setSettings({ memoryCard: { core: { enabled: true, telemetry: true }, tier: { enabled: true } } });
+  createCoreLine(b.deps).corePromptLine('private:999', '在吗', {});
+  const lineB = JSON.parse(fs.readFileSync(path.join(b.deps.coreDir, 'core-shadow.jsonl'), 'utf8').trim());
+  assert.equal('poolTotal' in lineB, false);
+});
+
+test('过滤器自己抛错 → 记账照写、注入照旧（观测失败绝不吃掉决策块）', () => {
+  const { deps, setSettings } = makeDeps({
+    readMemoryCardForRecall: () => ({ records: tierFixture() }),
+    tierRecordFilter: () => { throw new Error('bad tier'); },
+  });
+  setSettings({ memoryCard: { core: { enabled: true, telemetry: true }, tier: { enabled: true } } });
+  const { corePromptLine } = createCoreLine(deps);
+  assert.equal(corePromptLine('private:999', '在吗', {}), '【判断倾向】趋近');
+  const line = JSON.parse(fs.readFileSync(path.join(deps.coreDir, 'core-shadow.jsonl'), 'utf8').trim());
+  assert.equal(line.mode, 'fire');
+  assert.equal('poolTotal' in line, false);
+});
+
+// [localpatch:tier-defaults-single-source] 两处默认值必须同源（以前 filter 写死 1.0、memory-tier 是 0.5）
+test('tierRecordFilter 的默认窗口与 DEFAULT_TIER_CONFIG 一致', () => {
+  const now = Date.now();
+  const rec = (weight, ageDays) => ({ weight, createdAt: new Date(now - ageDays * 864e5).toISOString() });
+  const keep = tierRecordFilter({});   // 不传任何配置
+  // activeMinW=0.5：W=0.6 在窗内必过；W=0.1 必归档
+  assert.equal(keep(rec(0.6, 1)), true);
+  assert.equal(keep(rec(0.1, 1)), false);
+  // activeDays=7：第 10 天出窗
+  assert.equal(keep(rec(1.2, 10)), false);
+  assert.equal(keep(rec(1.2, 1)), true);
+  assert.equal(DEFAULT_TIER_CONFIG.activeDays, 7);
+  assert.equal(DEFAULT_TIER_CONFIG.activeMinW, 0.5);
 });

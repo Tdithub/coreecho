@@ -46,6 +46,10 @@ export function createCoreLine(deps = {}) {
     readMemoryCardForRecall, selectVisibleRecords,
     getOwnerQQ, personRelations, personFocusV2, getMoodValence,
     queryCore, coreShadowRecord, corePromptBlock,
+    // [localpatch:core-tier-pool] 依赖注入：tierRecordFilter(tierCfg) → (record)=>boolean。
+    //   刻意做成可选依赖（不给就不记 pool 字段）——harness 里没注入时行为必须退回旧样，
+    //   否则一个观测字段能把整条唤醒链路带崩。
+    tierRecordFilter,
   } = deps;
 
   // 失败日志节流：同一类错误 60 秒内只记一次（抽出来时从 bridge 闭包搬进模块闭包）
@@ -171,7 +175,28 @@ let reactivationLoggedAt = 0;
       }
       if (telemetry) {
         try {
-          appendCoreShadow({ ...coreShadowRecord({ key, venue, relation, message: String(msgText ?? ''), out }), mode: 'fire' });
+          // [localpatch:core-tier-pool] 「终端看到的池」和「注入块看到的池」是不是同一个池？
+          //   tier.enabled 的 recordFilter 只被渲染层消费，core 终端这条线拿到的是全量可见记录 ——
+          //   于是终端可能拿一条渲染层根本不会写进提示词的记忆去判倾向（用户 2026-12-06 点名的
+          //   「互相影响没闭环」）。本版只**记账**不改行为：算出如果套上 tier 过滤会剩多少条，
+          //   落成 poolTotal/poolActive，观察一轮再决定要不要真的接上去。
+          const pool = (() => {
+            if (typeof tierRecordFilter !== 'function') return null;
+            const tierCfg = settings.memoryCard?.tier ?? {};
+            if (tierCfg.enabled !== true) return null;
+            try {
+              const keep = tierRecordFilter(tierCfg);
+              const ctx = { platform: 'qq', conversationKey: key };
+              let active = 0;
+              for (const r of records) if (keep(r, ctx)) active += 1;
+              return { total: records.length, active };
+            } catch { return null; }   // 过滤器自己不成熟也不许影响记账
+          })();
+          appendCoreShadow({
+            ...coreShadowRecord({ key, venue, relation, message: String(msgText ?? ''), out }),
+            mode: 'fire',
+            ...(pool ? { poolTotal: pool.total, poolActive: pool.active } : {}),
+          });
         } catch { /* 观测失败不影响注入 */ }
       }
       return corePromptBlock(out, { maxChars: coreCfg.maxChars });
