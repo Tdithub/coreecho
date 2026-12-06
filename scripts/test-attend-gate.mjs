@@ -9,14 +9,19 @@ import {
 } from '../src/attend-gate.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const SRC = path.join(HERE, '..', 'src', 'attend-gate.js');
+// 2026-12-06：判据已上移到核心层 core/wake-rhythm.js，src/attend-gate.js 只是薄壳转出。
+const SRC = path.join(HERE, '..', 'core', 'wake-rhythm.js');
+const SHIM = path.join(HERE, '..', 'src', 'attend-gate.js');
 
 // 门控是纯函数：不读文件、不看时间以外的全局状态（模块注释的硬约束）。
 // 这条钉子挂了就说明有人把 IO 塞进来了，后面的所有数值断言也就不再可复现。
 test('纯函数：模块不引 fs / child_process / 网络，只吃入参', () => {
   const src = fs.readFileSync(SRC, 'utf8');
-  assert.ok(!/from 'node:fs'|require\('node:fs'\)|from 'node:child_process'|from 'node:net'|from 'node:http'/.test(src), 'attend-gate 不许有 IO 依赖');
-  assert.ok(/export function computeAttendScore/.test(src));
+  const shim = fs.readFileSync(SHIM, 'utf8');
+  assert.ok(!/from 'node:fs'|require\('node:fs'\)|from 'node:child_process'|from 'node:net'|from 'node:http'/.test(src), 'wake-rhythm 不许有 IO 依赖');
+  assert.ok(!/from 'node:fs'|from 'node:child_process'/.test(shim), '薄壳也不许有 IO 依赖');
+  assert.ok(/export function computeWakeScore/.test(src), '判据实现必须在核心层');
+  assert.ok(/export \* from '\.\.\/core\/wake-rhythm\.js'/.test(shim), '薄壳必须原样转出核心层');
   const a = computeAttendScore({ direct: true, owner: true }, {});
   const b = computeAttendScore({ direct: true, owner: true }, {});
   assert.deepEqual(a, b, '同输入必须同输出（除时间外无状态）');

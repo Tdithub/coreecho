@@ -76,6 +76,8 @@ import * as purposeEngine from '../src/purpose-engine.js';
 import * as sessionRollover from '../src/session-rollover.js';
 import * as wakeBatch from '../src/wake-batch.js';
 import * as wakeFilter from '../src/wake-filter.js';
+// [localpatch:wake-rhythm] 节律判据已上移到 core（2026-12-06），harness 删掉 import 后必须注入。
+import * as wakeRhythm from '../core/wake-rhythm.js';
 import * as conversationClosure from '../src/conversation-closure.js';
 import { fetchVideoInfo } from '../plugins/coreecho-plus/lib/bili-api.js';
 import * as stateAcl from '../src/state-acl.mjs';
@@ -338,6 +340,7 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
     ...sessionRollover,
     ...wakeBatch,
     ...wakeFilter,
+    ...wakeRhythm,
     // 角色系统在 fixture 里等价于「没有角色」：当前角色 null，记忆卡指向 temp/dsh/coreecho/memory。
     // 不能直接用真实 character-store 的 DSH_HOME（它在主进程 import 时已固定）。
     readCurrentCharacter: () => null,

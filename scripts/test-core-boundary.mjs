@@ -33,6 +33,9 @@ const MECHANISM = [
   'recall-purpose', 'mind-model', 'stance',
   // [localpatch:timeline] 设计稿 §14 时间链/因果链/预测
   'timeline',
+  // [localpatch:wake-rhythm] 设计稿 §12 唤醒节律：她该不该自己开口（纯函数、零 IO、零平台概念）。
+  // 2026-12-06 从 src/attend-gate.js 上移：判据属于核心，载体只做适配。
+  'wake-rhythm',
 ];
 const PENDING = ['memory-route', 'recall-eval'];          // 文稿里检索不到明确章节，Stage G 前清零
 // 文稿 场地/venue/脱敏/隐私/锁 = 0 命中；[localpatch:review-wiring] 2026-12-02 增 persona-review / context-continuity 两个对话工程模块

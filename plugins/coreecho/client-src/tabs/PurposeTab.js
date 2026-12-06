@@ -204,6 +204,60 @@ function PurposeCard({ cfg, set, busy, setBusy, toast }) {
       "硬闸门：安静时段 / 每天上限 / 你正在聊天 / 好友关系，任一不过都不会发。"));
 }
 
+/**
+ * 唤醒节律（核心层，设计稿 §12）—— 这是「她该不该现在自己开口」的门规。
+ *
+ * 2026-12-06 从 QQ 扩展页搬到这里：节律属于核心，不属于某个平台插件。
+ * 落盘位置：统一配置 `core.wakeRhythm.*`（桥接启动时读一次，改完要重启桥接）。
+ */
+function WakeRhythmCard({ cfg, set }) {
+  const W = cfg?.core?.wakeRhythm && typeof cfg.core.wakeRhythm === "object" ? cfg.core.wakeRhythm : {};
+  const wv = (key, fallback) => (W[key] === undefined || W[key] === null || W[key] === "" ? fallback : W[key]);
+  const setW = (key, value) => set(["core", "wakeRhythm", key], value);
+  const quiet = W.quietHours && typeof W.quietHours === "object" && W.quietHours.enabled !== false ? W.quietHours : null;
+  const reasons = Array.isArray(W.enforceReasons) ? W.enforceReasons : ["backlog"];
+  const numberRow = (label, key, fallback, hint, { min = 0, max = 999, step = 1 } = {}) => h(Row, { label, hint },
+    h("input", {
+      className: "qbw-input", type: "number", min, max, step,
+      value: wv(key, fallback),
+      onChange: (e) => setW(key, e.target.value === "" ? undefined : Number(e.target.value)),
+    }));
+  return h("details", { open: true, className: "qbw-u-mt8" },
+    h("summary", { style: { cursor: "pointer", fontWeight: 600 } }, "唤醒节律（该不该自己开口）"),
+    h(Row, { label: "真门接管（不只是记录）", hint: "关掉 = 退回「只记影子、不拦」；影子样本照常写 state/attend-shadow.jsonl" },
+      h("input", { className: "qbw-switch", type: "checkbox", checked: W.enforce === true, onChange: (e) => setW("enforce", e.target.checked) })),
+    h(Row, { label: "被接管的原因", hint: "逗号分隔，默认 backlog（启动补唤醒）。replyCheck 是「有人在等」，别放进来，否则会漏回" },
+      h("input", {
+        className: "qbw-input", value: reasons.join(", "),
+        onChange: (e) => setW("enforceReasons", String(e.target.value).split(/[,，\s]+/).map((s) => s.trim()).filter(Boolean)),
+      })),
+    h(Row, { label: "夜间静音", hint: "开启后，时段内连她主动搭话也不叫醒；@/私聊/引用/拍一拍/主人说话仍会醒" },
+      h("input", {
+        className: "qbw-switch", type: "checkbox", checked: !!quiet,
+        onChange: (e) => setW("quietHours", e.target.checked
+          ? { enabled: true, from: quiet?.from ?? 23, to: quiet?.to ?? 8, also: ["proactiveCheck"] }
+          : { enabled: false }),
+      })),
+    quiet ? h(Row, { label: "静音时段", hint: "0–23 时；开始 > 结束表示跨零点（23→8）" },
+      h("div", { style: { display: "flex", gap: "6px", alignItems: "center" } },
+        h("input", {
+          className: "qbw-input", style: { width: "70px" }, type: "number", min: 0, max: 23,
+          value: quiet.from, onChange: (e) => setW("quietHours", { ...quiet, from: Number(e.target.value) }),
+        }),
+        h("span", null, "→"),
+        h("input", {
+          className: "qbw-input", style: { width: "70px" }, type: "number", min: 0, max: 23,
+          value: quiet.to, onChange: (e) => setW("quietHours", { ...quiet, to: Number(e.target.value) }),
+        }))) : null,
+    numberRow("每小时最多放行几次", "enforceMaxAllowPerHour", 5, "默认 5；低价值定时唤醒的「放出上限」，数满之后继续拦（0 = 不限）", { min: 0, max: 100 }),
+    numberRow("每天最多放行几次", "enforceMaxAllowPerDay", 12, "默认 12；同上（0 = 不限）", { min: 0, max: 1000 }),
+    numberRow("刚醒 N 分钟内不拦", "minGapMinutesForEnforce", 2, "默认 2；防「刚醒→又到点→不醒」连锁成整天静默（0 = 关）", { min: 0, max: 240 }),
+    h("div", { className: "qbw-hint", style: { marginTop: "6px" } },
+      "判定顺序：硬触发（@/私聊/引用/拍一拍/主人）→ 静音 → 放出上限 → 放行。",
+      "落在静音时段直接拦，不看配额还剩多少；配额数的是「已经放行了几次」，不是「拦了几次」。",
+      "改完要重启桥接才生效（桥接只在启动时读 config.json）。"));
+}
+
 export function PurposeTab() {
   const { qq, setQqPath: setQq, unified, setUnifiedPath: setUnified, overview, busy, setBusy, notify: toast, reload } = useSettings();
   return h("div", null,
@@ -211,6 +265,7 @@ export function PurposeTab() {
       "「目的」现在是一个独立栏目：管小肥鱼什么时候主动找你、想说什么。",
       "目的机制只有一套（素材 → 驱动 → 目标假设 → 选择 → 回执）；当前由 QQ 私聊发出去，接其他渠道不需要在这里重建。"),
     h(PurposeCard, { cfg: qq, set: setQq, busy, setBusy, toast }),
+    h(WakeRhythmCard, { cfg: unified, set: setUnified }),
     h("div", { className: "qbw-hint", style: { marginTop: "6px" } },
       "人设与记忆在「角色 / 记忆」页；语音配置在「语音」页。"));
 }

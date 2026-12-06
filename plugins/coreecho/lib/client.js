@@ -2766,6 +2766,92 @@ select.qbw-select option{background:var(--qbw-surface);color:var(--qbw-text)}
       )
     );
   }
+  function WakeRhythmCard({ cfg, set }) {
+    const W = cfg?.core?.wakeRhythm && typeof cfg.core.wakeRhythm === "object" ? cfg.core.wakeRhythm : {};
+    const wv = (key, fallback) => W[key] === void 0 || W[key] === null || W[key] === "" ? fallback : W[key];
+    const setW = (key, value) => set(["core", "wakeRhythm", key], value);
+    const quiet = W.quietHours && typeof W.quietHours === "object" && W.quietHours.enabled !== false ? W.quietHours : null;
+    const reasons = Array.isArray(W.enforceReasons) ? W.enforceReasons : ["backlog"];
+    const numberRow = (label, key, fallback, hint, { min = 0, max = 999, step = 1 } = {}) => h(
+      Row,
+      { label, hint },
+      h("input", {
+        className: "qbw-input",
+        type: "number",
+        min,
+        max,
+        step,
+        value: wv(key, fallback),
+        onChange: (e) => setW(key, e.target.value === "" ? void 0 : Number(e.target.value))
+      })
+    );
+    return h(
+      "details",
+      { open: true, className: "qbw-u-mt8" },
+      h("summary", { style: { cursor: "pointer", fontWeight: 600 } }, "\u5524\u9192\u8282\u5F8B\uFF08\u8BE5\u4E0D\u8BE5\u81EA\u5DF1\u5F00\u53E3\uFF09"),
+      h(
+        Row,
+        { label: "\u771F\u95E8\u63A5\u7BA1\uFF08\u4E0D\u53EA\u662F\u8BB0\u5F55\uFF09", hint: "\u5173\u6389 = \u9000\u56DE\u300C\u53EA\u8BB0\u5F71\u5B50\u3001\u4E0D\u62E6\u300D\uFF1B\u5F71\u5B50\u6837\u672C\u7167\u5E38\u5199 state/attend-shadow.jsonl" },
+        h("input", { className: "qbw-switch", type: "checkbox", checked: W.enforce === true, onChange: (e) => setW("enforce", e.target.checked) })
+      ),
+      h(
+        Row,
+        { label: "\u88AB\u63A5\u7BA1\u7684\u539F\u56E0", hint: "\u9017\u53F7\u5206\u9694\uFF0C\u9ED8\u8BA4 backlog\uFF08\u542F\u52A8\u8865\u5524\u9192\uFF09\u3002replyCheck \u662F\u300C\u6709\u4EBA\u5728\u7B49\u300D\uFF0C\u522B\u653E\u8FDB\u6765\uFF0C\u5426\u5219\u4F1A\u6F0F\u56DE" },
+        h("input", {
+          className: "qbw-input",
+          value: reasons.join(", "),
+          onChange: (e) => setW("enforceReasons", String(e.target.value).split(/[,，\s]+/).map((s) => s.trim()).filter(Boolean))
+        })
+      ),
+      h(
+        Row,
+        { label: "\u591C\u95F4\u9759\u97F3", hint: "\u5F00\u542F\u540E\uFF0C\u65F6\u6BB5\u5185\u8FDE\u5979\u4E3B\u52A8\u642D\u8BDD\u4E5F\u4E0D\u53EB\u9192\uFF1B@/\u79C1\u804A/\u5F15\u7528/\u62CD\u4E00\u62CD/\u4E3B\u4EBA\u8BF4\u8BDD\u4ECD\u4F1A\u9192" },
+        h("input", {
+          className: "qbw-switch",
+          type: "checkbox",
+          checked: !!quiet,
+          onChange: (e) => setW("quietHours", e.target.checked ? { enabled: true, from: quiet?.from ?? 23, to: quiet?.to ?? 8, also: ["proactiveCheck"] } : { enabled: false })
+        })
+      ),
+      quiet ? h(
+        Row,
+        { label: "\u9759\u97F3\u65F6\u6BB5", hint: "0\u201323 \u65F6\uFF1B\u5F00\u59CB > \u7ED3\u675F\u8868\u793A\u8DE8\u96F6\u70B9\uFF0823\u21928\uFF09" },
+        h(
+          "div",
+          { style: { display: "flex", gap: "6px", alignItems: "center" } },
+          h("input", {
+            className: "qbw-input",
+            style: { width: "70px" },
+            type: "number",
+            min: 0,
+            max: 23,
+            value: quiet.from,
+            onChange: (e) => setW("quietHours", { ...quiet, from: Number(e.target.value) })
+          }),
+          h("span", null, "\u2192"),
+          h("input", {
+            className: "qbw-input",
+            style: { width: "70px" },
+            type: "number",
+            min: 0,
+            max: 23,
+            value: quiet.to,
+            onChange: (e) => setW("quietHours", { ...quiet, to: Number(e.target.value) })
+          })
+        )
+      ) : null,
+      numberRow("\u6BCF\u5C0F\u65F6\u6700\u591A\u653E\u884C\u51E0\u6B21", "enforceMaxAllowPerHour", 5, "\u9ED8\u8BA4 5\uFF1B\u4F4E\u4EF7\u503C\u5B9A\u65F6\u5524\u9192\u7684\u300C\u653E\u51FA\u4E0A\u9650\u300D\uFF0C\u6570\u6EE1\u4E4B\u540E\u7EE7\u7EED\u62E6\uFF080 = \u4E0D\u9650\uFF09", { min: 0, max: 100 }),
+      numberRow("\u6BCF\u5929\u6700\u591A\u653E\u884C\u51E0\u6B21", "enforceMaxAllowPerDay", 12, "\u9ED8\u8BA4 12\uFF1B\u540C\u4E0A\uFF080 = \u4E0D\u9650\uFF09", { min: 0, max: 1e3 }),
+      numberRow("\u521A\u9192 N \u5206\u949F\u5185\u4E0D\u62E6", "minGapMinutesForEnforce", 2, "\u9ED8\u8BA4 2\uFF1B\u9632\u300C\u521A\u9192\u2192\u53C8\u5230\u70B9\u2192\u4E0D\u9192\u300D\u8FDE\u9501\u6210\u6574\u5929\u9759\u9ED8\uFF080 = \u5173\uFF09", { min: 0, max: 240 }),
+      h(
+        "div",
+        { className: "qbw-hint", style: { marginTop: "6px" } },
+        "\u5224\u5B9A\u987A\u5E8F\uFF1A\u786C\u89E6\u53D1\uFF08@/\u79C1\u804A/\u5F15\u7528/\u62CD\u4E00\u62CD/\u4E3B\u4EBA\uFF09\u2192 \u9759\u97F3 \u2192 \u653E\u51FA\u4E0A\u9650 \u2192 \u653E\u884C\u3002",
+        "\u843D\u5728\u9759\u97F3\u65F6\u6BB5\u76F4\u63A5\u62E6\uFF0C\u4E0D\u770B\u914D\u989D\u8FD8\u5269\u591A\u5C11\uFF1B\u914D\u989D\u6570\u7684\u662F\u300C\u5DF2\u7ECF\u653E\u884C\u4E86\u51E0\u6B21\u300D\uFF0C\u4E0D\u662F\u300C\u62E6\u4E86\u51E0\u6B21\u300D\u3002",
+        "\u6539\u5B8C\u8981\u91CD\u542F\u6865\u63A5\u624D\u751F\u6548\uFF08\u6865\u63A5\u53EA\u5728\u542F\u52A8\u65F6\u8BFB config.json\uFF09\u3002"
+      )
+    );
+  }
   function PurposeTab() {
     const { qq, setQqPath: setQq, unified, setUnifiedPath: setUnified, overview, busy, setBusy, notify: toast, reload } = useSettings();
     return h(
@@ -2778,6 +2864,7 @@ select.qbw-select option{background:var(--qbw-surface);color:var(--qbw-text)}
         "\u76EE\u7684\u673A\u5236\u53EA\u6709\u4E00\u5957\uFF08\u7D20\u6750 \u2192 \u9A71\u52A8 \u2192 \u76EE\u6807\u5047\u8BBE \u2192 \u9009\u62E9 \u2192 \u56DE\u6267\uFF09\uFF1B\u5F53\u524D\u7531 QQ \u79C1\u804A\u53D1\u51FA\u53BB\uFF0C\u63A5\u5176\u4ED6\u6E20\u9053\u4E0D\u9700\u8981\u5728\u8FD9\u91CC\u91CD\u5EFA\u3002"
       ),
       h(PurposeCard, { cfg: qq, set: setQq, busy, setBusy, toast }),
+      h(WakeRhythmCard, { cfg: unified, set: setUnified }),
       h(
         "div",
         { className: "qbw-hint", style: { marginTop: "6px" } },

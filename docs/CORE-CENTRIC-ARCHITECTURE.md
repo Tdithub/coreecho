@@ -71,7 +71,7 @@
 | §13 语义图式 | `schema.js` v2 | ✅ 已有 |
 | §14 事件分段 | `segment-curve.js`（414 行） | ✅ 已有 |
 | §16 好感 + 反哺 | `liking.js` + `predict-affect.js` halo/kappaLike | ✅ 大部分 |
-| §7 场地/检索门控 | `venue-gate.js` + `attend-gate.js`（shadow）；**唤醒节律的门规见 §12** | ✅ 已有 |
+| §7 场地/检索门控 | `venue-gate.js` + `attend-gate.js`（shadow，实现已上移到 `core/wake-rhythm.js`）；**唤醒节律的门规见 §12** | ✅ 已有 |
 | §8 预测+决策 | `predict-affect.js` + `core-terminal.js` | ✅ 已有 |
 | §15 元认知 | `metacognition.js` v3 | ✅ 已有 |
 | §5 联想网络 | `associative-network.js`（bigram Dice，无向量） | ✅ 已有 |
@@ -537,7 +537,9 @@ ctx.get('coreecho') = {
 ## 12. 唤醒节律（attend 门规，2026-12-05 定稿）
 
 > 归属：§2.3 表「§7 场地/检索门控 → `venue-gate.js` + `attend-gate.js`」、§27c 注「attend-gate 的 fatigue 只是单轮权重，非完整节律」、`docs/RISK_REGISTER.md` R21「安静时段 + 每日上限」——三处都只登记了模块或缓解手段，**没有任何一处规定行为语义**。本节把它补成契约。
-> 实现：`src/attend-gate.js`（纯函数）、编排胶水在 `src/bridge.js` `sendWakePromptV2`。本节是**契约**；与代码不一致处见 §12.4「现状偏差」，按偏差表改，不改本节。
+> 实现：**`core/wake-rhythm.js`（核心层，纯函数）**；配置 `core.wakeRhythm`（`~/.dsh/coreecho/config.json`）；载体适配在 `src/bridge.js` 的 `sendWakePromptV2`（只喂上下文 + 执行拦）。`src/attend-gate.js` 是它的薄壳转出，旧名字保留一版。本节是**契约**；与代码不一致处见 §12.4，按偏差表改，不改本节。
+
+> **2026-12-06 归属修正**：本节落地时把配置写在 `socialV2.attendGate`、面板挂在 QQ 扩展页——那是把核心的规矩塞进了一个平台插件。核心是全局层：节律的判据、配置、面板都归核心，载体（QQ / B站 / 桌宠）只是「喂上下文 + 执行拦」的适配器。
 
 ### 12.1 分数构成（谁影响「该不该醒」）
 

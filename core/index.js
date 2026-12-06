@@ -45,6 +45,9 @@ import * as mindModel from './mind-model.js?rev=20261204-v13';
 import * as stance from './stance.js?rev=20261204-v13';
 // [localpatch:timeline] 设计稿 §14 时间链/因果链/预测（2026-12-03 补）：prev/next 时间链表 + caused_by 因果链 + predict 推演。
 import * as timeline from './timeline.js?rev=20261204-v13';
+// [localpatch:wake-rhythm] 设计稿 §12 唤醒节律（2026-12-06 补）：她该不该自己开口的门规。
+// 从 src/attend-gate.js 上移——判据属于核心，QQ/B站/桌宠只是「喂上下文 + 执行拦」的载体。
+import * as wakeRhythm from './wake-rhythm.js?rev=20261204-v13';
 import * as safeText from './support/safe-text.js?rev=20261204-v13';
 import * as venueGate from './support/venue-gate.js?rev=20261204-v13';
 import * as inboxLock from './support/inbox-lock.js?rev=20261204-v13';
@@ -80,6 +83,7 @@ export {
   mindModel,
   stance,
   timeline,
+  wakeRhythm,
   safeText,
   venueGate,
   inboxLock,
@@ -90,9 +94,9 @@ export {
 
 export const CORE_API_VERSION = '1.0.0';
 
-/** core 里到底有哪 27 个模块——清单本身是契约（边界测试对账用），按三层顺序排。 */
+/** core 里到底有哪 29 个模块——清单本身是契约（边界测试对账用），按三层顺序排。 */
 export const CORE_MODULES = Object.freeze([
-  // 设计稿机制 19（16 + 三支柱/立场 3，2026-12-01 [localpatch:three-pillars]）
+  // 设计稿机制 19（16 + 三支柱/立场 3，2026-12-01 [localpatch:three-pillars]）+ 节律 1
   'memory-card', 'weight-effects', 'forgetting-curve', 'memory-consolidation',
   'affect', 'mood-valence', 'liking',
   'recall-sampling', 'recall-rerank', 'predict-affect', 'vector-memory',
@@ -101,6 +105,8 @@ export const CORE_MODULES = Object.freeze([
   'recall-purpose', 'mind-model', 'stance',
   // [localpatch:timeline] 设计稿 §14 时间/因果/预测
   'timeline',
+  // [localpatch:wake-rhythm] 设计稿 §12 唤醒节律（2026-12-06 从 src/attend-gate.js 上移）
+  'wake-rhythm',
   // 待定 2（判据未定，见 CORE_PENDING）
   'memory-route', 'recall-eval',
   // 工程支撑 6（文稿 0 命中，住 core/support/）

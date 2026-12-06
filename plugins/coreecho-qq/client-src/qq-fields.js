@@ -110,16 +110,6 @@ F("sessionCwd", "会话工作目录", "留空用 coreecho 根目录", "text", { 
     F("socialV2.wake.maxWakeConfigReminders", "唤醒配置提醒上限", "", "number", { min: 0 }),
     F("socialV2.wake.recommendedHint", "推荐提示词", "给模型的推荐说明", "textarea", { rows: 4 }),
   ]},
-  { group: "二代 · 唤醒节律（该不该自己开口）", note: "attend 门规（设计稿 §12）：定时器不算信号、静音优先于配额、配额是「放出上限」。@/私聊/引用/拍一拍/主人说话永不受影响；改完需重启桥接", fields: [
-    F("socialV2.attendGate.enforce", "真门接管（不只是记录）", "默认开；关掉 = 退回「只记影子、不拦」", "switch"),
-    F("socialV2.attendGate.enforceReasons", "被接管的原因", "默认 backlog（启动补唤醒）。replyCheck 是「有人在等」，别放进来，否则会漏回", "list"),
-    F("socialV2.attendGate.quietHours.enabled", "夜间静音", "默认关；开启后下面时段内连她主动搭话也不叫醒（定时器类一律拦）", "switch"),
-    F("socialV2.attendGate.quietHours.from", "静音开始（0-23 时）", "默认 23", "number", { min: 0, max: 23 }),
-    F("socialV2.attendGate.quietHours.to", "静音结束（0-23 时）", "默认 8；跨零点自动处理", "number", { min: 0, max: 23 }),
-    F("socialV2.attendGate.enforceMaxAllowPerHour", "每小时最多放行几次", "默认 5；低价值定时唤醒的放出上限，数满之后继续拦（0 = 不限）", "number", { min: 0 }),
-    F("socialV2.attendGate.enforceMaxAllowPerDay", "每天最多放行几次", "默认 12；同上（0 = 不限）", "number", { min: 0 }),
-    F("socialV2.attendGate.minGapMinutesForEnforce", "刚醒 N 分钟内不拦", "默认 2；防「刚醒→又到点→不醒」连锁成整天静默（0 = 关）", "number", { min: 0, max: 240 }),
-  ]},
   { group: "二代 · 回合形态与成本", note: "机器模式=一次唤醒一次请求（文本自动转发、不做工具循环）；峰时顺延=价格 ×2 的时段只做硬触发，后台任务推到谷时", fields: [
     F("socialV2.engine.mode", "回合形态", "human=现在这样（常驻 agent、有工具、有主动性）；machine=AstrBot 式：一次唤醒一次请求，文本由桥接自动转发，后台任务全停", "select", { options: [["human", "人类模式（agent）"], ["machine", "机器模式（一问一答）"]] }),
     F("socialV2.cost.peakOffload", "峰时顺延后台任务", "默认开：9-12、14-18 点（价格 ×2）不跑背景任务，也不概率唤醒", "switch"),

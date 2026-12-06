@@ -129,9 +129,12 @@ import {
   buildPersonCard, loadRelations, relationsPathFor,
 } from './person-card.js?rev=20261204-v13';
 // [localpatch:attend-gate] 统一门控（shadow 记录 + enforce 真门，两个开关独立）
-import { computeAttendScore, decideAttendEnforcement, normalizeAttendGate } from './attend-gate.js?rev=20261205-v15';
+// 2026-12-06：判据已上移到核心层 core/wake-rhythm.js，这里只留旧名字的转出。
+import { computeAttendScore, decideAttendEnforcement, normalizeAttendGate } from './attend-gate.js?rev=20261206-v16';
 // 废弃配置只告警一次（每次启动归零），避免每条唤醒都刷日志。
 let attendDeprecationWarned = false;
+// [localpatch:wake-rhythm] 旧键 socialV2.attendGate 的迁移提示，只喊一次。
+let wakeRhythmDeprecationWarned = false;
 import { decideWake } from './wake-decision.js?rev=20261204-v13';
 import { buildLocalComplete } from './local-models.js?rev=20261204-v13';
 import {
@@ -11462,7 +11465,7 @@ async function describeImageForModel(buffer, mimeType) {
   // 记忆方式：只从合体层 config.json 读 memory.mode / vectorMemory / memoryCard，按 mtime 缓存。  // 文件缺失或损坏时回落到叙事记忆，绝不因为读不到配置而清空记忆块。
   // [localpatch:memory-route] memoryCard 也在这份缓存里读：桥接自己的 config.json 只有 hitCooldownHours
   // 等桥接侧覆盖项，记忆路由/称呼/隔离区这些「记忆卡」参数都在合体层的 memoryCard.* 里。
-  let unifiedMemoryCache = { key: '', mode: 'narrative', vectorMemory: normalizeVectorMemoryConfig({}), memoryCard: normalizeMemoryCardConfig({}) };
+  let unifiedMemoryCache = { key: '', mode: 'narrative', vectorMemory: normalizeVectorMemoryConfig({}), memoryCard: normalizeMemoryCardConfig({}), wakeRhythm: normalizeAttendGate({}) };
   function readUnifiedMemorySettings() {
     try {
       const file = path.join(COREECHO_DIR, 'config.json');
@@ -11473,16 +11476,25 @@ async function describeImageForModel(buffer, mimeType) {
       // [localpatch:memory-hybrid] 三选一：vector（只召回）/ narrative（只卡）/ hybrid（卡 + 召回）
       const rawMode = String(raw?.memory?.mode || '').toLowerCase();
       const mode = rawMode === 'vector' ? 'vector' : rawMode === 'hybrid' ? 'hybrid' : 'narrative';
+      // [localpatch:wake-rhythm] 唤醒节律属于核心：优先 core.wakeRhythm；旧键 socialV2.attendGate
+      // 只做一版兼容读（结构相同），免得已有配置一夜作废。
+      const rhythmSrc = raw?.core?.wakeRhythm ?? raw?.socialV2?.attendGate ?? {};
       unifiedMemoryCache = {
         key,
         mode,
         vectorMemory: normalizeVectorMemoryConfig(raw?.vectorMemory ?? {}),
         memoryCard: normalizeMemoryCardConfig(raw?.memoryCard ?? {}),
+        wakeRhythm: normalizeAttendGate(rhythmSrc),
       };
       return unifiedMemoryCache;
     } catch {
-      return { mode: 'narrative', vectorMemory: normalizeVectorMemoryConfig({}), memoryCard: normalizeMemoryCardConfig({}) };
+      return { mode: 'narrative', vectorMemory: normalizeVectorMemoryConfig({}), memoryCard: normalizeMemoryCardConfig({}), wakeRhythm: normalizeAttendGate({}) };
     }
+  }
+
+  /** 核心的唤醒节律配置（`core.wakeRhythm`，兼容旧 `socialV2.attendGate`）。 */
+  function wakeRhythmConfig() {
+    return readUnifiedMemorySettings().wakeRhythm;
   }
 
   function memoryMode() {
@@ -13317,7 +13329,8 @@ const askWaiters = new Map(); // key -> { qq, at }
    * shadow=false 时**照样算**（enforce 需要这份分数），只是不再落盘——落盘开关在 recordAttend 里。
    */
   function computeAttendShadowRecord(key, reason, st) {
-    const gateCfg = cfg.socialV2?.attendGate ?? {};
+    // [localpatch:wake-rhythm] 节律配置在核心层：`core.wakeRhythm`（旧 `socialV2.attendGate` 兼容读）。
+    const gateCfg = wakeRhythmConfig();
     if (gateCfg.enabled === false) return null;
     // 额度因子：dayCount 取本会话近 24h 的真实唤醒次数。旧版这里写死 0/0，
     // attend-gate 的 quota 恒等于 1（maxDay > 0 才算剩余额度），0.15 的权重变成常数抬升——
@@ -13406,7 +13419,7 @@ const askWaiters = new Map(); // key -> { qq, at }
     const recordAttend = (blocked, blockReason) => {
       if (!attend) return;
       // shadow=false：关掉落盘（行为与原「shadow=false 不记录」一致），但 enforce 仍可用这份分数。
-      if (cfg.socialV2?.attendGate?.shadow === false) return;
+      if (wakeRhythmConfig().shadow === false) return;
       try {
         appendAttendShadow({
           ...attend,
@@ -13422,11 +13435,15 @@ const askWaiters = new Map(); // key -> { qq, at }
     // 于是「新门拦了多少、拦得对不对」和影子数据同一个口径。
     // 配额是「放出上限」：放行的低价值唤醒记进 st.attendReleaseTimes，数满之后继续拦。
     if (attend) {
-      const gateCfg = normalizeAttendGate(cfg.socialV2?.attendGate ?? {});
+      const gateCfg = wakeRhythmConfig();
       const rawGate = cfg.socialV2?.attendGate ?? {};
       if (!attendDeprecationWarned && (rawGate.enforceMaxPerHour !== undefined || rawGate.enforceMaxPerDay !== undefined)) {
         attendDeprecationWarned = true;
         log('[attend] enforceMaxPerHour / enforceMaxPerDay 已废弃：配额按「放出上限」计数，请改用 enforceMaxAllowPerHour / enforceMaxAllowPerDay');
+      }
+      if (!wakeRhythmDeprecationWarned && rawGate.enforce !== undefined) {
+        wakeRhythmDeprecationWarned = true;
+        log('[wake-rhythm] 配置已迁到 core.wakeRhythm：socialV2.attendGate 仍兼容读一版，但新面板写的是 core.wakeRhythm，请把旧键一起挪过去');
       }
       if (gateCfg.enforce) {
         const wakeTimes = Array.isArray(st.wakeTimes) ? st.wakeTimes.map(Number).filter((t) => Number.isFinite(t)) : [];
