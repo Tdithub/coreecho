@@ -4864,3 +4864,17 @@ broken link from  commit bb53bdf370447d48ae288a6d6d7c74427776f492
 **怎么验证**：`git fsck --connectivity-only` 的 `broken link|missing` 计数从 2 → **0**；`git diff --stat bb53bdf^ bb53bdf` 能正常输出（`core/memory-card.js | 8 ++++++++`、`scripts/test-selective-encoding.mjs | 9 +++++++++`）。
 
 **怎么预防**：① 看到 `missing tree` 先判三件事——该提交是否在远端、是否 partial clone、tree 是否与其他提交共享；② 别把「重拉全量」当第一手段，慢且容易撞线路；③ `mktree` 会**自己排序**，但重建时最好仍按 git 规则（目录名视作带 `/`）排好，否则算出的 SHA 对不上却看不出哪里错；④ 两个 `badDate` 悬空提交（`b5e8111`、`3e3de15`）是垃圾对象，`fsck --no-dangling` 才会报，不影响使用，别为它们动 `reflog expire`。
+
+## #151 bridge.log 每 60 秒一行「⚠️ DSH 不可用」，两小时 115 次
+
+**症状**：`state/bridge.log` 里 `⚠️ DSH 不可用（重启中？），QQ 消息将入队等待` 与 `DSH 已就绪` 成对出现，十几秒到一分钟后自己恢复。看起来像 DSH 在反复重启，但 `桥接已启动` 只有几次。
+
+**量出来的事实**：把最近 30 次「不可用」的时刻取出来算间隔，是 `60 60 120 60 60 61 …`——**严格 60 秒周期**。这与 2026-12-05 用逐秒采样测到的「host 进程每 60 秒有 12–18 秒、每秒 1.00 CPU-秒的单核满载」完全吻合：满载期间 `api.settings.describe({})` 超时，桥接就以为 DSH 挂了。
+
+**当时的设计缺陷**：`checkDsh()` 里 `try { await api.settings.describe({}); ok = true; } catch {}`——**一次失败就 `dshReady = false`**，于是日志刷屏、发送路径走排队分支。
+
+**修法**：三次重试（失败各等 1 秒），三次都失败才认定不可用（`[localpatch:dsh-probe-debounce]`，`src/bridge.js` 的 `checkDsh`）。
+
+**怎么验证**：重启桥接后 `Select-String -Path state\bridge.log -Pattern '⚠️ DSH 不可用'` 的计数应显著下降（之前约 30 次/小时，且都是 60 秒一次）。
+
+**怎么预防**：任何「探活」判断都别用单次结果——探活失败要连续确认（2–3 次）再翻状态位；反过来，**周期性抖动本身是真问题**（60 秒一次的单核满载至今没定位到归属），别让防抖把它变成静默。
