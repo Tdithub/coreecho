@@ -53,7 +53,7 @@ archive 层 已忘 → 归档 JSONL，不注入不检索
 | emergency-switch.js | `emergencyState`, `countHighRisk` | 安全总闸（一键全断 + 自动熔断） |
 | degradation-log.js | `recordDegradation`, `recentDegradations` | 静默降级日志 |
 | scene.js / security-gate.js / person-archive.js / encode-modulation.js / retrieval-layers.js | — | 外层联动纯模块 |
-| attention-gate.js / perceive.js / brainline.js | — | 感知层（§9 注意力门控） |
+| perceive.js / brainline.js | — | 感知层（§18 salience + §9 注意力门控，7 因子唯一实现在 brainline.js） |
 | agent-loop.js / agent-runtime.js / agent-toolbox.js / diary.js | `assistant`, `createAgent`, `TOOL_LIST` | 行动层/工具层 |
 
 ---
@@ -201,9 +201,8 @@ const allowed = toolsForScene(flow.scene, allTools);  // 纯模块已就绪，�
 ✅ 一年多模拟测试 + 舍入陷阱修复
 ⬜ 发版验证矩阵（发版时按 docs/RELEASE.md 一·六 填环境）
 ⬜ 桌宠前端（等做出来再接 Agent 工具层）
-⚠️ 七因子 attention 双实现（未对齐）：brainline.js 内部一套（attnTheta=0.4 + 滞回带），
-   attention-gate.js 又一套（ATTN_THETA=0.5，纯模块未接线）。权重一样、阈值漂着——
-   接线前要定「谁当 §9 短时记忆门控的唯一实现」+ 阈值统一，否则同一事件会被判两遍。
+✅ 七因子 attention 双实现已收口：§9 短时记忆门控唯一实现 = brainline.js 内部（attnTheta=0.4 + 滞回带），
+   attention-gate.js（纯模块 orphan，ATTN_THETA=0.5）已删除。
 ```
 
 ---

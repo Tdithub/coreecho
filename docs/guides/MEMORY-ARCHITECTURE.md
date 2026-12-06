@@ -240,7 +240,7 @@ salience = W_N·novelty + W_S·surprise + W_I·I + W_R·R
 salience < SALIENCE_THETA → 略过，不编码（选择性编码）
 ```
 
-- ✅ salience 计算 + 阈值：src/attention-gate.js（§9 7因子）+ src/perceive.js + src/brainline.js
+- ✅ salience 计算 + 阈值：src/perceive.js（§18 4因子 salience）+ src/brainline.js（§9 7因子门控，唯一实现，带滞回带）
 - ✅ 「salience < theta → 不编码」已接进 makeRecord：core/memory-card.js `selectiveEncoding`（**input.salience** < theta 跳过，salience 0~1、theta 默认 0.3，默认关）
 - ⬜ **未接真实 I/R**：前置感知 `salienceOf` 里 I/R 固定 0.5（`emotion: { I: 0.5, R: 0.5 }`），
   所以 salience 地板 = 0.2，theta=0.3 只能挡「近重复的话」。要让它真正「按分量筛」，需接入真实强度 I + 相关度 R（心境/情绪强度）——**待办**。
