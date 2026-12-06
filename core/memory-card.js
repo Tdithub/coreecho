@@ -1302,6 +1302,10 @@ function normalizeRecord(item) {
     pinned: raw.pinned === true,
     anchor: raw.anchor === true || raw.pinned === true,
     clarity: CLARITY_ORDER.includes(raw.clarity) ? raw.clarity : 'clear',
+    // [localpatch:selective-encoding] 感知显著度（0~1）。核心自算（salienceOfInbox），
+    // 白名单漏了它，load→save 往返就会抹掉 —— 闸门调 theta 时会突然变成「全放行」。
+    salience: raw.salience == null || raw.salience === '' ? null
+      : (Number.isFinite(Number(raw.salience)) ? Number(raw.salience) : null),
     createdAt: iso(createdAt),
     lastSeenAt: iso(timeOf(raw.lastSeenAt, createdAt)),
     decaySteps: clampInt(raw.decaySteps, 0, 0, 999),
@@ -2902,6 +2906,41 @@ function findDuplicate(card, record) {
     && Math.abs(timeOf(item.createdAt, created) - created) <= windowMs) ?? null;
 }
 
+/**
+ * [localpatch:selective-encoding] 核心自算 salience（0~1），供 §13 闸门用。
+ *
+ * 为什么放在核心而不是宿主/桥接：桥接那条通道只有文本，没有情绪；perceive 的四因子
+ * 里 surprise 需要「最近检索过的记忆」、intensity/relevance 需要情绪三维 —— 这些只有
+ * 核心在 makeRecord 时才有。把闸门建在核心，才不会出现「闸门接上了但信号只剩 novelty」
+ * （2026-12-07 那次事故：只用 novelty → 恒 0.3 ≥ θ → 0 条被挡）。
+ *
+ * 口径与 src/perceive.js 对齐（W_N 0.3 / W_I 0.2 / W_R 0.2），只有一点不同：
+ * 入库路径拿不到 lastRetrieved，surprise 恒 0（权重 0.3 就不计入，不假装知道）。
+ * novelty = 1 - max(textSimilarity(本条, 同会话最近 10 条))；无历史时 = 1。
+ */
+export function salienceOfInbox(input = {}, card = {}) {
+  const text = String(input.text ?? '').trim();
+  if (!text) return null;
+  const owner = Array.isArray(input.tags) && input.tags.includes('owner');
+  const emo = ruleEmotion(text, { isOwner: owner, direct: input.direct === true });
+  const key = String(input.conversationKey ?? '');
+  const recent = [];
+  const records = Array.isArray(card.records) ? card.records : [];
+  for (let i = records.length - 1; i >= 0 && recent.length < 10; i -= 1) {
+    const row = records[i];
+    if (String(row?.conversationKey ?? '') !== key) continue;
+    if (typeof row?.text === 'string' && row.text) recent.push(row.text);
+  }
+  let maxSim = 0;
+  for (const prev of recent) {
+    const sim = textSimilarity(text, prev);
+    if (sim > maxSim) maxSim = sim;
+  }
+  const novelty = clamp(1 - maxSim, 0, 1);
+  const salience = 0.3 * novelty + 0.2 * (Number(emo?.I) || 0) + 0.2 * (Number(emo?.R) || 0);
+  return Math.round(clamp(salience, 0, 1) * 1000) / 1000;
+}
+
 /** 加入一条记录；重复的只刷新 lastSeenAt，不重复占容量。 */
 export function addMemoryRecord(card, input, config = {}, now = Date.now()) {
   const cfg = normalizeMemoryCardConfig(config);
@@ -2910,10 +2949,12 @@ export function addMemoryRecord(card, input, config = {}, now = Date.now()) {
   // [localpatch:selective-encoding] §13 选择性编码：salience（0~1）低于阈值就不编码（默认关）。
   if (cfg.selectiveEncoding?.enabled === true) {
     const theta = Number(cfg.selectiveEncoding.theta);
-    // §13 设计稿：salience < SALIENCE_THETA → 略过。salience 是感知层（attention-gate）的 0~1 量，
-    // 由调用方经 input.salience 注入（perceive 已算好）；不是记录字段 importance（37~100，量纲不同）。
-    // 没传 salience（旧调用方）时不筛——宁可多记，不能拿错量去挡。
-    const salience = Number.isFinite(Number(input.salience)) ? Number(input.salience) : null;
+    // §13 设计稿：salience < SALIENCE_THETA → 略过。salience 是感知层（attention-gate）的 0~1 量。
+    // 优先级：调用方经 input.salience 注入（宿主/perceive 已算好）→ 核心自算 salienceOfInbox。
+    // 2026-12-07 修正：不再「没传就放行」——那等于闸门永远不挡（实测 skippedLowSalience 0 条）。
+    const provided = Number.isFinite(Number(input.salience)) ? Number(input.salience) : null;
+    const salience = provided ?? salienceOfInbox({ ...input, tags: record.tags }, card);
+    if (salience != null) record.salience = salience;
     if (salience != null && salience < theta) {
       // [localpatch:selective-encoding] 被丢掉也要留痕：调 theta 的人得知道今天挡了多少条，
       // 否则「为什么她记不住」永远只能靠猜（只记数，不存正文）。

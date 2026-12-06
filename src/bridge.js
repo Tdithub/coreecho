@@ -96,7 +96,8 @@ import {
   normalizeMemoryCardConfig, selectVisibleRecords,
 } from './memory-card.js?rev=20261206-v14';
 // [localpatch:inbox-salience] 入站显著性：让记忆 inbox 带上 salience，选择性编码才有输入。
-import { perceive } from './perceive.js?rev=20261206-v14';
+// [localpatch:inbox-salience 已撤回 2026-12-07] 原先这里 import perceive 给 inbox 算显著性，
+// 改由核心 core/memory-card.js 的 salienceOfInbox 自算（桥接通道没有情绪，算出来是残缺量）。
 // [localpatch:recall-rerank] 唤醒时二次重排 + 多步导航（规则版，零模型调用）。
 import { navigateRecall, renderRecallBlock } from './recall-rerank.js?rev=20261206-v14';
 // [localpatch:recall-purpose] 设计稿 v38 回想目的性：同一池记忆，目的不同、想起的不同。
@@ -14356,22 +14357,9 @@ const askWaiters = new Map(); // key -> { qq, at }
     } catch {}
   }
 
-  // [localpatch:inbox-salience] 每条入站消息算一次显著性（纯函数；失败返回 undefined，不挡消息）。
-  // 为什么要它：选择性编码（memoryCard.selectiveEncoding）在 salience 缺失时会刻意全放行，
-  // 于是「谁该进长期记忆」这道闸门等于不存在——85% 的打卡式闲聊全灌进卡里。
-  const inboxRecentTexts = new Map();
-  function inboxSalienceOf(key, text, { isOwner, relationTier } = {}) {
-    try {
-      const recent = inboxRecentTexts.get(key) || [];
-      const venue = String(key).startsWith('group:') ? 'group' : 'private';
-      const r = perceive(
-        { surface: 'qq', kind: 'message', venue, who: isOwner ? 'owner' : 'member', relation: relationTier ?? null, text },
-        { history: { recentTexts: recent } },
-      );
-      inboxRecentTexts.set(key, [text, ...recent].slice(0, 10));
-      return Number.isFinite(r?.salience) ? r.salience : undefined;
-    } catch { return undefined; }
-  }
+  // [localpatch:inbox-salience 已撤回 2026-12-07] 显著性改由核心自算（core/memory-card.js salienceOfInbox）：
+  // 桥接这条通道只有文本，perceive 的四因子缺三个，算出来的 salience 恒等于 0.3·novelty，
+  // 建在闸门上等于「重复消息过滤器」。核心在 makeRecord 里有情绪三维 + 同会话历史，才拿得到真信号。
 
   function groupNameForMemory(key) {
     const m = /^group:(\d+)$/.exec(String(key ?? ''));
@@ -14389,7 +14377,6 @@ const askWaiters = new Map(); // key -> { qq, at }
         if (kind === 'group' && !direct && !looksNoteworthyMessage(text, { names: [selfNickname, readRoleState().role] })) return;
         if (kind === 'private' && text.length < 8) return;
       }
-      const salience = inboxSalienceOf(conversationKey, text, { isOwner });
       appendMemoryInboxEvent(MEMORY_CARD_PATHS, {
         at: Number(event.time) ? Number(event.time) * 1000 : Date.now(),
           messageId: String(event.message_id ?? event.messageId ?? ''),
@@ -14405,7 +14392,6 @@ const askWaiters = new Map(); // key -> { qq, at }
         quoteSelf: quoteTargetIsSelf,
         conversationKey,
         text,
-        salience,
       });
     } catch {}
   }

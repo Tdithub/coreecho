@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addMemoryRecord, createEmptyCard, normalizeMemoryCardConfig, normalizeSelectiveEncoding } from '../core/memory-card.js';
+import { addMemoryRecord, createEmptyCard, normalizeMemoryCardConfig, normalizeSelectiveEncoding, salienceOfInbox } from '../core/memory-card.js';
 
 test('normalizeSelectiveEncoding 默认关、theta 兜底（salience 0~1）', () => {
   assert.deepEqual(normalizeSelectiveEncoding(), { enabled: false, theta: 0.3 });
@@ -33,20 +33,34 @@ test('开启且 salience >= theta：照常编码', () => {
   assert.equal(card.records.length, 1);
 });
 
-test('开启但没传 salience：不筛（宁可多记，不拿错量）', () => {
+test('开启但没传 salience：核心自己算，低于 theta 照样挡（2026-12-07 改口径）', () => {
   const card = createEmptyCard();
-  const cfg = normalizeMemoryCardConfig({ selectiveEncoding: { enabled: true, theta: 0.5 } });
+  const cfg = normalizeMemoryCardConfig({ selectiveEncoding: { enabled: true, theta: 1 } });
   const r = addMemoryRecord(card, { text: '嗯', source: 'qq-group', isOwner: false, direct: false }, cfg, Date.now());
-  assert.equal(r.added, true, '没 salience 时 fail-open');
+  assert.equal(r.added, false, '没传 salience 不再等于全放行');
+  assert.equal(r.skipped, 'low-salience');
+  assert.equal(card.stats.skippedLowSalience, 1, '挡掉要留痕');
 });
 
-test('salience 落盘：传入存值，不传存 null（便于观测）', () => {
+test('核心自算 salience：无历史时 novelty 满分，重复文本显著度更低', () => {
   const card = createEmptyCard();
-  const cfg = normalizeMemoryCardConfig({});
+  const fresh = salienceOfInbox({ text: '我明天请你吃饭', tags: ['owner'], direct: true, conversationKey: 'private:1' }, card);
+  assert.ok(fresh > 0.3 && fresh <= 1, `新消息显著度应在 0.3 以上，实际 ${fresh}`);
+  const repeat = salienceOfInbox(
+    { text: '我明天请你吃饭', conversationKey: 'private:1' },
+    { records: [{ text: '我明天请你吃饭', conversationKey: 'private:1' }] },
+  );
+  assert.ok(repeat < fresh, '重复文本显著度必须更低');
+  assert.equal(salienceOfInbox({ text: '' }, card), null, '空文本没有显著度');
+});
+
+test('salience 落盘：注入优先；不注入则记核心自算值', () => {
+  const card = createEmptyCard();
+  const cfg = normalizeMemoryCardConfig({ selectiveEncoding: { enabled: true, theta: 0 } });
   addMemoryRecord(card, { text: 'x', source: 'qq-group', isOwner: false, direct: false, salience: 0.6 }, cfg, Date.now());
-  assert.equal(card.records[0].salience, 0.6, '注入的 salience 存到记录');
+  assert.equal(card.records[0].salience, 0.6, '注入的 salience 优先');
   addMemoryRecord(card, { text: 'y', source: 'qq-group', isOwner: false, direct: false }, cfg, Date.now());
-  assert.equal(card.records[1].salience, null, '没注入存 null');
+  assert.ok(Number.isFinite(card.records[1].salience), '没注入也记自算值（便于观测）');
 });
 
 test('inbox 行要带 salience：桥接算出的显著度不落盘，选择性编码就等于没有输入', async () => {
