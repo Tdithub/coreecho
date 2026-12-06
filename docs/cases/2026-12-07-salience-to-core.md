@@ -103,3 +103,14 @@ npm run test:audit                           # 293/306，13 跳过，0 失败
 - 残余：`surprise` 因子在 ingest 路径恒为 0（缺 `lastRetrieved`），权重 0.3 未参与 ——
   这是**已知且写明**的偏差，不是静默丢失。
 - `stats.ingested`/`forgotten` 仍是历史回放累计（6.2M），观测意义有限，待单独重做。
+
+### 6.1 重启后实测（2026-12-07 01:52）
+
+`	ext
+重启前：inbox 行 salience=0.3（桥接补丁写的），skippedLowSalience=undefined
+重启后：inbox 行不再带 salience（桥接补丁已撤）；
+        新记录带核心自算值（0.6308 / 0.6714）；
+        stats.skippedLowSalience = 1（闸门第一次真正挡下消息）
+`
+
+据此确认三件事同时生效：桥接停写、核心自算、闸门在挡。
