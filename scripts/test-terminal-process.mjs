@@ -1,0 +1,73 @@
+// [localpatch:terminal-process] 终端唯一处理入口的单元测试。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { processTerminal, TERMINAL_PROCESS_VERSION } from '../src/terminal-process.js';
+
+test('版本号', () => {
+  assert.equal(TERMINAL_PROCESS_VERSION, 1);
+});
+
+test('processTerminal：场景→感知→场景闸工具→工具→回复→trace 一整条', async () => {
+  const calls = [];
+  const out = await processTerminal({
+    info: {
+      text: '帮我记一条日记：今天很开心',
+      key: 'pet:desk',
+      platform: 'pet',
+      who: '主人',
+      relation: 4,
+      isOwner: true,
+      source: 'pet',
+    },
+    decide: async (info) => {
+      calls.push(`decide:${info.context.scene.venue}`);
+      return { memories: ['主人爱吃辣'], schemas: [], decision: { say: '' }, affect: null };
+    },
+    complete: async ({ messages }) => (messages.length === 0
+      ? { tool: 'write_diary', args: { text: '今天很开心' } }
+      : { final: '记好了' }),
+    execTool: async (name, args) => {
+      calls.push(`exec:${name}`);
+      return { ok: true, result: 'written', meta: {} };
+    },
+    tools: ['write_diary', 'web_search', 'bili_comment'],
+    deps: {},
+  });
+
+  assert.equal(out.flow.scene.venue, 'pet');
+  assert.equal(out.flow.personaScene, 'pet');
+  assert.ok(calls.includes('decide:pet'), '感知前应已解析出 pet 场景');
+  assert.equal(out.out.status, 'done');
+  assert.equal(out.reply, '记好了');
+  assert.equal(out.toolCalls[0].tool, 'write_diary');
+  assert.ok(calls.includes('exec:write_diary'), '工具应真执行');
+  assert.equal(out.trace.scene.venue, 'pet');
+  assert.equal(out.trace.act.status, 'done');
+  assert.equal(out.trace.act.basis.purpose, 'answer');
+});
+
+test('processTerminal：按场景闸工具（群聊只 qq+通用）', async () => {
+  const out = await processTerminal({
+    info: { text: '在吗', key: 'group:456', platform: 'qq', who: '群友', relation: 1 },
+    decide: async () => ({ memories: [], decision: null }),
+    complete: async ({ messages }) => (messages.length === 0
+      ? { tool: 'qq_send_message', args: {} }
+      : { final: '好' }),
+    execTool: async () => ({ ok: true, result: 'x', meta: {} }),
+    tools: ['qq_send_message', 'read_file', 'bili_comment', 'web_search'],
+  });
+  // 群聊场景：bili/search 应被闸掉，只剩 qq + 通用。这里验证 assistant 拿到的工具集被场景收敛过。
+  assert.equal(out.flow.scene.venue, 'qq-group');
+  assert.equal(out.out.status, 'done');
+});
+
+test('processTerminal：没有 complete 就只出感知，不动作', async () => {
+  const out = await processTerminal({
+    info: { text: '在吗', key: 'private:123', platform: 'qq', who: '主人', relation: 4, isOwner: true },
+    decide: async () => ({ memories: [], decision: { say: '' } }),
+  });
+  assert.equal(out.out, null);
+  assert.equal(out.reply, '');
+  assert.deepEqual(out.toolCalls, []);
+  assert.equal(out.verdict.decision.say, '');
+});

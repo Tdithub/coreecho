@@ -199,6 +199,8 @@ const tests = [
   'test-standalone-agent-tool.mjs',
   // [localpatch:decision-trace] 决策链 trace（P3）：场景→感知→世界模型→醒睡→行动 依据收成一份可回放结构。
   'test-decision-trace.mjs',
+  // [localpatch:terminal-process] 终端唯一处理入口：场景→感知→场景闸工具→工具→回复→trace 一整条。
+  'test-terminal-process.mjs',
   // [localpatch:agent-task] 行动层挂成工具：影子默认（只记它想调哪个工具）、权限分级、模型走本地注册表。
   'test-agent-task.mjs',
   'test-agent-shadow-report.mjs',
