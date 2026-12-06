@@ -146,6 +146,8 @@ const tests = [
   'test-emotion-fade.mjs',
   // 图式层 schema：反复经历聚成稳定认知节点，注入「稳定认知」节（大纲 §7，默认关）。
   'test-schema.mjs',
+  // 伙伴「自我」聚合（P0）：图式(世界观)+立场(价值观)+人格(身份)+状态 → 自我对象 + 可注入文本。
+  'test-self-model.mjs',
   // 存储权重三效应：情绪饱和 / 峰终 / 间隔重复（大纲 §4.1/§4.2/§4.4，默认关）。
   'test-weight-effects.mjs',
   // 情绪预测 + 趋近/回避决策：cue → 相关记忆按 W×confidence 加权聚合 → 倾向 + 证据（大纲 §14.2，默认关）。
