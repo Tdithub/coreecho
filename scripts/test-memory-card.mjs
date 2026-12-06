@@ -12,7 +12,7 @@ import {
   maintainMemoryCard, memoryCardStatus, mergeMemories, normalizeMemoryCardConfig, readAllFullRecords,
   recallFullMemory, redactForMemory, refreshInitialState, renderFullMemoryCard, renderMemoryCard,
   resolveMemoryCardPaths, scoreMemory, shouldNotifyOwner, targetClarity, zeroNeutralValence,
-  refreshForgetting, refreshIntrusion, computeWeight0, applySatiationScale, parseEmotionJudge, importMemory, touchMemories,
+  refreshForgetting, refreshIntrusion, computeWeight0, applySatiationScale, addPeakEndAndRetrieval, parseEmotionJudge, importMemory, touchMemories,
   saveMemoryCardOutputs,
   markMemory, unmarkMemory, taggedMemories,
 } from '../src/memory-card.js';
@@ -910,6 +910,17 @@ test('satiation 效果层：编码期存 satiationScale，重算回乘不丢', (
   assert.ok(Math.abs(second.weight - applySatiationScale(raw, second)) < 1e-3, `weight 应含 satiationScale`);
   // 无 satiationScale 的记录回乘 = 原样
   assert.equal(applySatiationScale(1.5, {}), 1.5);
+});
+
+test('加性效果层：峰终 + 检索回冲 由 addPeakEndAndRetrieval 统一回乘', () => {
+  // 无峰终无回冲 → 原样
+  assert.equal(addPeakEndAndRetrieval({ weight: 1.5 }, {}), 1.5);
+  // 有检索回冲 → 加回
+  assert.equal(addPeakEndAndRetrieval({ weight: 1.5, retrievalBoost: 0.2 }, {}), 1.7);
+  // 有峰终（两版 I 0.2/0.8）→ 1.5 + 0.3*0.8 + 0.2*0.8 = 1.5 + 0.24 + 0.16 = 1.9
+  const ew = { peakEnd: { enabled: true, deltaPeak: 0.3, epsEnd: 0.2 } };
+  const got = addPeakEndAndRetrieval({ weight: 1.5, emotionHistory: [{ I: 0.2 }, { I: 0.8 }] }, ew);
+  assert.ok(Math.abs(got - 1.9) < 1e-9, `峰终应加到 1.9，实际 ${got}`);
 });
 
 test('主动抑制：用回避动机 Avo 而不是强度 I；joy 不抑制、fear 高抑制', () => {

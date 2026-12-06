@@ -1670,6 +1670,17 @@ export function applySatiationScale(weight, record) {
   return Math.round(w * 1000) / 1000;
 }
 
+/** [localpatch:effect-layers] 加性效果层：峰终（重历抬权）+ 检索回冲（spacing/recharge 的持久化 boost）。
+ *  三个重算点都必须走这里，否则 peakEnd / 检索回冲 会被 computeWeight0 覆盖抹掉（与 satiation 同款坑）。 */
+export function addPeakEndAndRetrieval(record, ew) {
+  let w = Number(record?.weight) || 0;
+  if (ew?.peakEnd?.enabled === true) {
+    w += peakEndBoost(record?.emotionHistory, ew.peakEnd);
+  }
+  w += Number(record?.retrievalBoost) || 0;
+  return Math.round(Math.min(W_MAX, Math.max(0, w)) * 1000) / 1000;
+}
+
 /** [localpatch:emotion-weight] 本地 1.5b 判定 V/A/I/R（异步，单条 ~5s）。
  *  注意：不要在这里用 Atomics.wait 同步阻塞——它会把事件循环卡死，
  *  HTTP 回调永远排不上队，每次只能等满超时（实测 3 条花 45s、全部退化成规则兜底）。 */
@@ -3222,17 +3233,29 @@ export function touchMemories(card, text, now = Date.now(), config = {}, mood = 
     const gate = rechargeGateOf(sim, fcfg);
     if (gate.relevant) {
     // [localpatch:weight-effects] 间隔重复：隔得越久再被想起，回冲越大（§4.4）。
+    let retrievalBoost = 0;
     if (sp.enabled === true) {
       const lastHit = Date.parse(record.lastReviewedAt || '') || 0;
       const dtDays = lastHit ? Math.max(0, (now - lastHit) / (24 * 3600 * 1000)) : 0;
       const boost = spacingBoost(dtDays, record.weight, sp);
-      if (boost > 0) record.weight = Math.round(Math.min(W_MAX, (Number(record.weight) || 0) + boost) * 1000) / 1000;
+      if (boost > 0) {
+        record.weight = Math.round(Math.min(W_MAX, (Number(record.weight) || 0) + boost) * 1000) / 1000;
+        retrievalBoost += boost;
+      }
     }
     // [localpatch:recharge-hook] 检索回冲（§4.3）：「忘得越干净、再想起来回冲越猛」。
     // W ← W + r·(1−W/W_MAX)：W 低时回冲接近 r，W 接近上限时几乎不动。只增不减、封顶 W_MAX。
     if (rc.enabled === true) {
+      const wPrev = Number(record.weight) || 0;
       const wNow = rechargeWeight(record.weight, { rBoost: rc.r, wMax: W_MAX });
-      if (wNow > (Number(record.weight) || 0)) record.weight = Math.round(wNow * 1000) / 1000;
+      if (wNow > wPrev) {
+        record.weight = Math.round(wNow * 1000) / 1000;
+        retrievalBoost += wNow - wPrev;
+      }
+    }
+    // [localpatch:effect-layers] 回冲持久化：存成 retrievalBoost，供重算点回乘，否则下个 tick 重算会抹掉。
+    if (retrievalBoost > 0) {
+      record.retrievalBoost = Math.round((Number(record.retrievalBoost) || 0) + retrievalBoost) * 1000 / 1000;
     }
     // [localpatch:reconsol-extinction] 设计稿 v50 §消退与重巩固：真被想起来 = 重新经历一次。
     //   安全地回想（当时心境负性低）→ 这条的负性慢慢褪掉 Vn ← Vn·(1−extinctionRate)；
@@ -3368,6 +3391,7 @@ export function refreshAffectWeights(paths, card, config = {}, now = Date.now(),
     record.weight = applySatiationScale(computeWeight0({
       I: record.eIntensity, A: record.eArousal, R: record.eRelevance, L: next,
     }, cfg), record);
+    record.weight = addPeakEndAndRetrieval(record, ew);
     record.weightAt = iso(now);
     updated += 1;
   }
@@ -3558,6 +3582,7 @@ export function refreshEmotionFade(card, config = {}, now = Date.now()) {
     record.eValenceNeg = Vneg;
     record.eValence = clamp(Vpos - Vneg, -1, 1);
     record.weight = applySatiationScale(computeWeight0({ I, A: record.eArousal, R: record.eRelevance, L: record.affectL }, cfg), record);
+    record.weight = addPeakEndAndRetrieval(record, cfg.emotionWeight);
     record.weightAt = iso(now);
     faded += 1;
     changed += 1;
@@ -3734,7 +3759,13 @@ export function refreshForgetting(card, config = {}, now = Date.now()) {
     if (!step.changed && streak === (Number(record.fadeStreak) || 0) && state === String(record.forgetState ?? '')) {
       continue;
     }
+    const oldW = Number(record.weight) || 0;
     record.weight = weight;
+    // [localpatch:effect-layers] 检索回冲随遗忘一起衰减（同一因子），否则重算时会把未衰减的回冲原样复活。
+    if (oldW > 0 && (Number(record.retrievalBoost) || 0) > 0) {
+      const factor = (Number(weight) || 0) / oldW;
+      record.retrievalBoost = Math.round((Number(record.retrievalBoost) || 0) * factor * 1000) / 1000;
+    }
     record.fadeStreak = streak;
     record.forgetState = state;
     if (state === 'fading') fading += 1;
@@ -5688,10 +5719,8 @@ export async function refineEmotionWeights(card, queue, config = {}, now = Date.
     record.weight = applySatiationScale(computeWeight0({ V, A, I, R, C, L: Number(record.affectL) || 0 }, cfg), record);
     // [localpatch:emotion-history] 模型改写一版：旧值留在历史里。
     pushEmotionVersion(record, { V, Vpos, Vneg, A, I, R, C, label: record.eLabel, source: 'blend', w: record.weight }, { at: now });
-    // [localpatch:weight-effects] 峰终：反复重历（emotionHistory ≥2）时，峰值 + 最近强度小幅抬权重（§4.2）。
-    if (ew.peakEnd?.enabled === true) {
-      record.weight = Math.round(Math.min(W_MAX, (Number(record.weight) || 0) + peakEndBoost(record.emotionHistory, ew.peakEnd)) * 1000) / 1000;
-    }
+    // [localpatch:effect-layers] 峰终 + 检索回冲：反复重历抬权（§4.2）+ 持久化回冲，统一走加性效果层。
+    record.weight = addPeakEndAndRetrieval(record, ew);
     refined += 1;
   }
   if (refined) card.updatedAt = iso(now);
