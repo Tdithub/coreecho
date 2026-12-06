@@ -236,9 +236,11 @@ export function predictAffect(cue, records, cfgInput = {}, opts = {}) {
   const hasCue = String(cue ?? '').trim().length > 0;
   const scored = list.map((rec) => ({ rec, rel: hasCue ? cueRelevance(cue, rec, cfg) : 1 }));
   // 有 cue 时先按相关度×权重排序，再过滤掉完全不相关的（rel=0）；无 cue 时纯按权重。
+  // [localpatch:novelty-split] 排序叠加新颖度 satiationScale（同标签重复内容往后排），
+  // 但聚合仍用 livedWeight（重要度×置信）——新颖度只影响「取哪些」，不影响「贡献多大」。
   scored.sort((a, b) => {
-    const wa = livedWeight(a.rec) * (a.rel || 0);
-    const wb = livedWeight(b.rec) * (b.rel || 0);
+    const wa = livedWeight(a.rec) * (Number(a.rec.satiationScale) || 1) * (a.rel || 0);
+    const wb = livedWeight(b.rec) * (Number(b.rec.satiationScale) || 1) * (b.rel || 0);
     if (wb !== wa) return wb - wa;
     return (Number(b.rec.weight) || 0) - (Number(a.rec.weight) || 0);
   });

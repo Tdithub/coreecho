@@ -1668,12 +1668,18 @@ export function computeWeight0(scored, cfg = {}) {
   return Math.round(Math.min(W_MAX, Math.max(0, raw)) * 1000) / 1000;
 }
 
-/** [localpatch:satiation-rejudge] 效果层回乘：把编码期算好的 satiationScale 乘回任何「重算 weight」的结果，
- *  防止 judge/好感重算/情绪淡出用 computeWeight0 覆盖时把饱和压制抹掉。无 satiationScale → 原样返回。 */
+/** [localpatch:novelty-split] 新颖度打折：weight × satiationScale。无 satiationScale → 原样。
+ *  只给「检索排序」用（retrievalScore）；不再乘进存储的 weight（重要度）——否则 tier/遗忘被新颖度拖垮。 */
 export function applySatiationScale(weight, record) {
   const scale = Number(record?.satiationScale) || 1;
   const w = Math.min(W_MAX, Math.max(0, Number(weight) || 0) * scale);
   return Math.round(w * 1000) / 1000;
+}
+
+/** [localpatch:novelty-split] 检索排序分 = 重要度(weight) × 新颖度(satiationScale)。
+ *  tier / 遗忘 / 注入继续看 weight；只有「取哪些、排第几」用这个分。 */
+export function retrievalScore(record) {
+  return applySatiationScale(Number(record?.weight) || 0, record);
 }
 
 /** [localpatch:effect-layers] 加性效果层：峰终（重历抬权）+ 检索回冲（spacing/recharge 的持久化 boost）。
@@ -2948,10 +2954,9 @@ export function addMemoryRecord(card, input, config = {}, now = Date.now()) {
       && r.eLabel === record.eLabel
       && (now - timeOf(r.createdAt, 0)) <= windowMs).length;
     const factor = satiationFactor(nSame, sat.eta);
-    // [localpatch:satiation-rejudge] 存成效果层字段：后续所有 weight 重算点（judge/好感/淡出）
-    // 都要把它乘回，否则 computeWeight0 覆盖 weight 时会把饱和压制抹掉。
+    // [localpatch:novelty-split] 存成「新颖度」字段：只检索排序时乘（retrievalScore），
+    // 不乘进 weight（重要度）——否则 tier/遗忘被新颖度拖垮（真实语料 satiation 压到地板）。
     record.satiationScale = factor;
-    record.weight = Math.round(Math.min(W_MAX, (Number(record.weight) || 0) * factor) * 1000) / 1000;
   }
   // [localpatch:associative-network] 建边：新记忆与既有记忆按文本相似度 >= thetaSim 建联想边。
   // 只存「新记录 → 既有记录」单向，检索时（spreadActivation）补反向按无向图扩散。
@@ -3394,9 +3399,10 @@ export function refreshAffectWeights(paths, card, config = {}, now = Date.now(),
     const next = affectLOf(record, index);
     if (Math.abs(next - (Number(record.affectL) || 0)) <= 0.02) continue;
     record.affectL = next;
-    record.weight = applySatiationScale(computeWeight0({
+    // [localpatch:novelty-split] weight 只算重要度（satiationScale 存着，检索排序时经 retrievalScore 打折）。
+    record.weight = computeWeight0({
       I: record.eIntensity, A: record.eArousal, R: record.eRelevance, L: next,
-    }, cfg), record);
+    }, cfg);
     record.weight = addPeakEndAndRetrieval(record, ew);
     record.weightAt = iso(now);
     updated += 1;
@@ -3587,7 +3593,7 @@ export function refreshEmotionFade(card, config = {}, now = Date.now()) {
     record.eValencePos = Vpos;
     record.eValenceNeg = Vneg;
     record.eValence = clamp(Vpos - Vneg, -1, 1);
-    record.weight = applySatiationScale(computeWeight0({ I, A: record.eArousal, R: record.eRelevance, L: record.affectL }, cfg), record);
+    record.weight = computeWeight0({ I, A: record.eArousal, R: record.eRelevance, L: record.affectL }, cfg);
     record.weight = addPeakEndAndRetrieval(record, cfg.emotionWeight);
     record.weightAt = iso(now);
     faded += 1;
@@ -5741,7 +5747,7 @@ export async function refineEmotionWeights(card, queue, config = {}, now = Date.
     // 否则模型一判完，W0 里的 δ·L 就被抹掉了（L 由 refreshAffectWeights 单独维护）。
     // [localpatch:v19-alignment] 但 computeWeight0 已按 §4.1 不再吃 L（好感不该抬高存储 W），
     // 传进去也无害——保留入参是为了 computeWeight0 的旧签名兼容。
-    record.weight = applySatiationScale(computeWeight0({ V, A, I, R, C, L: Number(record.affectL) || 0 }, cfg), record);
+    record.weight = computeWeight0({ V, A, I, R, C, L: Number(record.affectL) || 0 }, cfg);
     // [localpatch:emotion-history] 模型改写一版：旧值留在历史里。
     pushEmotionVersion(record, { V, Vpos, Vneg, A, I, R, C, label: record.eLabel, source: 'blend', w: record.weight }, { at: now });
     // [localpatch:effect-layers] 峰终 + 检索回冲：反复重历抬权（§4.2）+ 持久化回冲，统一走加性效果层。

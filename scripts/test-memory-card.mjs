@@ -14,7 +14,7 @@ import {
   resolveMemoryCardPaths, scoreMemory, shouldNotifyOwner, targetClarity, zeroNeutralValence,
   refreshForgetting, refreshIntrusion, computeWeight0, applySatiationScale, addPeakEndAndRetrieval, parseEmotionJudge, importMemory, touchMemories,
   saveMemoryCardOutputs,
-  selectVisibleRecords, isForgottenForVisibility, countForgottenVisible,
+  selectVisibleRecords, isForgottenForVisibility, countForgottenVisible, retrievalScore,
   markMemory, unmarkMemory, taggedMemories,
 } from '../src/memory-card.js';
 import { refreshSchemas } from '../src/schema.js';
@@ -906,9 +906,10 @@ test('satiation 效果层：编码期存 satiationScale，重算回乘不丢', (
   const second = card.records[1];
   assert.ok(second.satiationScale < 1, `同 label 第二条应被饱和压制，实际 ${second.satiationScale}`);
   assert.ok(second.satiationScale >= 0.4, `不得低于地板 0.4，实际 ${second.satiationScale}`);
-  // 效果层回乘：weight = computeWeight0 × satiationScale（与 applySatiationScale 一致）
+  // [localpatch:novelty-split] weight 只算重要度，不含 satiation；检索排序分 = weight × satiationScale
   const raw = computeWeight0({ I: second.eIntensity, A: second.eArousal, R: second.eRelevance }, satCfg);
-  assert.ok(Math.abs(second.weight - applySatiationScale(raw, second)) < 1e-3, `weight 应含 satiationScale`);
+  assert.ok(Math.abs(second.weight - raw) < 1e-3, `weight 应只含重要度（不含 satiation），实际 ${second.weight}`);
+  assert.ok(Math.abs(retrievalScore(second) - applySatiationScale(raw, second)) < 1e-3, 'retrievalScore = weight × satiationScale');
   // 无 satiationScale 的记录回乘 = 原样
   assert.equal(applySatiationScale(1.5, {}), 1.5);
   // 存盘往返不丢 satiationScale / retrievalBoost（白名单漏了会被抹掉）
