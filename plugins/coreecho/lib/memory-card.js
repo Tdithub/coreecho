@@ -17,6 +17,8 @@ import { BACKUP_DIR, QQ_CONFIG, QQ_STATE_DIR, STATE_DIR, maskPath } from './path
 import {
   activeMemoryPaths, activePlatformStateDir,
 } from '../../../src/character-persona.js?rev=20261206-v14';
+// [localpatch:self-model] 伙伴「自我」shadow：tick 里算一份（只算不注入），落观测行看「她对自己的认知」。
+import { buildSelfModel } from '../../../src/self-model.js?rev=20261206-v14';
 import { backupFile, listBackups, readJson, readUnified, writeJsonAtomic, writeTextAtomic } from './store.js';
 import {
   DEFAULT_MEMORY_CARD_CONFIG, addManualMemory, archiveDecayedToFull, clearFirstMeeting,
@@ -535,6 +537,39 @@ function appendForgettingShadow(would, now) {
 }
 
 /**
+ * [localpatch:self-model] 伙伴「自我」shadow 观测：一天一行，只记聚合 + 摘要，不记正文。
+ * 边界同 forgetting-shadow：① 只写结构摘要（世界观/价值观/状态），不写记忆正文；② 1MB 滚动 .1；
+ * ③ 写失败只记日志不抛（观察档不影响维护主流程）。
+ */
+function appendSelfModelShadow(model, now) {
+  try {
+    const file = path.join(pathsNow().dir, 'self-model-shadow.jsonl');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    try {
+      if (fs.statSync(file).size > 1024 * 1024) {
+        try { fs.rmSync(`${file}.1`, { force: true }); } catch {}
+        fs.renameSync(file, `${file}.1`);
+      }
+    } catch {}
+    const row = {
+      v: 1,
+      at: new Date(now).toISOString(),
+      role: String(model?.identity?.role ?? ''),
+      persona: String(model?.identity?.persona ?? '').slice(0, 80),
+      values: (model?.values ?? []).slice(0, 4).map((v) => `${v.label}${v.direction === '回避' ? '↓' : '↑'}`),
+      worldviewCount: (model?.worldview ?? []).length,
+      worldviewTop: (model?.worldview ?? []).slice(0, 3).map((w) => w.text),
+      mood: model?.state?.mood ?? null,
+      purposes: model?.state?.purposes ?? [],
+      text: String(model?.text ?? '').slice(0, 400),
+    };
+    fs.appendFileSync(file, `${JSON.stringify(row)}\n`, { encoding: 'utf8', mode: 0o600 });
+  } catch (e) {
+    console.warn('[self-model-shadow] 观测写入失败（已忽略）：', e?.message ?? e);
+  }
+}
+
+/**
  * 日记冲动提示（MEMORY-ARCHITECTURE §16 / CHANGELOG 1.3.0）：
  * 冲动是**软信号**——算出来只往提示词里递一句「想写就写」，不替她写，也不定时逼她写。
  * 递法是单独一个小文件（diary-hint.md），由桥接拼提示词时追加；不碰 prompt-qq.md 的节流契约。
@@ -682,6 +717,24 @@ export function runMemoryCardMaintenance({ forceDecay = false, config = memoryCa
       }
     } catch (e) {
       result.forgettingShadowError = String(e?.message ?? e);
+    }
+    // [localpatch:self-model] 伙伴「自我」shadow：只算不注入（不碰提示词、不改行为）。
+    // 默认关（config.selfModel.enabled !== true 时零开销）；开启后把「她对自己的认知」落观测行。
+    // persona 文本暂从 character-persona 读不到就传空——价值观/人格摘要留待接 persona 后再补。
+    try {
+      if (config?.selfModel?.enabled === true) {
+        const sm = buildSelfModel({
+          schemas: result.card?.schemas ?? [],
+          stance: null,          // 暂用 DEFAULT_STANCE（中立）；接 persona 后再 deriveStanceFromPersona
+          personaText: '',
+          mood: currentMoodValence(now),
+          purposes: [],          // P1 想做未落地，暂空
+        });
+        appendSelfModelShadow(sm, now);
+        result.selfModel = sm;
+      }
+    } catch (e) {
+      result.selfModelError = String(e?.message ?? e);
     }
     // [localpatch:user-model] 定期重算“她自己写的用户认知卡”并注入提示词。
     // 默认关（config.userModel.enabled !== true 时零开销）；开启后从跨会话记录重算、
