@@ -427,8 +427,14 @@ ctx.get('coreecho') = {
 |---|---|---|
 | `core.shadow: true`（默认） | queryCore 照跑、结果写 `~/.dsh/coreecho/core-shadow.jsonl`，**不进提示词** | 观察真实分布，零行为变化 |
 | `core.enabled: true`（点火） | 结果经 `corePromptBlock` 注入唤醒提示词 | 让决策倾向真正影响她 |
+| `core.telemetry: true`（点火时可加） | 注入**同时**多写一行影子（`mode:'fire'`） | 行为观察期要拿决策分布对照回话 |
 
-两态共用同一套子引擎（venue-gate / predict / schema / liking 都开），差别只在「记录」还是「注入」。
+两态**不是**「差别只在记录还是注入」（2026-12-06 实测纠正，原文如此写是错的）：
+
+- shadow 档在 `src/bridge/core-line.js:92-95` **强制**把子引擎全开（venueGate / predict / schema / liking 全 `{enabled:true}`）；
+- fire 档走同一文件的 `sub()`：**没显式配就是 `{enabled:false}`**。
+- 所以「只把 `shadow:true` 改成 `enabled:true`」会让 `decision` 恒为 `null`，注入块只剩图式。
+  点火必须同时写全子引擎，见 §10.3 的 2026-12-06 补记。
 
 ### 10.2 观测工具
 
@@ -456,7 +462,21 @@ ctx.get('coreecho') = {
 > 拿它拦点火等于拿 A 系统的指标拦 B 系统。实测 869 条里非 neutral 仅 2.5%（22/869）。
 > 因此 C2 **只保留「decision 出现 ≥ 2 种取值」作为门禁**（实测 3 种），语气一项降为报告项；词表本身的调优另案。
 
-**翻转动作**：`~/.dsh/coreecho/config.json` 的 `memoryCard.core` 从 `{ shadow: true }` 改成 `{ enabled: true }`（改前备份）。
+> **2026-12-06 用户指令提前点火（m00648）**：「把 coreecho 没点火的配置打开，设计稿里是互相影响的，那些关了反而测不出真实情况，
+> 开始在进行测试」。**这不是四条门禁通过后点火**——实况是 C1 过（878 条 / 双场地 / 15 天）、C3 过（解析失败 0）、
+> C2 只剩「decision ≥2 种取值」（过，3 种；语气项已按上文降为报告项）、**C4 人工抽样 20 条约 13/20，不到 90%**
+> （根因是 `decide()` 只比 Vp/Vn 大小、不看幅度，零证据那层已按 `2026-12-06-core-evidence-gate.md` 修掉，微弱情绪那层未修）。
+> 取舍：先用真实链路跑起来，把 C4 的判定搬到**点火后的真实数据**上做，而不是在 shadow 期无限等。
+> 因此 §10.3 的四条在本轮**转为点火后观察指标**；回退随时可用：`memoryCard.core` 改回 `{ shadow: true }`。详见
+> [`docs/cases/2026-12-06-core-ignition.md`](cases/2026-12-06-core-ignition.md)。
+>
+> 同一指令下**实际改动的 11 个键**（点火的真实形态，⚠️ 只写 `enabled` 一项不够，理由见 §10.1 的纠正）：
+> `memoryCard.core` 全量（含 `affect`/`venueGate`/`predict{topK:3,minSimilarity:0.15}`/`schema`/`liking`/`telemetry`）、
+> `cognition.enabled`、`tier.enabled`、`emotionWeight` 的 `fade/satiation/peakEnd/spacing/recharge` 五项、
+> `rerank.purpose.enabled`、新增 `memoryCard.brainline`、`core.wakeRhythm.shadow`→`false`。
+
+**翻转动作**：`~/.dsh/coreecho/config.json` 的 `memoryCard.core` 从 `{ shadow: true }` 改成
+`{ enabled: true, affect: true, venueGate: { enabled: true }, predict: { enabled: true, topK: 3, minSimilarity: 0.15 }, schema: { enabled: true }, liking: { enabled: true } }`（改前备份）。
 翻转后仍需回头校准阈值，尤其 C1 的 500 条 / C2 的 10% 这两个拍脑袋值。
 
 ### 10.4 点火后的持续约束
@@ -477,6 +497,11 @@ ctx.get('coreecho') = {
 | 回话长度（均值 / 中位 / 分布） | 点火前后各取等量真实回话 |
 | 主动发起率（没人 @ 也开口的比例） | 桥接唤醒原因分类 |
 | 趋近 / 回避话术占比 | 与 shadow 的 decision 分布对照，看「心里想的」与「嘴上说的」是否一致 |
+
+> 取数前提（2026-12-06 补）：fire 路径**原本一行不落**，点火当天起就统计不出决策分布。
+> 于是加 `memoryCard.core.telemetry: true`——注入的同一条决策上多写一行影子，带 `mode:'fire'`
+> 与 shadow 行区分（默认 `false`，不配就零行为变化）。写入失败只记 `[core-wiring]`，不影响注入。
+> 注意：`/api/debug/prompt` 探针也走同一函数，会落 fire 行 —— 统计时按时间戳排除探针那几条。
 | 被主人纠正次数 | 主人显式纠偏的轮次 |
 
 **回退判据**：若行为观察期出现「回话被决策块带偏」（明显趋近/回避话术机械化、主人纠正变多），

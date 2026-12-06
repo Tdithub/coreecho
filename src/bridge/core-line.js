@@ -85,6 +85,12 @@ let reactivationLoggedAt = 0;
       const shadow = coreCfg.shadow === true;
       const fire = coreCfg.enabled === true && !shadow;
       if (!shadow && !fire) return '';
+      // [localpatch:core-fire-telemetry] 点火后仍留决策账（默认关）。
+      //   §10.4.1 的行为观察期要拿「心里想的」决策分布跟「嘴上说的」回话对照，
+      //   而 fire 路径原本一行不落 —— 点火当天起就再也统计不出决策分布（只剩注入文本可读）。
+      //   开 telemetry 时在「同一条决策」上多写一行影子（mode:'fire' 与 shadow 行区分），
+      //   写入失败只记日志、绝不影响注入（appendCoreShadow 内部已吞异常，这里再兜一层）。
+      const telemetry = coreCfg.telemetry === true;
       const sub = (v) => (v === true ? { enabled: true } : (v && typeof v === 'object' && !Array.isArray(v) ? v : { enabled: false }));
       const terminalCfg = normalizeCoreTerminalConfig({
         enabled: true,
@@ -162,6 +168,11 @@ let reactivationLoggedAt = 0;
       if (shadow) {
         appendCoreShadow(coreShadowRecord({ key, venue, relation, message: String(msgText ?? ''), out }));
         return '';
+      }
+      if (telemetry) {
+        try {
+          appendCoreShadow({ ...coreShadowRecord({ key, venue, relation, message: String(msgText ?? ''), out }), mode: 'fire' });
+        } catch { /* 观测失败不影响注入 */ }
       }
       return corePromptBlock(out, { maxChars: coreCfg.maxChars });
     } catch (err) {

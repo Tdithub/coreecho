@@ -89,6 +89,32 @@ test('enabled 模式：子引擎按显式配置 + 注入 prompt + 不写影子',
   assert.equal(calls.query[0].context.venue, 'private');
 });
 
+test('enabled + telemetry:true → 注入照旧，另落一行 mode:fire；默认不落', () => {
+  const { deps, calls, setSettings } = makeDeps();
+  setSettings({ memoryCard: { core: { enabled: true } } });
+  const { corePromptLine } = createCoreLine(deps);
+  assert.equal(corePromptLine('private:999', '在吗', {}), '【判断倾向】趋近');
+  assert.equal(calls.shadow.length, 0, 'telemetry 默认关：点火不写影子');
+
+  setSettings({ memoryCard: { core: { enabled: true, telemetry: true } } });
+  assert.equal(corePromptLine('private:999', '在吗', {}), '【判断倾向】趋近', '写观测账不影响注入');
+  assert.equal(calls.prompt.length, 2);
+  assert.equal(calls.shadow.length, 1);
+  const file = path.join(deps.coreDir, 'core-shadow.jsonl');
+  const line = JSON.parse(fs.readFileSync(file, 'utf8').trim());
+  assert.equal(line.mode, 'fire', 'fire 行带 mode 标记，和 shadow 行区分得开');
+  assert.equal(line.v, 2);
+});
+
+test('telemetry 记账抛错 → 注入不受影响（观测失败不许吃掉决策块）', () => {
+  const { deps, setSettings } = makeDeps({
+    coreShadowRecord: () => { throw new Error('boom'); },
+  });
+  setSettings({ memoryCard: { core: { enabled: true, telemetry: true } } });
+  const { corePromptLine } = createCoreLine(deps);
+  assert.equal(corePromptLine('private:999', '在吗', {}), '【判断倾向】趋近');
+});
+
 test('enabled + shadow 同时给：shadow 优先，不点火', () => {
   const { deps, calls, setSettings } = makeDeps();
   setSettings({ memoryCard: { core: { enabled: true, shadow: true } } });
