@@ -230,7 +230,12 @@ export function createBrainlineHost({
       const raw = toRawFromInbox(item);
       const who = String(raw?.who ?? '').trim();
       if (!who || !String(raw?.text ?? '').trim()) return null;
-      const relationTier = typeof relationContext === 'function' ? relationContext(who) : null;
+      // [localpatch:owner-tier] 主人恒 4：isOwner 直接满档，不查落盘 personTier（points 可能 < 4）。
+      // 之前只在 relationContext 里字面 'owner' 分支兜底，但 who 传的是 sender 名字 → 死代码，
+      // 主人的消息实际走落盘 points 分档，「恒 4」没生效。
+      const relationTier = item?.isOwner === true
+        ? 4
+        : (typeof relationContext === 'function' ? relationContext(who) : null);
       const likingNet = typeof likingContext === 'function' ? likingContext(who) : null;
       return { relationTier, likingNet };
     } catch (error) {

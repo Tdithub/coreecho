@@ -11,6 +11,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { applyInboxSalience, applyInboxPerson } from '../lib/memory-card.js';
+import { createBrainlineHost } from '../lib/core-brainline-host.js';
 
 const row = (extra = {}) => JSON.stringify({
   at: '2026-12-05T00:31:58.000Z',
@@ -108,4 +109,17 @@ test('relationTier=0 也要落盘（0=陌生人是合法信号）', () => {
   const after = JSON.parse(out[0]);
   assert.equal(after.relationTier, 0);
   assert.equal(after.likingNet, 0);
+});
+
+test('personOf：主人 isOwner → relationTier 恒 4（不查落盘 points）', () => {
+  const host = createBrainlineHost({
+    config: () => ({ enabled: true }),
+    relationContext: () => 1,   // 非主人 mock 返回 1（落盘 points 分档）
+    likingContext: () => 0.3,
+    paths: () => ({ brainline: '', }), // 防 personOf 之外不用的文件路径
+  });
+  const owner = { platform: 'qq', sender: '土豆', senderId: '2021116102', isOwner: true, conversationKey: 'private:2021116102', private: true, text: '早上好' };
+  const other = { ...owner, isOwner: false, sender: '别人', senderId: '99999' };
+  assert.deepEqual(host.personOf(owner), { relationTier: 4, likingNet: 0.3 }, '主人恒 4');
+  assert.deepEqual(host.personOf(other), { relationTier: 1, likingNet: 0.3 }, '非主人走落盘分档');
 });
