@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createAgent } from '../src/agent-runtime.js';
+import { queryCore } from '../src/core-terminal.js';
 
 const tmpdir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'echo-agent-'));
 
@@ -43,4 +44,32 @@ test('独立命令执行：agent.run 决定调工具 → 工具真执行（mock 
   const step = out.steps?.[0];
   assert.equal(step?.tool, 'write_diary', `第一步应调 write_diary：${JSON.stringify(step)}`);
   assert.ok(step?.result?.ok !== false, `工具应真执行成功：${JSON.stringify(step?.result)}`);
+});
+
+test('独立全链路：queryCore(感知) → assistant(醒睡+工具+说什么)', async () => {
+  const dir = tmpdir();
+  // 1. 感知/世界模型：拿回当前语境下的回忆
+  const q = queryCore({
+    message: '帮我记一条日记：今天很开心',
+    context: { venue: 'private', surface: 'pet', who: '主人', kind: 'message' },
+    card: null,
+    config: {},
+  });
+  assert.ok(Array.isArray(q?.memories), 'queryCore 应返回 memories 数组');
+  // 2. 醒睡 + 工具 + 说什么：把感知到的回忆喂给 agent，验证工具真执行
+  const agent = createAgent(
+    { enabled: true, workspaceRoot: dir, allowedLevels: ['read', 'write'] },
+    {
+      fs,
+      diaryDir: path.join(dir, 'memory'),
+      now: () => new Date('2026-12-06T00:00:00Z'),
+      complete: async ({ messages }) => (messages.length === 0
+        ? { tool: 'write_diary', args: { text: '今天很开心', mood: 'joy' } }
+        : { final: '记好了' }),
+    },
+  );
+  const out = await agent.run('帮我记一条日记：今天很开心', { memories: q.memories ?? [] });
+  assert.equal(out.status, 'done', `全链路 run 应完成：${JSON.stringify(out)}`);
+  assert.equal(out.steps?.[0]?.tool, 'write_diary', '第一步应调 write_diary');
+  assert.ok(out.steps?.[0]?.result?.ok !== false, '工具应真执行');
 });

@@ -33,6 +33,9 @@ import { sendToCoo } from '../plugins/coreecho-plus/lib/coopanion-bridge.js?rev=
 import { createSurfaceRuntime } from '../surface/index.js';
 import { createPetAdapter } from '../surface/adapters/pet.js';
 import { createQqAdapter } from '../surface/adapters/qq.js';
+// [localpatch:agent-surface] 醒睡 + 工具（agent 层）接进独立 surface：queryCore（感知）→ assistant（工具）。
+import { createAgent } from '../src/agent-runtime.js?rev=20261206-v14';
+import { discoverLocalModels, buildLocalComplete } from '../src/local-models.js?rev=20261206-v14';
 
 const TICK_INTERVAL_MS = 60 * 1000;
 const LOG_MAX_BYTES = 5 * 1024 * 1024;
@@ -46,17 +49,20 @@ function defaultDataDir() {
 }
 
 function parseArgs(argv) {
-  const out = { once: false, status: false, help: false, dataDir: '', surface: '', live: false };
+  const out = { once: false, status: false, help: false, dataDir: '', surface: '', live: false, agent: false, agentModel: '' };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--once') out.once = true;
     else if (arg === '--status') out.status = true;
     else if (arg === '--live') out.live = true;
+    else if (arg === '--agent') out.agent = true;
     else if (arg === '--help' || arg === '-h') out.help = true;
     else if (arg === '--data-dir') { out.dataDir = String(argv[i + 1] ?? ''); i += 1; }
     else if (arg.startsWith('--data-dir=')) out.dataDir = arg.slice('--data-dir='.length);
     else if (arg === '--surface') { out.surface = String(argv[i + 1] ?? ''); i += 1; }
     else if (arg.startsWith('--surface=')) out.surface = arg.slice('--surface='.length);
+    else if (arg === '--agent-model') { out.agentModel = String(argv[i + 1] ?? ''); i += 1; }
+    else if (arg.startsWith('--agent-model=')) out.agentModel = arg.slice('--agent-model='.length);
     else throw new Error(`未知参数：${arg}（用 --help 看用法）`);
   }
   return out;
@@ -234,13 +240,47 @@ async function main() {
       log,
       config: { enabled: true }, // 只为读；ingest 走维护链路，这里不碰
     });
+    // [localpatch:agent-surface] 醒睡 + 工具（agent 层）接进独立 surface：
+    // --agent 时 resolve 本地模型，把 queryCore（感知）的结果喂给 assistant（醒睡+工具+说什么）。
+    // 没有可用模型就退回只走 queryCore 的倾向（行为不变）。
+    let agent = null;
+    if (args.agent) {
+      const modelsDir = path.join(dataDir, 'local-models');
+      const discovered = discoverLocalModels(modelsDir, fs);
+      const picked = args.agentModel
+        ? (discovered.models.find((m) => String(m.name) === args.agentModel) ?? null)
+        : (discovered.models[0] ?? null);
+      const complete = picked ? buildLocalComplete(picked, { fetchFn: globalThis.fetch }) : null;
+      if (!complete) {
+        log('[agent] 没有可用本地模型（先往 <dataDir>/local-models/models.json 登记，或 --agent-model 指定）——退回只走 queryCore');
+      } else {
+        agent = createAgent(
+          { enabled: true, workspaceRoot: dataDir, allowedLevels: ['read', 'write', 'json'], maxSteps: 4 },
+          { fs, complete, workspaceRoot: dataDir, diaryDir: path.join(dataDir, 'memory'), now: () => new Date() },
+        );
+        log(`[agent] 用本地模型 ${picked.name}（endpoint=${picked.endpoint || '默认 ollama'}）`);
+      }
+    }
     const adapter = surface === 'pet'
       ? createPetAdapter({ log, send: live ? (text, opts) => sendToCoo(text, opts) : null })
       : createQqAdapter({ log });
     const surfaceRt = createSurfaceRuntime({
       adapter,
       readEvents: () => brainline.recent({ surface, limit: 20 }),
-      decide: (envelope) => runtime.decide(envelope),
+      decide: agent
+        ? async (envelope) => {
+            const verdict = runtime.decide(envelope);
+            try {
+              const out = await agent.run(String(envelope?.text ?? '').trim() || '', {
+                memories: Array.isArray(verdict?.memories) ? verdict.memories : [],
+              });
+              if (out?.status === 'done' && typeof out.answer === 'string' && out.answer.trim()) {
+                verdict.decision = { ...(verdict?.decision ?? {}), say: out.answer.trim() };
+              }
+            } catch (e) { log(`[agent] decide 失败：${e?.message ?? e}`); }
+            return verdict;
+          }
+        : (envelope) => runtime.decide(envelope),
       dryRun: !live,
       log,
     });
