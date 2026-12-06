@@ -193,6 +193,8 @@ const tests = [
   'test-attend-gate.mjs', 'test-attend-enforce.mjs',
   // [localpatch:agent-runtime] 助手服务装配：配置门控 + 真实依赖注入，作为生产接线入口（默认关）。
   'test-agent-runtime.mjs',
+  // [localpatch:standalone-tool] 独立命令执行实测：createAgent 注入真实 deps，write_diary/read_diary 真跑。
+  'test-standalone-agent-tool.mjs',
   // [localpatch:agent-task] 行动层挂成工具：影子默认（只记它想调哪个工具）、权限分级、模型走本地注册表。
   'test-agent-task.mjs',
   'test-agent-shadow-report.mjs',
