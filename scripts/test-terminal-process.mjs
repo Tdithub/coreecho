@@ -72,3 +72,16 @@ test('processTerminal：没有 complete 就只出感知，不动作', async () =
   assert.deepEqual(out.toolCalls, []);
   assert.equal(out.verdict.decision.say, '');
 });
+
+test('processTerminal：载体在线状态进元信息（桌面离线时 schedule 应被闸）', async () => {
+  const out = await processTerminal({
+    info: { text: '桌面做个定时任务', key: 'pet:desk', platform: 'pet', who: '主人', relation: 4, isOwner: true },
+    deviceState: { desktop: { online: false } },
+    decide: async () => ({ memories: [], decision: null }),
+    complete: async () => ({ final: '桌面没开，设不了' }),
+    tools: ['schedule', 'write_diary'],
+  });
+  assert.equal(out.flow.intent.intent, 'command', '「做个定时任务」应识别为命令');
+  assert.equal(out.flow.devices.desktop.online, false, '桌面离线状态应进 flow');
+  assert.equal(out.reply, '桌面没开，设不了');
+});

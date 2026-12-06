@@ -203,6 +203,8 @@ const tests = [
   'test-terminal-process.mjs',
   // [localpatch:intent-detect] 消息意图识别（命令/询问/倾诉/分享/寒暄）：规则兜底 + 可注入模型。
   'test-intent-detect.mjs',
+  // [localpatch:device-state] 载体在线状态：工具→载体映射 + 离线载体工具闸掉。
+  'test-device-state.mjs',
   // [localpatch:agent-task] 行动层挂成工具：影子默认（只记它想调哪个工具）、权限分级、模型走本地注册表。
   'test-agent-task.mjs',
   'test-agent-shadow-report.mjs',

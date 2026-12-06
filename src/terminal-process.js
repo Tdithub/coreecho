@@ -10,6 +10,7 @@ import { composeDecisionTrace } from './decision-trace.js?rev=20261206-v14';
 import { assistant } from './agent-loop.js?rev=20261206-v14';
 import { TOOL_NAMES } from './agent-toolbox.js?rev=20261206-v14';
 import { detectIntent, INTENT_TO_PURPOSE } from './intent-detect.js?rev=20261206-v14';
+import { filterToolsByDevice, normalizeDeviceState } from './device-state.js?rev=20261206-v14';
 
 export const TERMINAL_PROCESS_VERSION = 1;
 
@@ -45,6 +46,9 @@ export async function processTerminal({
   allowedLevels = ['read', 'write'],
   system = '',
   now = Date.now,
+  // [localpatch:device-state] 载体在线状态：{ desktop:{online,lastSeenAt}, qq:{...}, bili:{...}, phone:{...} }。
+  // 离线载体的工具会被闸掉（例：桌面离线，schedule/run_command 不可用）。
+  deviceState = {},
 } = {}) {
   const at = () => (typeof now === 'function' ? Number(now()) || Date.now() : Number(now) || Date.now());
 
@@ -84,8 +88,9 @@ export async function processTerminal({
     });
   }
 
-  // 3. 上下文按场景智能注入工具：只把「这个场景能用的工具」喂给 assistant。
-  const offered = toolsForScene(flow.scene, tools);
+  // 3. 上下文按场景 + 载体智能注入工具：先场景闸，再按载体在线状态闸（离线载体的工具不可用）。
+  flow.devices = normalizeDeviceState(deviceState);
+  const offered = filterToolsByDevice(deviceState, toolsForScene(flow.scene, tools), { now: at() });
 
   // 4. 醒睡 + 工具（世界模型 cognize 在 assistant 内部）：没有 complete 就只出感知，不动作。
   let out = null;
