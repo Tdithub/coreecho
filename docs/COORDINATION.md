@@ -83,6 +83,15 @@
 - 上面 2026-11-02 快照里的工作树**全部已不在**；那两个「待启动」平台和 MC 分支的历史记录只作参考。
 - `docs\COORDINATION.md` 在 `dev` 的最后一次提交是 `b4620e0`（2026-11-20 改名批次），此后没有会话更新过本表。
 
+### 1.2 本轮：核心点火验证 · 无证据不表态（2026-12-06）
+
+| 会话 | 工作目录 | 分支 | 负责范围 | 状态 |
+| --- | --- | --- | --- | --- |
+| **核心点火验证** | `C:\Users\Muxi\coreecho-evidence-gate` | `feat/core-evidence-gate` → 已 `--no-ff` 并入 `dev`（`bb72e7e`） | `core/predict-affect.js`（`affectMass` 契约 + `decide()` 无证据短路）、`core/core-terminal.js`（证据量落到 `out` + 两态诚实渲染 + 影子 v3）、`scripts/summarize-core-shadow.mjs`（零证据判趋近计数）、`docs/cases/`、`docs/PITFALLS.md` | ✅ 代码 + 测试 + case 完成；`dev` 已跟上 `origin/main`（`9a1d5f5`）；**未推送、未发布** |
+
+- 说明：本次按 `AGENTS.md §1.5` 走 `dev` 集货区，与 §0.0「main 直推模式」冲突；`dev` 现领先 `origin/main`，等用户决定是「PC 侧把 `dev` 合进 `main`」还是「切回直推、把这几笔 rebase 上 `main`」。
+
+
 ### 本轮“合并后又撤回”记录（用户要求：未完成，不进下一版）
 
 | 分支 | 原合并 | 撤回提交 | 现状 |
