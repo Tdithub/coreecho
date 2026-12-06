@@ -728,7 +728,9 @@ export function runMemoryCardMaintenance({ forceDecay = false, config = memoryCa
           stance: null,          // 暂用 DEFAULT_STANCE（中立）；接 persona 后再 deriveStanceFromPersona
           personaText: '',
           mood: currentMoodValence(now),
-          purposes: [],          // P1 想做未落地，暂空
+          // [localpatch:intent-log] 意图已落盘（bridge 的 STATE_DIR/intentions.jsonl）；
+          // 这里暂空——待 bridge 与插件 STATE_DIR 路径统一后，再读最近意图喂进来。
+          purposes: [],
         });
         appendSelfModelShadow(sm, now);
         result.selfModel = sm;

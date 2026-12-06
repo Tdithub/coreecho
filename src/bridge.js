@@ -58,7 +58,7 @@ import {
   pickGreetingTheme, planMorningGreeting,
 } from './greeting-schedule.js?rev=20261206-v14';
 import {
-  analyzePersona, applyPurposeOutcome, buildPurposePrompt, collectMaterials, deriveDrives,
+  analyzePersona, applyPurposeOutcome, buildPurposePrompt, collectMaterials, composeIntention, deriveDrives,
   ensurePurposeDay, ensurePurposeSchedule, evaluatePurposeTick, formGoalHypotheses,
   markPurposeDelivered, markPurposeSkip, minePurposeSeeds, normalizePurposeConfig,
   normalizePurposeState, parsePurposeMemo, planNextFire, selectPurpose, summarizePurposeState,
@@ -2244,6 +2244,27 @@ async function main() {
       purposeStateMtime = purposeFileMtime();
     } catch (error) {
       log(`[目的] 写 state/purpose-outreach.json 失败：${error?.message ?? error}`);
+    }
+  }
+
+  // [localpatch:intent-log] P1「想做持久化」：把选中的「想做什么」追加写成 intentions.jsonl
+  // （一条一行、1MB 滚动 .1）。默认关（cfg.purpose.intentLog.enabled !== true 时零开销）。
+  // 只记 composeIntention 抽出的字段（text/need/action/emotion/topic/evidence/goalId…），不记正文。
+  function appendIntentLog(intention, now) {
+    try {
+      if (!intention || typeof intention !== 'object') return;
+      const file = path.join(STATE_DIR, 'intentions.jsonl');
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      try {
+        if (fs.statSync(file).size > 1024 * 1024) {
+          try { fs.rmSync(`${file}.1`, { force: true }); } catch {}
+          fs.renameSync(file, `${file}.1`);
+        }
+      } catch {}
+      const row = { v: 1, at: new Date(now).toISOString(), ...intention };
+      fs.appendFileSync(file, `${JSON.stringify(row)}\n`, { encoding: 'utf8', mode: 0o600 });
+    } catch (error) {
+      log(`[目的] 意图落盘失败（已忽略）：${error?.message ?? error}`);
     }
   }
 
@@ -10653,6 +10674,10 @@ async function describeImageForModel(buffer, mimeType) {
       planned: run.planned,
     });
     savePurposeState();
+    // [localpatch:intent-log] P1「想做持久化」：把选中的「想做什么」落意图历史（默认关，intentLog.enabled）。
+    if (cfg?.purpose?.intentLog?.enabled === true && run.planned) {
+      appendIntentLog(composeIntention(run.planned), Date.now());
+    }
     const tail = outcome === 'sent' ? `（${run.sentTexts[0]?.slice(0, 40) || '已发送'}）` : '';
     log(`[目的] 回合结束：${outcome}${tail}${memo?.purpose ? ` · ${memo.purpose.slice(0, 50)}` : ''}`);
   }

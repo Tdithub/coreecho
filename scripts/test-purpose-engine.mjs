@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {
   DEFAULT_DRIVES, DEFAULT_PURPOSE_CONFIG, addPendingPurpose, analyzePersona, appraiseMaterial,
-  applyPurposeOutcome, buildPurposePrompt, collectMaterials, createPurposeState, deriveDrives,
+  applyPurposeOutcome, buildPurposePrompt, collectMaterials, composeIntention, createPurposeState, deriveDrives,
   ensurePurposeDay, ensurePurposeSchedule, evaluatePurposeTick, extractTopic, formGoalHypotheses,
   formatMaterialLine, inQuietHours, isDuplicateText, markPurposeDelivered, markPurposeSkip,
   minePurposeSeeds, needAffinity, normalizePurposeConfig, normalizePurposeState, parseClock,
@@ -38,6 +38,25 @@ test('配置归一化：默认值 / owner 回退 / 区间收敛 / 安静时段�
   assert.equal(bad.quietStart, '23:30');
   assert.equal(bad.quietEnd, '08:30');
   assert.equal(normalizePurposeConfig({ enabled: false }).enabled, false);
+});
+
+test('composeIntention：从候选抽意图（带依据），空/坏输入返回 null', () => {
+  const got = composeIntention({
+    text: '想弄明白主人为什么改了构图',
+    need: 'curiosity', action: 'ask', emotion: 'curious', topic: '那幅画',
+    evidence: '主人昨天提过那幅没画完的画', goalId: 'g1', confidence: 0.6, risk: 0.1, value: 0.5,
+    at: 1700000000000, source: 'memory',
+  });
+  assert.equal(got.text, '想弄明白主人为什么改了构图');
+  assert.equal(got.need, 'curiosity');
+  assert.equal(got.action, 'ask');
+  assert.equal(got.evidence, '主人昨天提过那幅没画完的画');
+  assert.equal(got.goalId, 'g1');
+  assert.equal(got.confidence, 0.6);
+  assert.equal(got.source, 'memory');
+  assert.equal(composeIntention(null), null);
+  assert.equal(composeIntention({}), null);
+  assert.equal(composeIntention({ text: '   ' }), null);
 });
 
 test('安静时段：跨午夜 / 边界 / 下一个结束时刻', () => {

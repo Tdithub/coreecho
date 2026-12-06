@@ -44,6 +44,8 @@ export const DEFAULT_PURPOSE_CONFIG = Object.freeze({
   pendingTtlDays: 14,
   maxCandidates: 6,
   promptMaxChars: 16000,
+  // [localpatch:intent-log] P1「想做持久化」：把选中的「想做什么」落 intentions.jsonl（默认关）。
+  intentLog: Object.freeze({ enabled: false }),
 });
 
 const MINUTE = 60 * 1000;
@@ -166,6 +168,8 @@ export function normalizePurposeConfig(input = {}, { ownerQQ = '' } = {}) {
     pendingTtlDays: clampInt(src.pendingTtlDays, DEFAULT_PURPOSE_CONFIG.pendingTtlDays, 1, 90),
     maxCandidates: clampInt(src.maxCandidates, DEFAULT_PURPOSE_CONFIG.maxCandidates, 3, 10),
     promptMaxChars: clampInt(src.promptMaxChars, DEFAULT_PURPOSE_CONFIG.promptMaxChars, 4000, 30000),
+    // [localpatch:intent-log] 默认关：只有显式 true 才落意图历史。
+    intentLog: { enabled: (src.intentLog && typeof src.intentLog === 'object' && src.intentLog.enabled) === true },
   };
 }
 
@@ -1954,6 +1958,31 @@ export function selectPurpose({
     if (roll <= 0) return { purpose: c, candidates: top, fromPending: Boolean(c.fromPending) };
   }
   return { purpose: top[0], candidates: top, fromPending: Boolean(top[0].fromPending) };
+}
+
+/**
+ * [localpatch:intent-log] 从选中的目的候选抽「意图」记录（纯函数、零 IO）。
+ * P1「想做持久化」：把 selectPurpose 选中的「想做什么」落成可持久化的意图，
+ * 带「为什么」（need/action/emotion/topic）+「依据」（evidence，素材出处）。空/坏输入返回 null。
+ */
+export function composeIntention(candidate) {
+  if (!candidate || typeof candidate !== 'object') return null;
+  const text = String(candidate.text ?? '').trim();
+  if (!text) return null;
+  return {
+    text: text.slice(0, 120),
+    need: String(candidate.need ?? ''),
+    action: String(candidate.action ?? ''),
+    emotion: String(candidate.emotion ?? ''),
+    topic: String(candidate.topic ?? '').slice(0, 40),
+    evidence: String(candidate.evidence ?? '').slice(0, 120),
+    goalId: String(candidate.goalId ?? '').slice(0, 24),
+    confidence: Number.isFinite(Number(candidate.confidence)) ? Number(candidate.confidence) : null,
+    risk: Number.isFinite(Number(candidate.risk)) ? Number(candidate.risk) : null,
+    value: Number.isFinite(Number(candidate.value)) ? Number(candidate.value) : null,
+    at: Number(candidate.at) || 0,
+    source: String(candidate.source ?? '').slice(0, 20),
+  };
 }
 
 // ── 提示词 ──────────────────────────────────────────────────────────────────
