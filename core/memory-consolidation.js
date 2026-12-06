@@ -77,14 +77,11 @@ export const DEFAULT_CONSOLIDATION_CONFIG = Object.freeze({
    */
   sleepEmoDecay: 0.002, // SLEEP_EMO_DECAY：情绪剥离比例（V/A/I 都乘 1-d）
   /**
-   * [spec-sync-2026-12-01] LAMBDA0 改为**从 forgetting-curve 取**，不再各写各的。
-   *
-   * 设计稿只有一个 LAMBDA0（sleep_consolidate 与日常衰减共用一个），本文件此前写死 0.02，
-   * 用户 m07818 把 forgetting 侧改成 0.01 后这里没跟——同一条记录「白天按 0.01 淡、
-   * 夜里按 0.02 淡」，两个半衰期（69 天 / 35 天）打架。现在唯一来源是
-   * DEFAULT_FORGETTING_CONFIG.lambda0，改一处两边同时生效。
+   * [localpatch:no-sleep-weight-decay] 2026-12-06：睡眠巩固不再衰减 weight（修 double-count）。
+   * 之前的「白天 0.01 + 夜里 0.01」两写点叠加成 2%/天，半衰 69→23 天。现在 weight 衰减
+   * 唯一归 forgetting-curve（λ0=0.01）；本字段保留仅为配置向后兼容，sleepConsolidate 已不读它。
    */
-  lambda0: DEFAULT_FORGETTING_CONFIG.lambda0, // LAMBDA0：未重放者的基础衰减（与 forgetting 同源）
+  lambda0: DEFAULT_FORGETTING_CONFIG.lambda0, // LAMBDA0：已弃用（睡眠不再衰减 weight），保留兼容
   wMax: W_MAX,
   // 休眠判断（活跃度控制，core 要不要睡一觉）
   idleMsForSleep: 30 * 60 * 1000, // 空闲 30 分钟可进入睡眠巩固
@@ -242,8 +239,8 @@ export function shouldSleep({ lastActivityAt, now = Date.now(), recordCount = 0,
  *   · records：新数组（每条都是新冻结副本，不动入参）；
  *   · 高 W（≥ replayTheta）：weight+replayBoost·W（封顶 weight0）、confidence+confBoost、replayed+1；
  *     但每夜最多重放 replayTopN 条（按 W 从高到低挑，0 = 不限）；够阈值却没被挑中的
- *     按「未重放者」处理继续衰减——人的睡眠重放本来就是挑一部分，不是全量重放。
- *   · 低 W：weight×(1−lambda0)（闪光灯记录乘 flashDecayFactor 更慢），decayed+1；
+ *     按「未重放者」处理——人的睡眠重放本来就是挑一部分，不是全量重放。
+ *   · 低 W（未重放）：weight 不动（[localpatch:no-sleep-weight-decay] 衰减只归 forgetting-curve），decayed+1；
  *   · 全员：eIntensity/eValencePos/eValenceNeg/eArousal 各 ×(1−sleepEmoDecay)（情绪剥离，烈度随时间钝化）。
  * 不变式：W ∈ [0,wMax]，情绪分量 ∈ [0,1]，不删除任何记录（删除归淡化池/维护器）。
  */
@@ -287,8 +284,10 @@ export function sleepConsolidate(records = [], config = DEFAULT_CONSOLIDATION_CO
       newConf = round(num(base.confidence, 0, 0, 1) + cfg.confBoost);
       replayed += 1;
     } else {
-      const flashFactor = base.flashbulb === true ? cfg.flashDecayFactor : 1;
-      newW = round(w * (1 - cfg.lambda0 * flashFactor));
+      // [localpatch:no-sleep-weight-decay] 修复衰减 double-count：睡眠巩固不再衰减 weight。
+      // weight 衰减只归 refreshForgetting（清醒期遗忘 λ0=0.01 → 69 天半衰）。睡眠只做
+      // 重放 boost + 情绪剥离（sleepEmoDecay），否则两个写点叠加成 2%/天、半衰塌到 23 天。
+      newW = round(w);
       newConf = num(base.confidence, 0, 0, 1);
       decayed += 1;
     }

@@ -126,8 +126,8 @@ ok(normalizeConsolidationConfig({ flashDecayFactor: 0 }).flashDecayFactor >= 0.0
   const fl = out.records.find((r) => r.id === 'flash');
   ok(near(hi.weight, 3.03), `高 W 重放 ∝W +0.01×3.0=3.03（实际 ${hi.weight}）`);
   ok(near(hi.confidence, 0.55), '重放置信 +0.05');
-  ok(near(lo.weight, 0.495), `低 W 衰减 ×0.99（λ0=0.01，spec-sync；实际 ${lo.weight}）`);
-  ok(near(fl.weight, 0.4975), `闪光灯低 W 衰减更慢 ×(1−0.01×0.5)（实际 ${fl.weight}）`);
+  ok(near(lo.weight, 0.5), `低 W 未重放 weight 不动（睡眠不再衰减 weight，实际 ${lo.weight}）`);
+  ok(near(fl.weight, 0.5), `闪光灯未重放 weight 也不动（实际 ${fl.weight}）`);
   // 情绪剥离 0.002（spec-sync：设计稿 v30 把 0.05→0.002，情绪一年不被剥光）
   ok(near(hi.eIntensity, 0.8 * 0.998), `情绪剥离 I×0.998（实际 ${hi.eIntensity}）`);
   ok(near(hi.eValencePos, 0.6 * 0.998) && near(hi.eValenceNeg, 0.1 * 0.998), '效价两分量同比例淡');
@@ -158,8 +158,8 @@ ok(normalizeConsolidationConfig({ flashDecayFactor: 0 }).flashDecayFactor >= 0.0
   // 被挑中的是 W 最高的那 24 条：w5..w29（即下标 5 起）；w0..w4 只能继续衰减。
   const byId = new Map(capped.records.map((r) => [r.id, r]));
   ok(near(byId.get('w29').weight, 3.9 + 0.01 * 3.9), 'W 最高的被重放（∝W）');
-  ok(near(byId.get('w0').weight, 1.0 * 0.99), 'W 最低的够阈值也被挤掉 → 照常衰减（λ0=0.01）');
-  ok(byId.get('w0').weight < 1.0, '没被重放的不会原地不动');
+  ok(near(byId.get('w0').weight, 1.0), 'W 最低的够阈值也被挤掉 → 未重放 weight 不动（睡眠不衰减）');
+  ok(byId.get('w0').weight === 1.0, '没被重放的 weight 原地不动');
   ok(Array.from(byId.values()).every((r) => r.weight <= W_MAX), '仍然不越 W_MAX');
   // 0 = 不限（保留 py 的原始语义，演示/测试可显式打开）
   const unlimited = sleepConsolidate(many, normalizeConsolidationConfig({ enabled: true, replayTopN: 0 }), now);
@@ -172,7 +172,7 @@ ok(normalizeConsolidationConfig({ flashDecayFactor: 0 }).flashDecayFactor >= 0.0
   const sat = sleepConsolidate(saturated, cfgOn, now);
   ok(sat.replayed === 1, `贴顶的不重放（实际重放 ${sat.replayed} 条）`);
   ok(near(sat.records.find((r) => r.id === 'mid').weight, 2.02), '名额给了还在往上走的（∝W）');
-  ok(near(sat.records.find((r) => r.id === 'cap1').weight, 9.9 * 0.99), '贴顶的按未重放衰减');
+  ok(near(sat.records.find((r) => r.id === 'cap1').weight, 9.9), '贴顶的未重放 weight 不动');
 }
 
 // ---- 5c. [localpatch:sleep-w0-ceiling] 死上限=W0：重放封顶到固有重要度 ----
