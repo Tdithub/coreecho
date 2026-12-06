@@ -17,6 +17,61 @@
 
 ## 待发布
 
+## 批次 2026-12-06 11:5x · 核心点火验证：零证据不再判「趋近」
+
+- 覆盖提交：分支 `feat/core-evidence-gate` **3 笔**，基点 `dev@a2f35d2` ——
+  `537f987` chore(rev) core rev 20261204-v13 → 20261206-v14（111 文件 343 处）／
+  `f6fd607` fix(core) 零证据不再判趋近 ／`e5894ce` docs(cases) 案例 + 两条新坑。合并进 dev 后按 dev 上的哈希核对。
+- 建议版本：**patch**。用户可见变化只有一处：core 仍是 `{shadow:true}`（**没有点火**），
+  所以真机上她说话一个字都不会变；变的只是影子日志多两列、以及**将来**点火后注入的那一行不再撒谎。
+  核心模块版本号（PREDICT_AFFECT_VERSION 3 / CORE_TERMINAL_VERSION 6 / CORE_SHADOW_VERSION 3）属内部契约，不是对外 API。
+- case：[docs/cases/2026-12-06-core-evidence-gate.md](cases/2026-12-06-core-evidence-gate.md)
+- 新增坑：**PITFALLS #151**（JSDoc 里写 `eValence*/eIntensity` 的 `*/` 提前闭合块注释 → 整个 core 模块语法错、8 个测试连坐）／
+  **PITFALLS #152**（用 0.5 当「无数据」哨兵 → `Vp >= Vn` 对 `0 >= 0` 恒真，48.6% 样本误判「趋近」）。
+- 改了什么：
+  1. `core/predict-affect.js`（v2→v3）：三处 early return 补 `affectMass: 0`；聚合段累加「带情绪分量的权重占比」
+     `affectMass = Σ lw[vp>0 || vn>0] / total`（用**调完光环之后**的 vp/vn 判，避免把光环算成情绪证据）；
+     `decide()` 入口：`count` 或 `affectMass` 是有限数字且 `<= 0` → 直接 `观望`。
+  2. `core/core-terminal.js`（v5→v6）：`out.evidenceCount` / `out.affectMass` 从 prediction 透传；
+     `corePromptBlock` 的【心里的倾向】分三态（没召回 / 有召回但无情绪分量 / 有证据），前两态**不再出现**「趋近」「趋近度」；
+     `coreShadowRecord`（v2→v3）新增 `evidenceCount` / `affectMass`。
+  3. `scripts/summarize-core-shadow.mjs`：新增 `evidenceStratum(row)`（新字段优先，老行按「有没有召回 + `Vp===0&&Vn===0`」反推）
+     与「── 决策证据口径 ──」段，含新门禁行 `⚠ 零证据却判「趋近」N 条 —— v6 之后应恒为 0`。
+  4. rev 字面量全仓替换（见上，`docs/` 里的历史记录刻意不动）。
+- 测过什么：`npm run test:audit` **286/299 通过（13 跳过）exit 0**（rev bump 后重跑一次仍绿）；
+  `test-predict-affect` 36/36（新增 4 条：没召回→观望、有召回无情绪→观望、`affectMass` 权重比、向后兼容）；
+  `test-core-terminal` 25/25（新增 3 条；原「空卡→趋近」用例改成「观望」——那条断言本身就是 bug 的化石）；
+  `test-core-wiring`（影子 v3 字段 + 缺字段退旧渲染）、`test-core-rev-sync`（全仓同值 1 种）、`test-emotion-reactivation` 0 fail。
+  真实 871 行影子（`~/.dsh/coreecho/core-shadow.jsonl`，15.0 天）按新逻辑重算：**趋近 551→128、观望 288→711、回避 32→32**。
+- 改动层级：**实现层**（含一处内部契约扩展）。`predictAffect` 返回值多一个 `affectMass`、`queryCore` 输出多两个字段、
+  影子行多两列 —— 都是**只增不改**；`decide()` 的新规则只在「字段是有限数字」时启用，裸对象 / 老宿主 / 第三方**行为逐字不变**。
+  对外 HTTP 路由、配置键、数据文件格式零变化；`?rev=` 变了（这是热重载令牌，不是接口）。
+- 完整逻辑与爆炸半径：见 case「完整逻辑」段 —— 单进程同步、两个读者（注入文本 + 影子日志）、静默系数 3×2=6 分，
+  不碰用户数据 / 密钥 / 花钱；正因是静默错判，才同时补观测（影子字段 + 汇总门禁），不只改判断。
+- 失败路径：① 无证据时不再出现「趋近 / 趋近度」字样（测试钉 `!block.includes(趋近)`）；
+  ② 字段缺失时退旧渲染（测试钉仍含「趋近度 0.6」），保证老宿主不被静默改判；
+  ③ 若哪天又有人引入零证据表态，汇总脚本那行 `⚠` 会直接变红，不用再靠人工抽样发现。
+- 还有什么没验证：① **点火后的真实观感**（仍 shadow）；② C4 要求的「人工抽 20 条判语义 ≥90%」需要修复后的**新样本**，
+  现有 871 行全是 v2 旧行为；③ 门禁仍 **3/4**（C2「非 neutral 语气 2.5% < 10%」未过，且该口径本身与 core 点火无关，另案）；
+  ④ 语义召回两库不对齐（向量索引 5843 vs 记忆卡 2554）未修，属另案。
+
+```
+【交接】核心点火验证：零证据不再判「趋近」（feat/core-evidence-gate，3 笔，基点 dev@a2f35d2）
+改了哪些文件：core/predict-affect.js（v2→v3：affectMass + decide 无证据短路）、
+  core/core-terminal.js（v5→v6：evidenceCount/affectMass 透传 + 三态措辞 + 影子 v3）、
+  scripts/summarize-core-shadow.mjs（证据分档 + 「零证据却判趋近」计数）、4 个测试文件、
+  docs/cases/2026-12-06-core-evidence-gate.md + README 行 + PITFALLS #151/#152、
+  全仓 rev 字面量 20261204-v13 → 20261206-v14（111 文件 343 处，docs/ 历史记录未动）。
+测过什么：npm run test:audit 286/299（13 跳过）exit 0；test-predict-affect 36/36、test-core-terminal 25/25、
+  test-core-wiring / test-core-rev-sync / test-emotion-reactivation 全绿；真实 871 行影子重算 趋近 551→128、观望 288→711。
+建议版本：patch（core 仍是 shadow:true，真机行为零变化；只有影子日志多两列）。
+case 文档：docs/cases/2026-12-06-core-evidence-gate.md
+改动层级：实现层（内部契约只增不改；decide 新规则仅在字段是有限数字时启用，老宿主行为逐字不变；对外路由/配置/数据格式零变化）。
+完整逻辑与爆炸半径：单进程同步计算、两个读者、静默 3×2=6 分，不碰用户数据/密钥/花钱（见 case「完整逻辑」段）。
+失败路径：无证据时不再出现「趋近度」（有断言）；字段缺失退旧渲染（有断言）；零证据表态复现时汇总脚本 ⚠ 直接变红。
+没验证：点火后真实观感（仍 shadow）、C4 的人工抽样需要新样本、C2 口径另案、语义召回两库不对齐另案。
+```
+
 ## 批次 2026-12-02 12:5x · 网盘下载板块整体删除 + 渠道详设页布局修正
 
 - 覆盖提交：沙盒分支 `netdisk-cut-layout` **1 笔**（基点 `dev@14e3bc2`）——网盘三处 UI + 两个端点 + 三个配置键全删、

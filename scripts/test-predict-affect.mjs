@@ -1,4 +1,4 @@
-﻿import { test } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   PREDICT_AFFECT_VERSION,
@@ -36,7 +36,8 @@ const socialNeg = {
 };
 
 test('版本号与回避表常量', () => {
-  assert.equal(PREDICT_AFFECT_VERSION, 2);
+  // v3：[core-evidence-gate] 多 affectMass + decide 不再把零证据判趋近
+  assert.equal(PREDICT_AFFECT_VERSION, 3);
   assert.equal(SURF_AVOIDANCE['正面'], 0.0);
   assert.equal(SURF_AVOIDANCE['冲突'], 0.9);
 });
@@ -272,6 +273,64 @@ test('v19 唤醒 A：A0+A1·novelty+A2·surprise，默认系数取 §17', () => 
   // 自定义系数 / 非法输入回退默认
   assert.ok(close(arousalOf({ A0: 0, A1: 1, A2: 0, novelty: 0.4 }), 0.4));
   assert.ok(close(arousalOf({ novelty: 'x', surprise: null }), 0.2));
+});
+
+// ── [localpatch:core-evidence-gate] 无证据不表态（2026-12-06）───────────────────
+// 现象：869 条影子里 48.4%（421 条）是零证据（Vp=Vn=0），其中 361 条根本没召回任何记忆，
+//   却全被 decide 判成「趋近」（`Vp >= Vn` 对 0>=0 成立）——把「我不知道」渲染成「我想靠近」。
+// 修法：predictAffect 报 affectMass（带情绪分量的权重占比），decide 见 count<=0 / affectMass<=0 就观望。
+
+test('无证据：没召回 → count=0、affectMass=0、观望', () => {
+  const p = predictAffect('火锅', [], {});
+  assert.equal(p.count, 0);
+  assert.equal(p.affectMass, 0);
+  assert.equal(decide(p), '观望');
+});
+
+test('无证据：召回得到旧事但没有情绪分量 → count>0、affectMass=0、仍然观望', () => {
+  // 只有事实、没有 eValence*/eIntensity 的记录：total>0，但 vp+vn 恒 0
+  const plain = {
+    id: 'p1', text: '火锅店在街角', weight: 9, confidence: 0.9,
+    clarity: 'vivid', knowledgeSource: 'owner',
+  };
+  const p = predictAffect('火锅', [plain], {});
+  assert.equal(p.count, 1);
+  assert.equal(p.affectMass, 0);
+  assert.equal(p.approach, 0.7); // 中性 Avo 0.3 → 1−0.3；注意这个数不再单独决定结论
+  assert.equal(decide(p), '观望');
+});
+
+test('affectMass = 带情绪权重 / 全部权重（一正一纯事实各半 → 0.5）', () => {
+  const plain = { id: 'q1', text: '火锅店在街角', weight: 6, confidence: 1, clarity: 'vivid' };
+  const warm = {
+    id: 'q2', text: '火锅很好吃', weight: 6, confidence: 1, clarity: 'vivid',
+    eValencePos: 0.8, eValenceNeg: 0, eIntensity: 0.6, eLabel: '正面',
+  };
+  const p = predictAffect('火锅', [plain, warm], {});
+  assert.equal(p.count, 2);
+  assert.ok(close(p.affectMass, 0.5), `affectMass=${p.affectMass}`);
+  assert.equal(predictAndDecide('火锅', [plain, warm], {}).action, '趋近');
+  // 有情绪分量但整体负面 → 该回避还是回避（新规则不许把真情绪一起抹平）
+  const hurt = {
+    id: 'q3', text: '火锅被烫到', weight: 8, confidence: 0.95, clarity: 'vivid',
+    eValencePos: 0, eValenceNeg: 0.8, eIntensity: 0.7, eLabel: '负面',
+  };
+  const neg = predictAffect('火锅', [hurt], {});
+  assert.ok(neg.affectMass > 0.99);
+  assert.equal(decide(neg), '回避');
+});
+
+test('向后兼容：没有 count / affectMass 的裸对象照旧（不静默改判）', () => {
+  // 老调用方 / 宿主 / 第三方只按 v2 契约给 Vp/Vn/approach
+  assert.equal(decide({ Vp: 0, Vn: 0, approach: 0.5 }), '趋近');
+  assert.equal(decide({ Vp: 0.5, Vn: 0.3, approach: 0.6 }), '趋近');
+  assert.equal(decide({ Vp: 0.1, Vn: 0.6, approach: 0.3 }), '回避');
+  // 字段存在且为 0 才启用新规则
+  assert.equal(decide({ Vp: 0, Vn: 0, approach: 0.5, count: 0 }), '观望');
+  assert.equal(decide({ Vp: 0, Vn: 0, approach: 0.5, affectMass: 0 }), '观望');
+  // 非数字（null / 字符串）当作「没给」，不触发
+  assert.equal(decide({ Vp: 0, Vn: 0, approach: 0.5, count: null }), '趋近');
+  assert.equal(decide({ Vp: 0, Vn: 0, approach: 0.5, count: '0' }), '趋近');
 });
 
 test('v19 唤醒 A：独立于强度 I（I=0 仍可输出高 A）', () => {

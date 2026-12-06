@@ -14,7 +14,7 @@ import { readBiliConfig, readQqConfig, readJson } from '../../coreecho/lib/store
 import { usageToday } from '../tools/lib/free-gate.mjs'
 import { DEFAULT_LIMITS, freeLimits } from '../tools/lib/limits.mjs'
 import { kindsNow, dynamicsEnabled, dynamicsGapMin, CATCHUP_DAY } from '../tools/lib/kinds.mjs'
-import { normalizeCardMode } from '../../../src/share-mode.js?rev=20261204-v13'
+import { normalizeCardMode } from '../../../src/share-mode.js?rev=20261206-v14'
 
 const today = () => new Date().toLocaleDateString('sv-SE')
 

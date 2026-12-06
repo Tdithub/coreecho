@@ -40,7 +40,7 @@ test('常量 = 设计稿（RHO_V 0.9 / G_REXP 0.3 / 门槛 0.4）', () => {
   assert.equal(RHO_V, 0.9);
   assert.equal(G_REXP, 0.3);
   assert.equal(REACTIVATE_THETA, 0.4);
-  assert.equal(CORE_TERMINAL_VERSION, 5);
+  assert.equal(CORE_TERMINAL_VERSION, 6); // v6：多了 evidenceCount / affectMass
 });
 
 // ── 2. 唤起源：简单平均 + 相关度门槛 ─────────────────────────────────────────

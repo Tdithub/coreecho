@@ -16,9 +16,11 @@
  * 纯函数、零 IO、默认关（enabled:false，由调用方传 config）。
  */
 
-import { netOf, haloAdjust, approachWithLiking } from './liking.js?rev=20261204-v13';
+import { netOf, haloAdjust, approachWithLiking } from './liking.js?rev=20261206-v14';
 
-export const PREDICT_AFFECT_VERSION = 2;
+// v3：[localpatch:core-evidence-gate] 结果多 affectMass（带情绪分量的权重占比），
+//     且 decide() 不再把「没有证据」当成「趋近」。形状变了就 +1（见 docs/cases 版本号老规矩）。
+export const PREDICT_AFFECT_VERSION = 3;
 
 /**
  * [localpatch:v19-alignment] §3.3 七细标签回避动机 Avo（设计文稿原值，逐项照抄）。
@@ -209,7 +211,11 @@ export function livedWeight(record) {
 
 /**
  * §14.2 predict_affect(cue)：记忆 → 情绪预测 + 证据。
- * 返回 { Vp, Vn, I, approach, evidence, count, likingNet }。
+ * 返回 { Vp, Vn, I, approach, evidence, count, likingNet, affectMass }。
+ *   · affectMass ∈ [0,1]：[localpatch:core-evidence-gate] 召回证据里**带情绪分量**的那部分
+ *     占全部权重的比例（Σ lw[vp+vn>0] / total）。为什么不只看 count：召回得到旧事不等于
+ *     那件事有情绪标注——没有 eValencePos/eValenceNeg/eIntensity 的记录会给出 Vp=Vn=0，那时「有证据」和
+ *     「没证据」在数值上无法区分，而结论却差一个数量级（见 case 2026-12-06）。
  *   · 检索：按 cue 相关度（自由回忆时按权重）取 topK 条非 forgotten 记忆；
  *   · 聚合：每条按 livedWeight = W×confidence 加权，情绪量取双效价/强度；
  *   · approach = 1 − 加权平均 Avo(label)；
@@ -225,7 +231,7 @@ export function predictAffect(cue, records, cfgInput = {}, opts = {}) {
   const halo = Number.isFinite(Number(opts?.halo)) ? clamp01(opts.halo) : 0;
   const list = (records ?? []).filter((r) => r && r.clarity !== 'forgotten');
   if (!list.length) {
-    return { Vp: 0, Vn: 0, I: 0, approach: 0.5, evidence: [], count: 0, likingNet: 0 };
+    return { Vp: 0, Vn: 0, I: 0, approach: 0.5, evidence: [], count: 0, likingNet: 0, affectMass: 0 };
   }
   const hasCue = String(cue ?? '').trim().length > 0;
   const scored = list.map((rec) => ({ rec, rel: hasCue ? cueRelevance(cue, rec, cfg) : 1 }));
@@ -238,7 +244,7 @@ export function predictAffect(cue, records, cfgInput = {}, opts = {}) {
   });
   const picked = scored.filter((s) => s.rel > 0).slice(0, cfg.topK);
   if (!picked.length) {
-    return { Vp: 0, Vn: 0, I: 0, approach: 0.5, evidence: [], count: 0, likingNet: 0 };
+    return { Vp: 0, Vn: 0, I: 0, approach: 0.5, evidence: [], count: 0, likingNet: 0, affectMass: 0 };
   }
   let total = 0;
   let vpSum = 0;
@@ -246,6 +252,7 @@ export function predictAffect(cue, records, cfgInput = {}, opts = {}) {
   let iSum = 0;
   let avoSum = 0;
   let netSum = 0;
+  let affMassSum = 0; // 带情绪分量的权重和（affectMass 的分子）
   const evidence = picked.map(({ rec }) => {
     const lw = livedWeight(rec);
     const net = netOf(likeIndex, rec);
@@ -259,6 +266,8 @@ export function predictAffect(cue, records, cfgInput = {}, opts = {}) {
     iSum += lw * clamp01(rec.eIntensity);
     avoSum += lw * avoidanceOf(rec.eLabel);
     netSum += lw * net;
+    // 「这条记忆到底有没有情绪」看的是调完光环之后的 vp/vn：两者皆 0 = 只有事实、没有分量。
+    if (vp > 0 || vn > 0) affMassSum += lw;
     return {
       id: rec.id,
       text: String(rec.text ?? '').slice(0, 120),
@@ -272,7 +281,7 @@ export function predictAffect(cue, records, cfgInput = {}, opts = {}) {
     };
   });
   if (total <= 1e-6) {
-    return { Vp: 0, Vn: 0, I: 0, approach: 0.5, evidence: [], count: 0, likingNet: 0 };
+    return { Vp: 0, Vn: 0, I: 0, approach: 0.5, evidence: [], count: 0, likingNet: 0, affectMass: 0 };
   }
   const round4 = (v) => Math.round(v * 10000) / 10000;
   return {
@@ -284,6 +293,8 @@ export function predictAffect(cue, records, cfgInput = {}, opts = {}) {
     count: evidence.length,
     // 证据里那些「关于谁」的好感加权均值：这件事平均牵扯到多喜欢/多讨厌的人。
     likingNet: round4(netSum / total),
+    // 带情绪分量的权重占比：0 = 召回到了旧事但都没情绪，决策层据此判「不表态」。
+    affectMass: round4(affMassSum / total),
   };
 }
 
@@ -295,11 +306,24 @@ export function predictAffect(cue, records, cfgInput = {}, opts = {}) {
  * approach 先按好感调整（对喜欢的人更容易趋近、对讨厌的人更容易回避）再判定。
  * 不传 opts 时行为与原来完全一致（向后兼容）。
  *
- * @param {object} p    { Vp, Vn, approach, likingNet? }
+ * [localpatch:core-evidence-gate] 无证据不表态（2026-12-06）：predictAffect 在「没召回」或
+ *   「召回到了但没情绪分量」时给出 Vp=Vn=0，而旧规则 `Vp >= Vn` 对 0>=0 成立 → 一律判「趋近」。
+ *   869 条影子实测有 48.4%（421 条）落在这种零证据上，其中 361 条根本没召回任何记忆，
+ *   全被写成「想靠近这个人」——那是把「我不知道」渲染成了「我想靠近」。
+ *   现在：count<=0 或 affectMass<=0 直接「观望」（不表态也是一种结论）。
+ *   兼容：只有 count / affectMass 是**有限数字**时才启用该规则；裸对象（老调用方、宿主、测试）
+ *   没有这两个字段时，行为与 v2 逐字一致，不会被静默改判。
+ *
+ * @param {object} p    { Vp, Vn, approach, likingNet?, count?, affectMass? }
  * @param {object} opts { kappaLike?: number }
  */
 export function decide(p, opts = {}) {
-  const { Vp = 0, Vn = 0, approach = 0.5, likingNet } = p ?? {};
+  const { Vp = 0, Vn = 0, approach = 0.5, likingNet, count, affectMass } = p ?? {};
+  const numOrNull = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const count_ = numOrNull(count);
+  const mass = numOrNull(affectMass);
+  if (count_ !== null && count_ <= 0) return '观望';
+  if (mass !== null && mass <= 0) return '观望';
   let eff = approach;
   const k = Number(opts?.kappaLike);
   if (Number.isFinite(k) && Number.isFinite(Number(likingNet))) {

@@ -20,7 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { decideSceneTool, normalizeSceneGateConfig, shadowSample } from '../../src/scene-tool-gate.js?rev=20261204-v13';
+import { decideSceneTool, normalizeSceneGateConfig, shadowSample } from '../../src/scene-tool-gate.js?rev=20261206-v14';
 
 export const name = 'qq-scene-gate';
 

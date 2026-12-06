@@ -27,9 +27,9 @@ import os from 'node:os';
 
 import { createCoreRuntime } from '../runtime/index.js';
 import { acquireLock } from '../runtime/lock.js';
-import { moodValence } from '../core/index.js?rev=20261204-v13';
-import { createBrainline } from '../src/brainline.js?rev=20261204-v13';
-import { sendToCoo } from '../plugins/coreecho-plus/lib/coopanion-bridge.js?rev=20261204-v13';
+import { moodValence } from '../core/index.js?rev=20261206-v14';
+import { createBrainline } from '../src/brainline.js?rev=20261206-v14';
+import { sendToCoo } from '../plugins/coreecho-plus/lib/coopanion-bridge.js?rev=20261206-v14';
 import { createSurfaceRuntime } from '../surface/index.js';
 import { createPetAdapter } from '../surface/adapters/pet.js';
 import { createQqAdapter } from '../surface/adapters/qq.js';

@@ -9,7 +9,7 @@
  * 目的只「引导」排序，不写存储、不删记录——与「计算是引导不是锁」一致。
  */
 
-import { modulatePurposeConfig } from './stance.js?rev=20261204-v13';
+import { modulatePurposeConfig } from './stance.js?rev=20261206-v14';
 
 const clamp01 = (v) => (Number.isFinite(Number(v)) ? Math.min(1, Math.max(0, Number(v))) : 0);
 

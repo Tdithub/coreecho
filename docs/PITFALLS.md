@@ -4864,3 +4864,33 @@ broken link from  commit bb53bdf370447d48ae288a6d6d7c74427776f492
 **怎么验证**：`git fsck --connectivity-only` 的 `broken link|missing` 计数从 2 → **0**；`git diff --stat bb53bdf^ bb53bdf` 能正常输出（`core/memory-card.js | 8 ++++++++`、`scripts/test-selective-encoding.mjs | 9 +++++++++`）。
 
 **怎么预防**：① 看到 `missing tree` 先判三件事——该提交是否在远端、是否 partial clone、tree 是否与其他提交共享；② 别把「重拉全量」当第一手段，慢且容易撞线路；③ `mktree` 会**自己排序**，但重建时最好仍按 git 规则（目录名视作带 `/`）排好，否则算出的 SHA 对不上却看不出哪里错；④ 两个 `badDate` 悬空提交（`b5e8111`、`3e3de15`）是垃圾对象，`fsck --no-dangling` 才会报，不影响使用，别为它们动 `reflog expire`。
+
+## #151 · 注释里写 `eValence*/eIntensity`：`*/` 提前闭合块注释，整个 core 模块加载失败（2026-12-06）
+
+**症状**：`core/predict-affect.js` 加了一句 JSDoc 说明，`node --check` 报
+
+```
+SyntaxError: Unexpected identifier '的记录会给出'
+```
+
+随后 `npm run test:audit` 里 **8 个 test 文件连坐失败**（凡是 `import ... core/predict-affect.js?rev=...` 的都挂），报错位置全指向 import 行，看起来像「rev 缓存坏了 / 模块循环依赖」，其实只是源文件语法坏了。
+
+**根因**：JSDoc 里写字段说明时用了 `eValence*/eIntensity` 这种「星号 + 斜杠」的简写，`*/` 被解析器当**块注释结束**，后面那段中文就落到了代码位置。
+
+**修法**：把简写展开成完整字段名并用 `·` 分隔（`eValencePos / eValenceNeg / eIntensity`）。
+
+**怎么验证**：`node --check core/predict-affect.js` 退出码 0；`node scripts/test-predict-affect.mjs` 36/36。
+
+**怎么预防**：① 注释里不要出现 `*/`、`/*` 这类序列（包括 `a*/b` 这种简写）；② 多个测试同时报「import 行语法错」时，**先 `node --check` 那个被 import 的文件**，别先怀疑缓存/循环依赖。
+
+## #152 · 零证据用 0.5 当默认值 → `Vp >= Vn` 恒真，48.6% 的样本被判「趋近」（2026-12-06）
+
+**症状**：核心终端点火验证时人工抽 20 条，「美美买一串生香蕉」「什么水泥的口感好啊」「只是一个运气更好的资本家罢了」一律判**趋近**；影子日志里 871 条有 423 条（48.6%）是这种情况，而门禁 C1/C3/C4 全绿。
+
+**根因**：`predictAffect` 在没有记忆 / 没有相关记忆时 `return { Vp: 0, Vn: 0, I: 0, approach: 0.5, count: 0, ... }`，`decide()` 的三目 `if (Vp >= Vn) return 趋近` 对 `0 >= 0` 恒真 —— 于是「没有证据」被表达成「强烈倾向靠近」。而 `count` 在 `core/core-terminal.js:163` 就被丢掉了，渲染层与影子都无从发现。
+
+**修法**：给 `predictAffect` 的契约补 `affectMass`（带情绪分量的权重占比），`decide()` 入口在 `count <= 0 || affectMass <= 0` 时直接判**观望**（只在字段是有限数字时启用，老宿主行为不变）；渲染层按证据量分两态诚实措辞；影子升到 v3 落 `evidenceCount` / `affectMass`；汇总脚本新增「零证据却判趋近」计数。
+
+**怎么验证**：`scripts/test-predict-affect.mjs` 36/36、`test-core-terminal.mjs` 25/25、`test-core-wiring` 影子字段；用新汇总脚本跑线上 871 行 → 该计数 423（修复前的行），按新 decide 重算后趋近 551→128。
+
+**怎么预防**：① **不要用中性数值当「无数据」的哨兵**（0.5 / 0 / 空字符串都算）—— 要么返回 null，要么同时返回证据量；② 观测日志要把「判据的输入量」一起落盘（`count` / `affectMass`），否则错判无法在统计里被发现；③ 单测里「空输入判 X」的期望值要当成**契约**审一遍：这条断言本身可能就是 bug 的化石（本案 `test-core-terminal.mjs` 原用例把「趋近」写成了期望值）。

@@ -17,7 +17,7 @@
  *
  * 这是纯逻辑，不读文件、不碰 DSH；读写路径在 character-persona.js。
  */
-import { selectRoleText } from './role-card.js?rev=20261204-v13';
+import { selectRoleText } from './role-card.js?rev=20261206-v14';
 
 export const PERSONA_SCENES = Object.freeze(['qq-group', 'qq-private', 'bili', 'pet']);
 

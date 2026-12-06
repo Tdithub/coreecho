@@ -8,9 +8,9 @@
  * 纯逻辑、零 IO、零副作用（cognize 不改入参，只读 memories）。
  */
 
-import { recallFor, DEFAULT_PURPOSE_CONFIG } from './recall-purpose.js?rev=20261204-v13';
-import { liking, likingByLabel, targetOf } from './liking.js?rev=20261204-v13';
-import { leanWithStance, deriveStanceFromPersona, composeDynamicStance } from './stance.js?rev=20261204-v13';
+import { recallFor, DEFAULT_PURPOSE_CONFIG } from './recall-purpose.js?rev=20261206-v14';
+import { liking, likingByLabel, targetOf } from './liking.js?rev=20261206-v14';
+import { leanWithStance, deriveStanceFromPersona, composeDynamicStance } from './stance.js?rev=20261206-v14';
 
 const clamp01 = (v) => (Number.isFinite(Number(v)) ? Math.min(1, Math.max(0, Number(v))) : 0);
 
