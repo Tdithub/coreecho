@@ -591,11 +591,12 @@ reason 在 enforceReasons 或命中静音？ → 否则放行
 | 现象 | 在哪看 |
 | --- | --- |
 | 建议（影子） | `state/attend-shadow.jsonl`：`p / verdict / factors / inputs / actual.{blocked,blockReason}` |
-| 真拦 | `state/bridge.log` 的 `[attend] 跳过唤醒 …`，`blockReason` 形如 `attend-backlog:quiet` |
+| 真拦 | `state/bridge.log` 的 `[wake-rhythm] 跳过唤醒 …`（2026-12-06 前叫 `[attend]`，跨时间查要 `\[attend\]\|\[wake-rhythm\]`） |
+| 数据字段 | 影子行里的 `actual.blockReason` 仍是 `attend-backlog:quiet` / `attend-quiet-hours` 这串**历史命名**——改它要迁移 1442 行已落盘样本，回放脚本也按它解析，故只改日志前缀、不动数据 |
 | 回放 | `node scripts/attend-replay.mjs --since 2026-12-01`（含「真门投影」段） |
 | 单测 | `scripts/test-attend-gate.mjs`（16）、`scripts/test-attend-enforce.mjs`（12）、`scripts/test-attend-replay.mjs`（10） |
 
-**面板入口**（2026-12-05 补）：QQ 标签页 →「二代 · 唤醒节律（该不该自己开口）」组，字段直接落 `<coreecho>/config.json` 的 `socialV2.attendGate.*`：真门开关、被接管的原因、夜间静音（开关 + 起止小时）、每小时/每天放出上限、刚醒 N 分钟不拦。改完需重启桥接（`config.json` 只在桥接启动时读一次）。
+**面板入口**（2026-12-06 上移）：**「心智」页 → 唤醒节律卡片**（`PurposeTab` 里的 `WakeRhythmCard`），字段落统一配置 `~/.dsh/coreecho/config.json` 的 `core.wakeRhythm.*`：真门开关、被接管的原因、夜间静音（开关 + 起止小时）、每小时/每天放出上限、刚醒 N 分钟不拦。改完需重启桥接（桥接只在启动时读一次配置，统一配置按 mtime+size 缓存）。
 
 ### 12.6 现状偏差（2026-12-05 21:28 线上配置 + 3 天合成流量模拟）
 

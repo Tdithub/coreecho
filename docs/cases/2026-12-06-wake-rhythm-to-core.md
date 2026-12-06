@@ -63,3 +63,4 @@
 
 - 载体抽象（`WakeCarrier`，多载体共用一本节律账）**没做**：目前只有 QQ 一个真实主动出口。等 B站/桌宠真的需要「自己开口」时再上，避免空转。
 - `src/bridge.js` 自身 `DEFAULT_CONFIG` 里还留着 `attendGate` 默认块（第 1397 行附近），只作为桥接配置的兼容字段存在，节律已不从那里读。
+- 日志前缀 2026-12-06 统一成 `[wake-rhythm]`（原来 `[attend] 跳过唤醒 …` / 两条「保存计数失败」），**数据字段刻意不改**：`state/attend-shadow.jsonl` 的行里 `actual.blockReason` 仍是 `attend-backlog:quiet` 这类历史命名，改它要迁移 1442 行已落盘样本、回放脚本也按它解析。跨时间查日志用 `\[attend\]|\[wake-rhythm\]`。

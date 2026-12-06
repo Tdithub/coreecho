@@ -13463,14 +13463,14 @@ const askWaiters = new Map(); // key -> { qq, at }
         });
         if (decision.block) {
           st.attendEnforceTimes = [...history, now].slice(-200);
-          try { saveSocialV2State(); } catch (error) { log('[attend] 保存拦截计数失败：', error?.message ?? error); }
+          try { saveSocialV2State(); } catch (error) { log('[wake-rhythm] 保存拦截计数失败：', error?.message ?? error); }
           recordAttend(true, `attend-${decision.why}`);
-          log(`[attend] 跳过唤醒 ${key}（${reason}）：${decision.why}，p=${attend.p}（enforce 已接管）`);
+          log(`[wake-rhythm] 跳过唤醒 ${key}（${reason}）：${decision.why}，p=${attend.p}（enforce 已接管）`);
           return;
         }
         if (decision.release) {
           st.attendReleaseTimes = [...allowHistory, now].slice(-500);
-          try { saveSocialV2State(); } catch (error) { log('[attend] 保存放行计数失败：', error?.message ?? error); }
+          try { saveSocialV2State(); } catch (error) { log('[wake-rhythm] 保存放行计数失败：', error?.message ?? error); }
         }
       }
     }

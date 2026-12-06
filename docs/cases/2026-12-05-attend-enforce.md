@@ -77,9 +77,9 @@ node scripts/attend-replay.mjs --since 2026-12-02
 npm run test:audit                        # 287/300，13 跳过，0 失败
 ```
 
-真机验证（重启后）：`~/.dsh/coreecho/logs/bridge-*.log` 里出现
-`[attend] 跳过唤醒 group:… （backlog）：backlog:quiet，p=0.2（enforce 已接管）`；
-同时 `state/attend-shadow.jsonl` 里对应行 `actual.blocked=true, blockReason="attend-backlog:quiet"`。
+真机验证（重启后）：`C:\Users\Muxi\coreecho\state\bridge.log` 里出现
+`[wake-rhythm] 跳过唤醒 group:… （backlog）：backlog:quiet，p=0.2（enforce 已接管）`（2026-12-05 当时是 `[attend]`，12-06 统一前缀时改的名）；
+同时 `state/attend-shadow.jsonl` 里对应行 `actual.blocked=true, blockReason="attend-backlog:quiet"`（数据字段仍是 `attend-*`，不改）。
 
 ### 6.5 生效记录（2026-12-05 20:09）
 
