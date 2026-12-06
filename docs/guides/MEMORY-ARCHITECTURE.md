@@ -44,7 +44,7 @@
   1. 选人格场景（`persona.scenes/{venue}.md`）✅
   2. 决定「说什么」（场景闸门 + 语气）—— 私聊能亲密、群聊要收敛、桌面是全局端
   3. 隐私边界：私聊内容只在私聊可见，群聊/B站/桌面强过滤
-- 现有实现：`persona-layers.js` 的 `personaSceneFromKey`、`core/support/venue-gate.js`、记忆 `scope` 字段。✅（⬜ 需升为第一等显式 scene 对象）
+- 现有实现：`persona-layers.js` 的 `personaSceneFromKey`、`core/support/venue-gate.js`、记忆 `scope` 字段 ✅；显式 scene 对象 ✅（`src/scene.js` `resolveScene` → `{venue, platform, privacy}`）。
 
 ## 3. 人物信息档案（person-archive）—— 认得眼前是谁 ✅
 
@@ -52,15 +52,15 @@
 
 ```text
 人物信息档案（personId 为键）
-├── 身份映射    土豆(QQ uin) = 土豆(B站 uid) = 同一个人（跨平台归一）⬜
+├── 身份映射    土豆(QQ uin) = 土豆(B站 uid) = 同一个人（跨平台归一）✅（person-archive.js resolvePersonId，aliases 表宿主维护）
 ├── 关系档案    档位/份数/事件流  —— relations.js ✅
 ├── 人物卡      「此刻面前是谁」瞬时渲染 —— person-card.js ✅
-└── 认知卡      「长期是什么样的人」稳定模型 —— user-model.js ✅（⬜ 泛化 owner→任意人）
+└── 认知卡      「长期是什么样的人」稳定模型 —— user-model.js ✅（🟡 泛化 owner→任意人：函数支持 subjectId，宿主侧全量接线待做）
 ```
 
 ## 4. 好感系统（liking）—— 与人物档案联动 ✅（默认关）
 
-- 人物档案 ↔ 好感：同一个人跨平台归一后，好感按 personId 聚合，而不是按平台各算一份。⬜
+- 🟡 人物档案 ↔ 好感：同一个人跨平台归一后，好感按 personId 聚合，而不是按平台各算一份。（`likingIndex` 按 `targetOf` 聚合已落地；「跨平台归一后按 personId 聚合」的完整链路待确认）
 - 现有实现：`liking.js`（对象效价 + 五通路，检索/决策/光环/抑制/经R）✅；`relations.js` 档位已影响权重 ✅。
 
 ## 5. 三维联动 —— 身份 + 好感 → A/I/R → 记忆 ✅
