@@ -73,8 +73,9 @@
 陌生人说「晚安」           → I/R 低 → 弱记忆易遗忘
 ```
 
-- 现状：好感只在「检索期」调偏置（liking 五通路）；**「编码期」按身份+好感调制 A/I/R 未做** ⬜。
-- 目标：把「是谁 + 对他什么感觉」在 `makeRecord` 编码时喂进三维（A/I/R），差异化 W0。
+- ✅「检索期」调偏置：liking 五通路（检索/决策/光环/抑制/经R）。
+- ✅「编码期」按身份+好感调制 A/I/R：`core/memory-card.js` `encodeModulation`（R↑亲近 / A↑威胁），
+  输入 `relationTier`/`likingNet` 由宿主前置注入（`applyInboxPerson` + `personOf` + `relationContext`），默认关。
 
 ## 6. 检索分层 —— 稳定层恒定，近期层按需（防近因偏差） ✅
 
@@ -154,9 +155,11 @@ Agent = 手（行动层 + 统一工具调度：13 通用工具 + QQ工具 + B站
 ③ 归档（全量卡，append-only，永不删）
 ```
 
-- **W 是唯一主变量**：W 高→留在 7 天活跃时间线；衰减到阈值→降到向量层；再低+无反弹→归档。
-- **向量记忆 = 低活跃存储层 + 语义索引**（方案 1 合并）：低活跃记忆住在这，检索时天然带语义能力。
-- **召回回冲**：被回想/反弹的 W 回冲，可从向量层回到活跃时间线（复习效应）。
+- ✅ **W 是唯一主变量**：W 高→留在 7 天活跃时间线；衰减到阈值→降到向量层；再低+无反弹→归档。
+- ✅ **向量记忆 = 低活跃存储层 + 语义索引**（方案 1 合并）：低活跃记忆住在这，检索时天然带语义能力。
+  （落地：`core/vector-memory.js` `tier` + `tierEntryFilter`；`config.tier='vector'` 时只检索低活跃层。）
+- ✅ **召回回冲**：被回想/反弹的 W 回冲，可从向量层回到活跃时间线（复习效应）。
+  （落地：`reactivateValence` 回想闭环第④步；`forgotten` 不回冲。）
 
 ## 12. 完整变量清单 + 相互影响（反馈边）
 
@@ -230,15 +233,17 @@ Agent = 手（行动层 + 统一工具调度：13 通用工具 + QQ工具 + B站
 | 情绪滤镜 | 检索 | MOOD_GAIN·mood·cong，心境越强越盖过权重 | §2 边③ |
 | 决策冲动 | 输出 | IMPULSE_PROB 情绪冲动盖过理性 | core/spontaneity.js |
 
-**§13 感知层 —— 部分落地 ⚠️**
+**§13 感知层 —— 🟡 落地但 I/R 未接真实强度**
 
 ```text
 salience = W_N·novelty + W_S·surprise + W_I·I + W_R·R
 salience < SALIENCE_THETA → 略过，不编码（选择性编码）
 ```
 
-- salience 计算 + 阈值：src/attention-gate.js（§9 7因子）+ src/perceive.js + src/brainline.js ✅
-- 「salience < theta → 不编码」已接进 makeRecord：core/memory-card.js `selectiveEncoding`（**input.salience** < theta 跳过，salience 0~1、theta 默认 0.3，默认关）✅
+- ✅ salience 计算 + 阈值：src/attention-gate.js（§9 7因子）+ src/perceive.js + src/brainline.js
+- ✅ 「salience < theta → 不编码」已接进 makeRecord：core/memory-card.js `selectiveEncoding`（**input.salience** < theta 跳过，salience 0~1、theta 默认 0.3，默认关）
+- ⬜ **未接真实 I/R**：前置感知 `salienceOf` 里 I/R 固定 0.5（`emotion: { I: 0.5, R: 0.5 }`），
+  所以 salience 地板 = 0.2，theta=0.3 只能挡「近重复的话」。要让它真正「按分量筛」，需接入真实强度 I + 相关度 R（心境/情绪强度）——**待办**。
 
 **§14 时间、因果与预测 —— 本轮补上 ✅（core/timeline.js）**
 
@@ -265,7 +270,7 @@ clarity / forgetState = forgotten
 memory-card-full/ 月归档（JSONL，永不删，可追溯）
 ```
 
-**两套衰减模型各管一摊：**
+**两套衰减模型各管一摊 ✅：**
 
 ```text
 clarity（segment-curve）      清晰度：vivid/clear/fuzzy/trace/forgotten（印象层褪色）
@@ -281,9 +286,9 @@ forgetState（forgetting-curve） W 淡化：active/fading/forgotten/unconscious
 | unconscious（压抑） | 仅 intrude 闯入 | ❌ | ❌ 留卡 |
 | forgotten（已归档） | 仅 recallFullMemory 全量搜索 | ❌ | 已归档 |
 
-- **闪光记忆不归档**：`stepForgetting` 对永久记忆（pinned/anchor/flashbulb/schema/importance≥85）豁免——W 不跌破 `W_FLOOR`(0.2)、状态恒为 `active`；`flashDecayFactor`(0.5) 再让 λ 打折淡得慢。
-- **归档 ≠ 删除**：记录仍留在 active 卡里（`fullArchivedAt` 标记），只是从常规检索/回冲里摘除；`recallFullMemory` / `readAllFullRecords` 按关键词扫 full 档案仍能翻出来。
-- **归档后不可回冲**：回冲/复习链对 `forgotten` 记录一律 `continue`，不会再被「重新提起」抬回 W。
+- ✅ **闪光记忆不归档**：`stepForgetting` 对永久记忆（pinned/anchor/flashbulb/schema/importance≥85）豁免——W 不跌破 `W_FLOOR`(0.2)、状态恒为 `active`；`flashDecayFactor`(0.5) 再让 λ 打折淡得慢。
+- ✅ **归档 ≠ 删除**：记录仍留在 active 卡里（`fullArchivedAt` 标记），只是从常规检索/回冲里摘除；`recallFullMemory` / `readAllFullRecords` 按关键词扫 full 档案仍能翻出来。
+- ✅ **归档后不可回冲**：回冲/复习链对 `forgotten` 记录一律 `continue`，不会再被「重新提起」抬回 W。
 
 ---
 
