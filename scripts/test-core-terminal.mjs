@@ -9,9 +9,9 @@ import {
 } from '../src/core-terminal.js';
 
 test('版本号', () => {
-  // v5：只读结果多了 reactivation（设计稿 v24 回想闭环第④步情绪再激活）。
+  // v6：[core-evidence-gate] 只读结果多 evidenceCount / affectMass（决策的证据口径）。
   // 版本号是「结果形状」的版本，形状变了就要 +1，否则宿主的形状断言会悄悄失效。
-  assert.equal(CORE_TERMINAL_VERSION, 5);
+  assert.equal(CORE_TERMINAL_VERSION, 6);
 });
 
 test('normalizeCoreTerminalConfig 默认关 + 子块默认', () => {
@@ -236,10 +236,61 @@ test('queryCore 卡为 null / 空记录不崩', () => {
     config: { enabled: true, predict: { enabled: true } },
   });
   assert.equal(out.meta.recordCount, 0);
-  // 空证据 → Vp=Vn=0 → decide 默认「趋近」（无负面信号）；调用方看 count=0 自会弱化，不据此硬决定
-  assert.equal(out.decision, '趋近');
+  // [core-evidence-gate] 空证据 → 观望。v6 之前这里是「趋近」：decide 的 `Vp >= Vn` 对 0>=0 成立，
+  //   于是「什么都没想起来」被写成了「想靠近这个人」（869 条影子里占 48.4%，见 case 2026-12-06）。
+  assert.equal(out.decision, '观望');
+  assert.equal(out.evidenceCount, 0);
+  assert.equal(out.affectMass, 0);
   assert.equal(out.prediction.Vp, 0);
   assert.deepEqual(out.memories, []);
+});
+
+// ── [localpatch:core-evidence-gate] 零证据不许渲染成「趋近」（2026-12-06）────────
+// 召回得到旧事 ≠ 那件事有情绪标注：没有 eValence*/eIntensity 的记录会给出 Vp=Vn=0，
+// 旧逻辑据此判「趋近」并把「趋近度 0.5，情绪强度 0」写进提示词——那是拿浮点数给「我不知道」盖章。
+
+test('[core-evidence-gate] 召回得到旧事但没情绪分量 → 观望 + 注入块不写趋近度', () => {
+  const plain = { id: 'f1', text: '火锅店在街角', weight: 9, confidence: 0.9, clarity: 'vivid' };
+  const out = queryCore({
+    message: '火锅',
+    card: { records: [plain] },
+    config: { enabled: true, predict: { enabled: true } },
+  });
+  assert.equal(out.memories.length, 1);
+  assert.equal(out.evidenceCount, 1);
+  assert.equal(out.affectMass, 0);
+  assert.equal(out.decision, '观望');
+  const block = corePromptBlock(out);
+  assert.ok(block.includes('没带上情绪分量'), block);
+  assert.ok(!block.includes('趋近'), '无证据不得出现「趋近」');
+  assert.ok(!block.includes('趋近度'), '无证据不写趋近度数字');
+});
+
+test('[core-evidence-gate] 没召回 → 注入块说「没浮上来旧事」，同样不提趋近', () => {
+  const out = queryCore({
+    message: '今天天气不错',
+    card: { records: [] },
+    config: { enabled: true, predict: { enabled: true } },
+  });
+  const block = corePromptBlock(out);
+  assert.ok(block.includes('没浮上来旧事'), block);
+  assert.ok(!block.includes('趋近'), '无证据不得出现「趋近」');
+});
+
+test('[core-evidence-gate] 有情绪证据时照旧写数字行（不误伤真倾向）', () => {
+  const happy = {
+    id: 'f2', text: '今天和土豆一起吃火锅，很开心', weight: 8, confidence: 0.95,
+    eValencePos: 0.8, eValenceNeg: 0.1, eIntensity: 0.6, eLabel: '正面', clarity: 'vivid',
+  };
+  const out = queryCore({
+    message: '火锅',
+    card: { records: [happy] },
+    config: { enabled: true, predict: { enabled: true } },
+  });
+  assert.ok(out.affectMass > 0.9, `affectMass=${out.affectMass}`);
+  assert.equal(out.decision, '趋近');
+  const block = corePromptBlock(out);
+  assert.ok(block.includes('趋近度') && block.includes('趋近'), block);
 });
 
 test('queryCore liking = 面向对象的效价聚合（owner/群友分开）', () => {

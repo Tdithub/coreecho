@@ -25,16 +25,18 @@
 //   · 这样「点火」和「观察」是同一个开关的两个档：shadow → enabled，
 //     观测数据直接就是将来的基线，不用两套代码。
 
-import { judgeTurnTone } from './affect.js?rev=20261204-v13';
-import { predictAndDecide, normalizePredictConfig, DEFAULT_PREDICT_CONFIG } from './predict-affect.js?rev=20261204-v13';
-import { buildSchemas, filterSchemasByVisible, normalizeSchemaList, normalizeSchemaConfig, DEFAULT_SCHEMA_CONFIG } from './schema.js?rev=20261204-v13';
-import { venueFilter, normalizeVenueGateConfig, DEFAULT_VENUE_GATE_CONFIG } from './support/venue-gate.js?rev=20261204-v13';
-import { likingAll, likingIndex, normalizeLikingConfig, DEFAULT_LIKING_CONFIG } from './liking.js?rev=20261204-v13';
+import { judgeTurnTone } from './affect.js?rev=20261206-v14';
+import { predictAndDecide, normalizePredictConfig, DEFAULT_PREDICT_CONFIG } from './predict-affect.js?rev=20261206-v14';
+import { buildSchemas, filterSchemasByVisible, normalizeSchemaList, normalizeSchemaConfig, DEFAULT_SCHEMA_CONFIG } from './schema.js?rev=20261206-v14';
+import { venueFilter, normalizeVenueGateConfig, DEFAULT_VENUE_GATE_CONFIG } from './support/venue-gate.js?rev=20261206-v14';
+import { likingAll, likingIndex, normalizeLikingConfig, DEFAULT_LIKING_CONFIG } from './liking.js?rev=20261206-v14';
 import {
   reactivateValence, RHO_V, G_REXP,
-} from './mood-valence.js?rev=20261204-v13';
+} from './mood-valence.js?rev=20261206-v14';
 
-export const CORE_TERMINAL_VERSION = 5; // v5：回想闭环第④步情绪再激活（reactivation）进只读结果
+// v6：[localpatch:core-evidence-gate] 只读结果多 evidenceCount / affectMass（决策的证据口径），
+//     注入块不再把零证据渲染成「趋近」。
+export const CORE_TERMINAL_VERSION = 6; // v5：回想闭环第④步情绪再激活（reactivation）进只读结果
 
 export const DEFAULT_CORE_TERMINAL_CONFIG = Object.freeze({
   enabled: false,
@@ -103,6 +105,10 @@ export function queryCore({ message = '', context = {}, card = null, config = {}
     decision: null,
     liking: [],
     reactivation: null,
+    // [localpatch:core-evidence-gate] 决策的「证据口径」：召回了几条、其中带情绪分量的权重占比。
+    //   渲染层靠它区分「没召回」和「召回到了但没情绪」，不再凭 Vp=Vn=0 猜。
+    evidenceCount: null,
+    affectMass: null,
     meta: { venue, who, recordCount: records.length, visibleCount: records.length, enabled: cfg.enabled },
   };
   // shadow 档：enabled 关着也算（观察数据）；真开（enabled:true）时 shadow 恒 false。
@@ -161,6 +167,8 @@ export function queryCore({ message = '', context = {}, card = null, config = {}
     });
     out.memories = p.evidence;
     out.prediction = { Vp: p.Vp, Vn: p.Vn, I: p.I, approach: p.approach, likingNet: p.likingNet };
+    out.evidenceCount = Number.isFinite(Number(p.count)) ? Number(p.count) : 0;
+    out.affectMass = Number.isFinite(Number(p.affectMass)) ? Number(p.affectMass) : 0;
     out.decision = p.action;
     // [localpatch:emotion-reactivation] 设计稿 v24 回想闭环第④步：预测唤起的情绪（p.Vp/p.Vn）
     // 按 ρ 保留 + γ 注入，把「当下心境」拽一把。宿主给了 context.mood 才算——没给就不编。
@@ -204,10 +212,24 @@ export function corePromptBlock(out, options = {}) {
   const decision = String(out.decision ?? '').trim();
   const p = out.prediction;
   if (decision && p) {
-    const approach = Number.isFinite(Number(p.approach)) ? Number(p.approach) : 0.5;
-    const intensity = Number.isFinite(Number(p.I)) ? Number(p.I) : 0;
-    const hint = decision === '趋近' ? '想靠近一点' : decision === '回避' ? '想退一步' : '还没拿定主意';
-    parts.push(`【心里的倾向】对着眼前这个人，你偏「${decision}」——${hint}（趋近度 ${approach}，情绪强度 ${intensity}）。`);
+    // [localpatch:core-evidence-gate] 无证据时不写「趋近度/情绪强度」这两个数字行。
+    //   为什么：零证据下 approach 恒 0.5、I 恒 0，写出来等于拿浮点数给「我不知道」盖章；
+    //   869 条影子里 48.4% 是这种行，全被判成「趋近」——那是把沉默渲染成热情。
+    //   两种无证据要分开措辞：根本没召回到旧事 vs 召回到了但都没情绪分量（后者别撒谎说「没想起」）。
+    //   字段缺失（老宿主 / 测试里的裸 prediction）时按原样渲染，保持向后兼容。
+    const evCount = typeof out.evidenceCount === 'number' && Number.isFinite(out.evidenceCount) ? out.evidenceCount : null;
+    const affMass = typeof out.affectMass === 'number' && Number.isFinite(out.affectMass) ? out.affectMass : null;
+    const noEvidence = evCount !== null && (evCount <= 0 || (affMass !== null && affMass <= 0));
+    if (noEvidence) {
+      parts.push(evCount <= 0
+        ? '【心里的倾向】这回没浮上来旧事，你对眼前这个人还谈不上偏向——按眼前实情自己判断。'
+        : '【心里的倾向】浮上来的旧事都没带上情绪分量，你还谈不上偏哪边——按眼前实情自己判断。');
+    } else {
+      const approach = Number.isFinite(Number(p.approach)) ? Number(p.approach) : 0.5;
+      const intensity = Number.isFinite(Number(p.I)) ? Number(p.I) : 0;
+      const hint = decision === '趋近' ? '想靠近一点' : decision === '回避' ? '想退一步' : '还没拿定主意';
+      parts.push(`【心里的倾向】对着眼前这个人，你偏「${decision}」——${hint}（趋近度 ${approach}，情绪强度 ${intensity}）。`);
+    }
   }
 
   // [localpatch:emotion-reactivation] 心气被回想拽了一把：只在**真的动了**（|ΔV| ≥ 0.03）时写一行。
@@ -285,7 +307,10 @@ export function corePromptBlock(out, options = {}) {
 
 import { sanitizeText } from './support/privacy.js';
 
-export const CORE_SHADOW_VERSION = 2;
+// v3：[localpatch:core-evidence-gate] 落证据口径（evidenceCount / affectMass）。
+//   为什么必须落盘：没有它，观测端只能用「Vp=Vn=0」反推「无证据」，分不清「根本没召回」
+//   和「召回到了但没情绪」，也没法在改动后证明「这些行确实不再判趋近」。
+export const CORE_SHADOW_VERSION = 3;
 
 /**
  * @param {object} args
@@ -325,6 +350,9 @@ export function coreShadowRecord({ key = '', venue = '', relation = 0, message =
     textDropped: sanitized.ok ? false : (sanitized.reason || 'dropped'),
     tone: String(out?.affect?.tone ?? ''),
     decision: typeof out?.decision === 'string' ? out.decision.slice(0, 200) : null,
+    // 证据口径：召回几条、其中带情绪分量的权重占比（v3 起；老行没有这两个字段）。
+    evidenceCount: Number.isFinite(Number(out?.evidenceCount)) ? Number(out.evidenceCount) : null,
+    affectMass: Number.isFinite(Number(out?.affectMass)) ? Number(out.affectMass) : null,
     Vp: p?.Vp ?? null,
     Vn: p?.Vn ?? null,
     I: p?.I ?? null,

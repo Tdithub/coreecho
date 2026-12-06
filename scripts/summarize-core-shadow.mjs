@@ -124,8 +124,39 @@ function normalizeRow(row) {
     I: Number(pred?.I) || 0,
     visibleCount: Number(row.visibleCount) || 0,
     recordCount: Number(row.recordCount) || 0,
+    // [localpatch:core-evidence-gate] 决策的证据口径（v3 起落盘；老行为 null）。
+    evidenceCount: Number.isFinite(Number(row.evidenceCount)) ? Number(row.evidenceCount) : null,
+    affectMass: Number.isFinite(Number(row.affectMass)) ? Number(row.affectMass) : null,
   };
 }
+
+/**
+ * [localpatch:core-evidence-gate] 把一行归到「证据有多硬」的三档。
+ *
+ * 为什么需要：旧口径下「无证据」与「有证据」在数值上无法区分（都是 Vp=Vn=0），
+ * 于是 48.4% 的零证据被 decide 判成「趋近」。v3 起 shadow 直接落 evidenceCount/affectMass，
+ * 用他们分档；老行（无这两个字段）退回特征反推：没召回 → 无；有召回但 Vp=Vn=0 → 有召回无情绪。
+ * 反推不完美（一条记录若 eValencePos/Neg 恰好都是 0，也会落到「有召回无情绪」），
+ * 所以报告里对老行标注来源。
+ */
+function evidenceStratum(r) {
+  if (Number.isFinite(r.evidenceCount)) {
+    if (r.evidenceCount <= 0) return 'none-recalled';
+    if (Number.isFinite(r.affectMass) && r.affectMass <= 0) return 'recalled-no-affect';
+    return 'with-affect';
+  }
+  if (!r.hasPrediction) return 'unknown';
+  if (r.memoriesCount <= 0) return 'none-recalled';
+  if (r.Vp === 0 && r.Vn === 0) return 'recalled-no-affect';
+  return 'with-affect';
+}
+
+const STRATUM_LABEL = {
+  'none-recalled': '没召回',
+  'recalled-no-affect': '有召回·无情绪',
+  'with-affect': '有情绪分量',
+  unknown: '无预测',
+};
 
 function bump(map, key) {
   const k = key === undefined || key === null || key === '' ? '(空)' : String(key);
@@ -157,6 +188,11 @@ function main() {
   let dropped = 0;
   let legacyPlaintext = 0;
   let vpSum = 0, vnSum = 0, iSum = 0;
+  // [localpatch:core-evidence-gate] 证据口径分档 + 「零证据却判趋近」计数（修复后的体检项）
+  const stratumDist = {};
+  const stratumActions = {};
+  let flatTendency = 0;
+  let legacyStratum = 0;
 
   for (const r of rows) {
     bump(versionDist, r.format);
@@ -168,6 +204,15 @@ function main() {
     if (r.memoriesCount > 0) withMemories += 1;
     if (r.hasPrediction) { withPrediction += 1; vpSum += r.Vp; vnSum += r.Vn; iSum += r.I; }
     if (r.decision) { bump(actionDist, r.decision); withDecision += 1; }
+    const stratum = evidenceStratum(r);
+    bump(stratumDist, stratum);
+    if (!Number.isFinite(r.evidenceCount)) legacyStratum += 1;
+    if (r.decision) {
+      if (!stratumActions[stratum]) stratumActions[stratum] = {};
+      bump(stratumActions[stratum], r.decision);
+    }
+    const noEvidence = stratum === 'none-recalled' || stratum === 'recalled-no-affect';
+    if (noEvidence && r.decision === '趋近') flatTendency += 1;
   }
 
   const times = rows.map((r) => r.atMs).filter((t) => Number.isFinite(t));
@@ -193,6 +238,24 @@ function main() {
   }
   if (legacyPlaintext > 0) {
     console.log(`[core-shadow] ⚠ 旧格式明文：${legacyPlaintext}/${total} 行是统一前 bridge 直写的（message 留原话未脱敏）。新代码已修，建议归档旧文件后继续观察。`);
+  }
+
+  // ── [localpatch:core-evidence-gate] 决策证据口径 ─────────────────────────────
+  //   为什么单独报：点火门禁 C2 看「决策多样性」、C4 看「记忆可见」，都不管「这条决策有没有证据」。
+  //   2026-12-06 实测 48.4% 的零证据被 decide 判成「趋近」（`Vp >= Vn` 对 0>=0 成立），
+  //   门禁全绿而结论是错的。这一段补那个缺口：零证据必须「观望」，否则一眼可见。
+  console.log('[core-shadow] ── 决策证据口径（没证据就不许表态）──');
+  for (const key of ['none-recalled', 'recalled-no-affect', 'with-affect', 'unknown']) {
+    const n = stratumDist[key] ?? 0;
+    if (!n) continue;
+    const acts = Object.entries(stratumActions[key] ?? {}).map(([a, c]) => a + ' ' + c).join(' / ') || '(无决策)';
+    console.log('  · ' + STRATUM_LABEL[key] + '：' + n + ' 条（' + pct(n, total) + '%）→ ' + acts);
+  }
+  if (legacyStratum > 0) {
+    console.log('  （注：' + legacyStratum + '/' + total + ' 行是 v3 之前的记录，档位靠「有没有召回 + Vp=Vn=0」反推）');
+  }
+  if (flatTendency > 0) {
+    console.log('  ⚠ 零证据却判「趋近」：' + flatTendency + ' 条 —— v6 之后应恒为 0；大于 0 说明这份日志里还有修复前的行。');
   }
 
   // ── 点火门禁 C1–C4 ──────────────────────────────────────────────────────

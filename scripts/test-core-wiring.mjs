@@ -44,6 +44,35 @@ assert.ok(rich.includes('（暖）') && rich.includes('（刺）'), '旧事带�
 assert.ok(rich.includes('不是必须照做'), '明确声明是倾向不是命令（数据是引导不是锁）');
 assert.ok(rich.includes('别念出来'), '明确不要念出来');
 
+// [core-evidence-gate] 零证据的两种措辞：没召回 / 召回到了但没情绪分量。都不能出现「趋近」。
+const noneRecalled = corePromptBlock({
+  meta: { enabled: true },
+  decision: '观望',
+  prediction: { Vp: 0, Vn: 0, I: 0, approach: 0.5, likingNet: 0 },
+  evidenceCount: 0,
+  affectMass: 0,
+  memories: [],
+});
+assert.ok(noneRecalled.includes('没浮上来旧事'), '没召回时的措辞');
+assert.ok(!noneRecalled.includes('趋近'), '零证据不得出现「趋近」');
+assert.ok(!noneRecalled.includes('趋近度'), '零证据不写趋近度数字');
+
+const recalledNoAffect = corePromptBlock({
+  meta: { enabled: true },
+  decision: '观望',
+  prediction: { Vp: 0, Vn: 0, I: 0, approach: 0.7, likingNet: 0 },
+  evidenceCount: 2,
+  affectMass: 0,
+  memories: [{ text: '火锅店在街角', valence: 0 }],
+});
+assert.ok(recalledNoAffect.includes('没带上情绪分量'), '有召回但没情绪时的措辞');
+assert.ok(recalledNoAffect.includes('【跟着浮上来的】'), '旧事照旧浮上来（不许撒谎说没想起）');
+assert.ok(!recalledNoAffect.includes('趋近'), '零情绪分量不得出现「趋近」');
+
+// 字段缺失（老宿主 / 仅字面 prediction）→ 按 v5 原样渲染，保持向后兼容
+const legacy = corePromptBlock({ meta: { enabled: true }, decision: '趋近', prediction: { approach: 0.6, I: 0.4 } });
+assert.ok(legacy.includes('趋近度 0.6'), '缺 evidenceCount 时维持旧渲染');
+
 // maxChars 截断
 const clipped = corePromptBlock({
   meta: { enabled: true },
@@ -54,7 +83,7 @@ const clipped = corePromptBlock({
 assert.ok(clipped.length <= 101, `截断后长度 ${clipped.length} 应 ≤101`);
 
 // ── 2. coreShadowRecord 纯函数（v2：脱敏口径，记忆只留形状不留原文）─────────
-assert.equal(CORE_SHADOW_VERSION, 2);
+assert.equal(CORE_SHADOW_VERSION, 3); // v3：[core-evidence-gate] 多 evidenceCount / affectMass
 const sh = coreShadowRecord({
   key: 'group:456', venue: 'semi-public', relation: 3, message: '今晚吃火锅吗',
   out: {
@@ -62,12 +91,16 @@ const sh = coreShadowRecord({
     affect: { tone: 'warm' },
     decision: '趋近',
     prediction: { Vp: 0.6, Vn: 0.1, I: 0.4, approach: 0.72, likingNet: 0.5 },
+    evidenceCount: 1,
+    affectMass: 1,
     schemas: [{ a: 1 }],
     memories: [{ text: '他说喜欢夜里听雨声', valence: 0.7, weight: 2, confidence: 0.9 }],
     liking: [{ target: '10001', net: 0.4, count: 3 }],
   },
 });
-assert.equal(sh.v, 2);
+assert.equal(sh.v, 3);
+assert.equal(sh.evidenceCount, 1, '影子行要落证据口径（决策可复核）');
+assert.equal(sh.affectMass, 1);
 assert.equal(sh.decision, '趋近');
 assert.equal(sh.tone, 'warm');
 assert.equal(sh.Vp, 0.6);
