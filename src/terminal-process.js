@@ -9,6 +9,7 @@ import { resolveInfoFlow, toolsForScene } from './info-flow.js?rev=20261206-v14'
 import { composeDecisionTrace } from './decision-trace.js?rev=20261206-v14';
 import { assistant } from './agent-loop.js?rev=20261206-v14';
 import { TOOL_NAMES } from './agent-toolbox.js?rev=20261206-v14';
+import { detectIntent, INTENT_TO_PURPOSE } from './intent-detect.js?rev=20261206-v14';
 
 export const TERMINAL_PROCESS_VERSION = 1;
 
@@ -20,7 +21,7 @@ export const TERMINAL_PROCESS_VERSION = 1;
  * @param {Array} [opts.tools]        候选工具名数组（默认 TOOL_NAMES；按场景闸后给 assistant）
  * @param {Function} [opts.execTool]  工具执行（默认 assistant 内 runTool）
  * @param {object} [opts.deps]        工具 deps（fs/workspaceRoot/diaryDir/now）
- * @param {string} [opts.purpose]     目的（决定 cognize 按什么回想，喂给 assistant）
+ * @param {string} [opts.purpose]     目的（决定 cognize 按什么回想）；null = 按意图推导（命令→plan/询问→answer/倾诉→regulate）
  * @param {*} [opts.target]
  * @param {string} [opts.personaText]
  * @param {number} [opts.V_cur]
@@ -36,7 +37,7 @@ export async function processTerminal({
   tools = TOOL_NAMES,
   execTool = null,
   deps = {},
-  purpose = 'answer',
+  purpose = null,
   target = null,
   personaText = '',
   V_cur = 0,
@@ -47,17 +48,23 @@ export async function processTerminal({
 } = {}) {
   const at = () => (typeof now === 'function' ? Number(now()) || Date.now() : Number(now) || Date.now());
 
-  // 1. 信息流 → 场景 + 安全 + 人格场景（每条信息自带元信息，这里统一解析）
-  const flow = resolveInfoFlow({
-    key: String(info?.key ?? ''),
-    platform: String(info?.platform ?? ''),
-    message: String(info?.text ?? ''),
-    now: at(),
-    isOwner: info?.isOwner === true,
-    relationTier: Number(info?.relation) || 0,
-    source: String(info?.source ?? ''),
-    conversationKey: String(info?.conversationKey ?? ''),
-  });
+  // 1. 信息流 → 场景 + 安全 + 人格场景 + 意图（每条信息自带元信息，这里统一解析）
+  const intent = detectIntent(String(info?.text ?? ''));
+  const flow = {
+    ...resolveInfoFlow({
+      key: String(info?.key ?? ''),
+      platform: String(info?.platform ?? ''),
+      message: String(info?.text ?? ''),
+      now: at(),
+      isOwner: info?.isOwner === true,
+      relationTier: Number(info?.relation) || 0,
+      source: String(info?.source ?? ''),
+      conversationKey: String(info?.conversationKey ?? ''),
+    }),
+    intent,
+  };
+  // 命令→plan（走工具）、询问→answer、倾诉→regulate、其余→answer；宿主可显式覆盖。
+  const effectivePurpose = purpose ?? INTENT_TO_PURPOSE[intent?.intent] ?? 'answer';
 
   // 2. 感知（queryCore 只读结果）：宿主注入 decide；不给就留 null（仍可走 assistant）
   let verdict = null;
@@ -85,7 +92,7 @@ export async function processTerminal({
   if (typeof complete === 'function') {
     out = await assistant({
       request: String(info?.text ?? ''),
-      purpose,
+      purpose: effectivePurpose,
       memories: Array.isArray(verdict?.memories) ? verdict.memories : [],
       V_cur: Number(V_cur) || 0,
       target,

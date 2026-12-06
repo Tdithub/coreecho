@@ -36,6 +36,7 @@ test('processTerminal：场景→感知→场景闸工具→工具→回复→tr
 
   assert.equal(out.flow.scene.venue, 'pet');
   assert.equal(out.flow.personaScene, 'pet');
+  assert.equal(out.flow.intent.intent, 'command', '帮我记… 应识别为命令');
   assert.ok(calls.includes('decide:pet'), '感知前应已解析出 pet 场景');
   assert.equal(out.out.status, 'done');
   assert.equal(out.reply, '记好了');
@@ -43,7 +44,7 @@ test('processTerminal：场景→感知→场景闸工具→工具→回复→tr
   assert.ok(calls.includes('exec:write_diary'), '工具应真执行');
   assert.equal(out.trace.scene.venue, 'pet');
   assert.equal(out.trace.act.status, 'done');
-  assert.equal(out.trace.act.basis.purpose, 'answer');
+  assert.equal(out.trace.act.basis.purpose, 'plan', '命令 → 回想目的 plan');
 });
 
 test('processTerminal：按场景闸工具（群聊只 qq+通用）', async () => {

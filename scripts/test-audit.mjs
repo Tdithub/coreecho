@@ -201,6 +201,8 @@ const tests = [
   'test-decision-trace.mjs',
   // [localpatch:terminal-process] 终端唯一处理入口：场景→感知→场景闸工具→工具→回复→trace 一整条。
   'test-terminal-process.mjs',
+  // [localpatch:intent-detect] 消息意图识别（命令/询问/倾诉/分享/寒暄）：规则兜底 + 可注入模型。
+  'test-intent-detect.mjs',
   // [localpatch:agent-task] 行动层挂成工具：影子默认（只记它想调哪个工具）、权限分级、模型走本地注册表。
   'test-agent-task.mjs',
   'test-agent-shadow-report.mjs',
