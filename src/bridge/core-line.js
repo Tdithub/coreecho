@@ -52,6 +52,25 @@ export function createCoreLine(deps = {}) {
     tierRecordFilter,
   } = deps;
 
+  // [localpatch:core-tier-shadow] 阈值影子：tier.activeMinW 换一个值，池子会多/少几条？
+  //   2026-12-06 的一年压测给出静态分布（0.5→6.3%、0.4→15.3%），但那是仿真语料；
+  //   真实流量的分布要用真实唤醒回答。这里只**多算几次过滤**并记账，不改任何行为。
+  //   阈值列表默认 [0.35, 0.4, 0.45]（当前值是 0.5），可用 tier.shadowActiveMinW 覆盖
+  //   （数字或数字数组，最多取 4 个、只认有限数字，越界一律忽略）。
+  const DEFAULT_SHADOW_THRESHOLDS = Object.freeze([0.35, 0.4, 0.45]);
+  function shadowThresholds(tierCfg) {
+    const raw = tierCfg?.shadowActiveMinW;
+    const list = Array.isArray(raw) ? raw : (raw === undefined || raw === null ? DEFAULT_SHADOW_THRESHOLDS : [raw]);
+    const out = [];
+    for (const v of list) {
+      const n = Number(v);
+      if (!Number.isFinite(n) || n <= 0 || n > 10) continue;
+      if (!out.includes(n)) out.push(n);
+      if (out.length >= 4) break;
+    }
+    return out;
+  }
+
   // 失败日志节流：同一类错误 60 秒内只记一次（抽出来时从 bridge 闭包搬进模块闭包）
   let coreFailAt = 0;
 // [localpatch:observation] 重激活引导行的观测节流（10 分钟一条，够 verify-switches 判 PASS）。
@@ -185,17 +204,29 @@ let reactivationLoggedAt = 0;
             const tierCfg = settings.memoryCard?.tier ?? {};
             if (tierCfg.enabled !== true) return null;
             try {
-              const keep = tierRecordFilter(tierCfg);
               const ctx = { platform: 'qq', conversationKey: key };
-              let active = 0;
-              for (const r of records) if (keep(r, ctx)) active += 1;
-              return { total: records.length, active };
+              const countAt = (cfg) => {
+                const keep = tierRecordFilter(cfg);
+                let n = 0;
+                for (const r of records) if (keep(r, ctx)) n += 1;
+                return n;
+              };
+              const active = countAt(tierCfg);
+              // 当前阈值本身不重复记（它就是 poolActive），只记「换成 X 会怎样」。
+              const current = Number(tierCfg.activeMinW);
+              const shadow = {};
+              for (const th of shadowThresholds(tierCfg)) {
+                if (Number.isFinite(current) && th === current) continue;
+                shadow[String(th)] = countAt({ ...tierCfg, activeMinW: th });
+              }
+              return { total: records.length, active, shadow };
             } catch { return null; }   // 过滤器自己不成熟也不许影响记账
           })();
           appendCoreShadow({
             ...coreShadowRecord({ key, venue, relation, message: String(msgText ?? ''), out }),
             mode: 'fire',
             ...(pool ? { poolTotal: pool.total, poolActive: pool.active } : {}),
+            ...(pool && pool.shadow && Object.keys(pool.shadow).length ? { poolShadow: pool.shadow } : {}),
           });
         } catch { /* 观测失败不影响注入 */ }
       }

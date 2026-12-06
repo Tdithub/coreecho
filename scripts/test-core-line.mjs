@@ -320,6 +320,8 @@ function tierFixture() {
     { id: 'b', text: '旧的', weight: 0.6, createdAt: new Date(now - 30 * 864e5).toISOString() },
     // 权重太低 → archive
     { id: 'c', text: '轻的', weight: 0.1, createdAt: new Date(now - 3600e3).toISOString() },
+    // 夹在 0.35/0.40 与当前 0.5 之间 → 阈值影子才看得出差别
+    { id: 'd', text: '中间', weight: 0.42, createdAt: new Date(now - 3600e3).toISOString() },
   ];
 }
 
@@ -332,11 +334,24 @@ test('tier.enabled + 注入口径 → fire 行带 poolTotal/poolActive，且终�
   setSettings({ memoryCard: { core: { enabled: true, telemetry: true }, tier: { enabled: true, activeDays: 7, activeMinW: 0.5, archiveMaxW: 0.3 } } });
   const { corePromptLine } = createCoreLine(deps);
   assert.equal(corePromptLine('private:999', '在吗', {}), '【判断倾向】趋近');
-  assert.equal(calls.query[0].card.records.length, 3, '不改行为：终端仍拿全量可见记录');
+  assert.equal(calls.query[0].card.records.length, 4, '不改行为：终端仍拿全量可见记录');
   const line = JSON.parse(fs.readFileSync(path.join(deps.coreDir, 'core-shadow.jsonl'), 'utf8').trim());
   assert.equal(line.mode, 'fire');
-  assert.equal(line.poolTotal, 3);
+  assert.equal(line.poolTotal, 4);
   assert.equal(line.poolActive, 1, '只有「新 + 权重够」那条算 active');
+  // [localpatch:core-tier-shadow] 阈值影子：0.5 之外再按 0.35/0.40/0.45 各数一次
+  assert.deepEqual(line.poolShadow, { 0.35: 2, 0.4: 2, 0.45: 1 }, '0.42 那条只在阈值 ≤0.42 时算 active；0.1 与 30 天前的两条永远不过');
+});
+
+test('tier.shadowActiveMinW 可覆盖阈值表；当前阈值本身不重复记；脏值忽略', () => {
+  const recs = tierFixture();
+  const { deps, setSettings } = makeDeps({ readMemoryCardForRecall: () => ({ records: recs }), tierRecordFilter });
+  // activeDays 用 20（不是 30）：fixture 里「旧的」正好 30 天，卡在 activeDays=30 的边界上会因毫秒抖动翻面，测阈值表没必要掺这个变量
+  setSettings({ memoryCard: { core: { enabled: true, telemetry: true }, tier: { enabled: true, activeDays: 20, activeMinW: 0.5, archiveMaxW: 0.3, shadowActiveMinW: [0.5, 0.45, 'x', -1, 0.42] } } });
+  createCoreLine(deps).corePromptLine('private:999', '在吗', {});
+  const line = JSON.parse(fs.readFileSync(path.join(deps.coreDir, 'core-shadow.jsonl'), 'utf8').trim());
+  // 0.5 等于当前值 → 跳过；'x' / -1 → 丢弃；0.42 保留（0.42 那条自己 weight=0.42，weight>=minW 成立 → active）
+  assert.deepEqual(line.poolShadow, { 0.45: 1, 0.42: 2 });
 });
 
 test('tier 关 或 没注入 tierRecordFilter → fire 行不带 pool 字段（旧样）', () => {
