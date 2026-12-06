@@ -48,3 +48,24 @@ test('salience 落盘：传入存值，不传存 null（便于观测）', () => 
   addMemoryRecord(card, { text: 'y', source: 'qq-group', isOwner: false, direct: false }, cfg, Date.now());
   assert.equal(card.records[1].salience, null, '没注入存 null');
 });
+
+test('inbox 行要带 salience：桥接算出的显著度不落盘，选择性编码就等于没有输入', async () => {
+  const os = await import('node:os');
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { appendMemoryInboxEvent } = await import('../core/memory-card.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inbox-salience-'));
+  const paths = { dir, inbox: path.join(dir, 'memory-inbox.jsonl') };
+  try {
+    appendMemoryInboxEvent(paths, {
+      at: Date.now(), kind: 'group', sender: 'a', text: '今天好热', salience: 0.42, relationTier: 'close',
+    });
+    appendMemoryInboxEvent(paths, { at: Date.now(), kind: 'group', sender: 'a', text: '没算的' });
+    const lines = fs.readFileSync(paths.inbox, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.equal(lines[0].salience, 0.42, '传了 salience 就落盘');
+    assert.equal(lines[0].relationTier, 'close', '关系档位一起落盘');
+    assert.equal('salience' in lines[1], false, '没传就不写这个键（保持老行为）');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

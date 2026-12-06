@@ -5826,6 +5826,10 @@ export function appendMemoryInboxEvent(paths, event = {}, { maxBytes = 1024 * 10
         // [localpatch:inbox-ids] 去重用的稳定 id + 真实消息时间（不是入库时间）
         ...(event.messageId ? { messageId: String(event.messageId) } : {}),
         ...(Number(event.messageTs) ? { messageTs: Number(event.messageTs) } : {}),
+        // [localpatch:inbox-salience] 选择性编码的输入：没有它，ingest 只能全放行
+        ...(Number.isFinite(Number(event.salience)) ? { salience: Number(event.salience) } : {}),
+        ...(event.relationTier ? { relationTier: String(event.relationTier) } : {}),
+        ...(Number.isFinite(Number(event.likingNet)) ? { likingNet: Number(event.likingNet) } : {}),
     });
     fs.appendFileSync(paths.inbox, `${line}\n`, { encoding: 'utf8', mode: 0o600 });
     return true;
