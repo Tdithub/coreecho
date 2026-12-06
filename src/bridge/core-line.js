@@ -50,6 +50,8 @@ export function createCoreLine(deps = {}) {
 
   // 失败日志节流：同一类错误 60 秒内只记一次（抽出来时从 bridge 闭包搬进模块闭包）
   let coreFailAt = 0;
+// [localpatch:observation] 重激活引导行的观测节流（10 分钟一条，够 verify-switches 判 PASS）。
+let reactivationLoggedAt = 0;
 
   // [localpatch:emotion-reactivation] 当前心境 → 终端上下文。空对象 = 不传（终端不会凭空算）。
   function moodContext() {
@@ -144,6 +146,19 @@ export function createCoreLine(deps = {}) {
         card: { records, schemas: card?.schemas },
         config: terminalCfg,
       });
+      // [localpatch:observation] 「联想重激活」以前只有 UI 能看见：renderLine=true 时提示词里多一行，
+      //   但那条路径不打日志，"装上了没有"永远只能靠肉眼翻。这里落一条节流日志，
+      //   让 scripts/verify-switches.mjs 能判 PASS；真正注入与否仍由 corePromptBlock 决定，不改行为。
+      const react = out?.reactivation;
+      if (react && react.renderLine) {
+        const nowReact = Date.now();
+        if (nowReact - reactivationLoggedAt > 10 * 60_000) {
+          reactivationLoggedAt = nowReact;
+          try {
+            appendBridgeLog(`[重激活] 引导行已注入 rho=${react.rho ?? '?'} gamma=${react.gamma ?? '?'} phase=${react.phase ?? '-'}`);
+          } catch { /* 观测失败不影响主链路 */ }
+        }
+      }
       if (shadow) {
         appendCoreShadow(coreShadowRecord({ key, venue, relation, message: String(msgText ?? ''), out }));
         return '';

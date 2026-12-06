@@ -38,13 +38,23 @@
 
 ```
 npm run verify:switches
-# 桥接本轮启动 10:33:01｜DSH 抖动 27 次不可用 / 28 次就绪
+# 桥接本轮启动 10:33:01｜DSH 抖动 44 次不可用 / 45 次就绪
 # 记忆卡文件 7.7 MB｜最近容量告警 记忆卡容量告警（105.9%）
 # ✅ 三维编码   PASS  5 条
-# ⏳ 唤醒节律真门 / 本地判断 / 场景闸门   WAIT
-# 🕳 检索采样 / 联想重激活 / 表情进提示词   NO-PROBE
+# ✅ 检索采样   PASS  150 条   ← 注入日志里的 sampling 字段
+# ⏳ 唤醒节律真门 / 本地判断 / 场景闸门 / 联想重激活 / 表情进提示词   WAIT
 npm run verify:switches -- --json   # 机器读，exit 0 = 无 FAIL
 ```
+
+## 三个 NO-PROBE 的观测出口（2026-12-06 11:3x 补齐）
+
+| 开关 | 出口 | 实现 |
+| --- | --- | --- |
+| `memoryCard.retrieval.sampling.enabled` | **注入日志**（本来就有，是我找错了） | `core/memory-card.js:5265` 只在真抽样时写 `sampling` 字段 → `characters/<char>/memory/memory-injection-log.jsonl`；`verify-switches` 新增 `injectionEvidence()` 按 `at >= 本轮启动` 筛 |
+| `memoryCard.rerank.reactivate.line` | 桥接日志 `[重激活] 引导行已注入 rho=… gamma=… phase=…` | `src/bridge/core-line.js` 在 `corePromptBlock(out, …)` 之前判 `out.reactivation.renderLine`，10 分钟节流 |
+| `socialV2.sticker.includeInPrompt` | 桥接日志 `[sticker] 提示词附带表情摘要（候选 N 个，上限 M）` | `src/bridge.js` 的 `stickerLine` 拼好之后，模块级 `stickerLoggedAt` 节流 10 分钟 |
+
+三条都只加日志、不改行为；节流状态放模块级变量而非 `st.` 字段，避免被 `saveSocialV2State()` 带进持久化状态。
 
 ## 影响面
 
@@ -52,5 +62,6 @@ npm run verify:switches -- --json   # 机器读，exit 0 = 无 FAIL
 
 ## 残余
 
-- 三个 `NO-PROBE` 需要补观测出口才可验（检索采样命中数、渲染行是否出现、表情是否进提示词）。
-- 真机 `WAIT` 三项要等真实触发；`DSH 不可用 27 次` 说明桥接探的地址在抖，唤醒会入队，验证时要先看这行。
+- 三个观测出口是**桥接进程里的代码**，要重启桥接才会出现新日志行（`node state\agents\_backup_20261205\restart-bridge.mjs`）。
+- 真机 `WAIT` 项要等真实触发；`DSH 不可用 44 次` 说明桥接探的地址在抖，唤醒会入队，验证时要先看这行。
+

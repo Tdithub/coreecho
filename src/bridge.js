@@ -135,6 +135,8 @@ import { computeAttendScore, decideAttendEnforcement, normalizeAttendGate } from
 let attendDeprecationWarned = false;
 // [localpatch:wake-rhythm] 旧键 socialV2.attendGate 的迁移提示，只喊一次。
 let wakeRhythmDeprecationWarned = false;
+// [localpatch:observation] 表情提示行观测的模块级节流（不写进 socialV2 状态，避免污染持久化）。
+let stickerLoggedAt = 0;
 import { decideWake } from './wake-decision.js?rev=20261204-v13';
 import { buildLocalComplete } from './local-models.js?rev=20261204-v13';
 import {
@@ -13046,6 +13048,15 @@ const askWaiters = new Map(); // key -> { qq, at }
     const stickerLine = stickerCfg.enabled !== false && stickerCfg.includeInPrompt !== false
       ? `${buildStickerStrategyHint()}\n${buildStickerContext(stickerEntries, stickerCfg.promptMaxStickers ?? 8)}\n\n`
       : '';
+    // [localpatch:observation] 「表情进提示词」这个开关原来不留任何痕迹：开了没开，只能从模型回话里猜。
+    //   这里每 10 分钟落一条，verify-switches 才判得出 PASS；不改提示词内容。
+    if (stickerLine && stickerCfg.includeInPrompt !== false) {
+      const nowSticker = Date.now();
+      if (nowSticker - stickerLoggedAt > 10 * 60 * 1000) {
+        stickerLoggedAt = nowSticker;
+        log(`[sticker] 提示词附带表情摘要（候选 ${Array.isArray(stickerEntries) ? stickerEntries.length : 0} 个，上限 ${stickerCfg.promptMaxStickers ?? 8}）`);
+      }
+    }
     const preSleepMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 300000);
     const proactiveLine = '【积极性】不要习惯性潜水：群里有你能接的话题就主动参与，偶尔插一句别人的话题也很正常；只有确实没话可说、对方已明确结束、或长时间没人说话时才潜水。但一段对话有自然终点：双方都收尾时不用硬续，可以安静收尾（qq_close_conversation）——结束不是终止，下次再自然接。\n\n';
     // 对话收尾判断：把「我最后一句 / 对方最后一句 / 我还有没有想说的 / 对方还想不想聊」

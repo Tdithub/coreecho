@@ -105,6 +105,35 @@ function shadowEvidence(file, { requireKey = null } = {}) {
   };
 }
 
+// 检索采样的证据在「注入日志」里：saveMemoryCardOutputs 只在真发生抽样时才带 sampling 字段。
+// 找不到角色目录就返回 0 条（诚实 WAIT，不假装 PASS）。
+function injectionEvidence() {
+  const charsDir = path.join(RUNTIME, 'characters');
+  let best = null;
+  try {
+    for (const name of fs.readdirSync(charsDir)) {
+      const file = path.join(charsDir, name, 'memory', 'memory-injection-log.jsonl');
+      try {
+        const st = fs.statSync(file);
+        if (!best || st.mtimeMs > best.mtimeMs) best = { file, mtimeMs: st.mtimeMs };
+      } catch { /* 这个角色没有注入日志 */ }
+    }
+  } catch { return { count: 0, last: null, lastAt: null, missing: '读不到 characters/ 目录' }; }
+  if (!best) return { count: 0, last: null, lastAt: null, missing: '没有 memory-injection-log.jsonl' };
+  const parsed = [];
+  for (const l of readLines(best.file).slice(-3000)) {
+    try { parsed.push(JSON.parse(l)); } catch { /* 坏行跳过 */ }
+  }
+  const fresh = parsed.filter((row) => row?.sampling && Date.parse(row.at || '') >= startEpoch);
+  const last = fresh.length ? fresh[fresh.length - 1] : null;
+  return {
+    count: fresh.length,
+    file: path.relative(HOME, best.file),
+    lastAt: last?.at ?? null,
+    last: last ? JSON.stringify(last.sampling).slice(0, 160) : null,
+  };
+}
+
 const SWITCHES = [
   {
     id: 'wakeRhythm.enforce',
@@ -163,24 +192,24 @@ const SWITCHES = [
     label: '检索采样（epsilon/topK）',
     value: deepGet(unified, 'memoryCard.retrieval.sampling.enabled'),
     expectOn: true,
-    evidence: null, // 无专属日志
-    missing: '这条路径没有日志出口：只能靠单测或临时加观测，否则永久 NO-PROBE',
+    evidence: () => injectionEvidence(),
+    missing: '需要一次真发生抽样的维护（注入日志里出现 sampling 字段）',
   },
   {
     id: 'memoryCard.rerank.reactivate.line',
     label: '联想重激活·终端渲染行',
     value: deepGet(unified, 'memoryCard.rerank.reactivate.line'),
     expectOn: true,
-    evidence: null,
-    missing: '渲染行只在 UI 侧可见，没有日志出口',
+    evidence: () => logEvidence(/\[重激活\] 引导行已注入/),
+    missing: '需要一次带当前心境的唤醒（终端算出 reactivation 且 renderLine=true）',
   },
   {
     id: 'socialV2.sticker.includeInPrompt',
     label: '表情进提示词',
     value: deepGet(repoCfg, 'socialV2.sticker.includeInPrompt'),
     expectOn: true,
-    evidence: null,
-    missing: '提示词组装不打日志',
+    evidence: () => logEvidence(/\[sticker\] 提示词附带表情/),
+    missing: '需要一次真的把表情摘要拼进提示词',
   },
 ];
 
