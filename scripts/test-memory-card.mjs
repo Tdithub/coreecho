@@ -12,7 +12,7 @@ import {
   maintainMemoryCard, memoryCardStatus, mergeMemories, normalizeMemoryCardConfig, readAllFullRecords,
   recallFullMemory, redactForMemory, refreshInitialState, renderFullMemoryCard, renderMemoryCard,
   resolveMemoryCardPaths, scoreMemory, shouldNotifyOwner, targetClarity, zeroNeutralValence,
-  refreshForgetting, refreshIntrusion, computeWeight0, parseEmotionJudge, importMemory, touchMemories,
+  refreshForgetting, refreshIntrusion, computeWeight0, applySatiationScale, parseEmotionJudge, importMemory, touchMemories,
   saveMemoryCardOutputs,
   markMemory, unmarkMemory, taggedMemories,
 } from '../src/memory-card.js';
@@ -887,12 +887,29 @@ test('W0：只吃 I/A/R，好感 L 不进存储权重；n_same 饱和；W_MAX �
   assert.ok(Math.abs(w0 - 1.5) < 1e-9, `实际 ${w0}`);
   // 传 L 不影响（旧版会多 delta*L）
   assert.equal(computeWeight0({ ...base, L: 1 }, {}), w0, '好感 L 不得进入 W0');
-  // n_same 饱和：n=0 → ×1；n=2 → ×e^-1（结果按 3 位小数取整，容差 1e-3）
+  // n_same 饱和：n=0 → ×1；n=2 → ×地板 0.4（e^-1=0.368 < 0.4 被地板接住，最多压 60%，不归零）
   const w2 = computeWeight0({ ...base, nSame: 2 }, {});
-  assert.ok(Math.abs(w2 - 1.5 * Math.exp(-1)) < 1e-3, `n_same=2 应 ×e^-1，实际 ${w2}`);
+  assert.ok(Math.abs(w2 - 1.5 * 0.4) < 1e-3, `n_same=2 应 ×地板 0.4，实际 ${w2}`);
   // W_MAX 封顶：I=A=R=1 → 1+0.3+0.5+0.2=2，不会超；这里只验证有上界
   const wMax = computeWeight0({ I: 1, A: 1, R: 1 }, {});
   assert.ok(wMax <= 10, `W 超上界：${wMax}`);
+});
+
+test('satiation 效果层：编码期存 satiationScale，重算回乘不丢', () => {
+  const satCfg = { emotionWeight: { enabled: true, satiation: { enabled: true, eta: 0.5, sameWindowH: 24 } } };
+  const card = createEmptyCard(NOW);
+  const ev = { V: -0.5, Vpos: 0, Vneg: 0.5, A: 0.4, I: 0.6, R: 0.5, label: 'sad' };
+  const base = { source: 'qq-owner', platform: 'qq', scope: 'qq', isOwner: true, isPrivate: true, direct: true, senderId: '10001', conversationKey: 'private:10001' };
+  addMemoryRecord(card, { ...base, text: '今天好累', emotion: ev }, satCfg, NOW);
+  addMemoryRecord(card, { ...base, text: '又是很累的一天', emotion: ev }, satCfg, NOW);
+  const second = card.records[1];
+  assert.ok(second.satiationScale < 1, `同 label 第二条应被饱和压制，实际 ${second.satiationScale}`);
+  assert.ok(second.satiationScale >= 0.4, `不得低于地板 0.4，实际 ${second.satiationScale}`);
+  // 效果层回乘：weight = computeWeight0 × satiationScale（与 applySatiationScale 一致）
+  const raw = computeWeight0({ I: second.eIntensity, A: second.eArousal, R: second.eRelevance }, satCfg);
+  assert.ok(Math.abs(second.weight - applySatiationScale(raw, second)) < 1e-3, `weight 应含 satiationScale`);
+  // 无 satiationScale 的记录回乘 = 原样
+  assert.equal(applySatiationScale(1.5, {}), 1.5);
 });
 
 test('主动抑制：用回避动机 Avo 而不是强度 I；joy 不抑制、fear 高抑制', () => {

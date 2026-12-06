@@ -98,11 +98,16 @@ export function normalizeSpacing(input = {}) {
   };
 }
 
-/** 情绪饱和因子：e^(−η·n)。n 越大越接近 0（同类情绪见怪不怪）。 */
-export function satiationFactor(nSame, eta) {
+/** 饱和地板：最多压 60%（0.4）。同类情绪再多，也不能把一条记忆彻底归零（设计原意「见怪不怪」，
+ *  不是「抹掉」）。 */
+export const SATIATION_FLOOR = 0.4;
+
+/** 情绪饱和因子：max(floor, e^(−η·n))。n 越大越接近地板（同类情绪见怪不怪，但不归零）。 */
+export function satiationFactor(nSame, eta, floor = SATIATION_FLOOR) {
   const n = Math.max(0, Math.round(Number(nSame) || 0));
   const e = Number.isFinite(Number(eta)) && Number(eta) >= 0 ? Number(eta) : 0.5;
-  return Math.exp(-e * n);
+  const f = Number.isFinite(Number(floor)) && Number(floor) >= 0 ? Number(floor) : SATIATION_FLOOR;
+  return Math.max(f, Math.exp(-e * n));
 }
 
 /**

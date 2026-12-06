@@ -4,7 +4,7 @@ import {
   WEIGHT_EFFECTS_VERSION, W_MAX,
   DEFAULT_SATIATION, DEFAULT_PEAK_END, DEFAULT_SPACING,
   normalizeSatiation, normalizePeakEnd, normalizeSpacing,
-  satiationFactor, peakEndBoost, spacingBoost,
+  satiationFactor, SATIATION_FLOOR, peakEndBoost, spacingBoost,
   PRIMACY_K, PRIMACY_BONUS, KAPPA_CTX,
   primacyBoost, recencyBoost, diversityPenalty,
 } from '../src/weight-effects.js';
@@ -50,9 +50,17 @@ test('satiationFactor：n=0 不衰减，负 n 视为 0', () => {
   assert.ok(near(satiationFactor(-3, 0.5), 1));
 });
 
-test('satiationFactor：e^(−η·n)', () => {
+test('satiationFactor：e^(−η·n)，压到地板不再往下', () => {
   assert.ok(near(satiationFactor(1, 0.5), Math.exp(-0.5)));
-  assert.ok(near(satiationFactor(2, 0.5), Math.exp(-1.0)));
+  // n=2 → e^(−1)=0.368 < 地板 0.4 → 被地板接住（同类再多也不归零）
+  assert.ok(near(satiationFactor(2, 0.5), SATIATION_FLOOR));
+  assert.ok(near(satiationFactor(100, 0.5), SATIATION_FLOOR));
+});
+
+test('satiationFactor：地板可覆盖', () => {
+  assert.ok(near(satiationFactor(2, 0.5, 0.6), 0.6));
+  // floor=0 等于无地板
+  assert.ok(near(satiationFactor(2, 0.5, 0), Math.exp(-1.0)));
 });
 
 test('satiationFactor：eta 非法回落默认 0.5', () => {
