@@ -36,6 +36,7 @@ import { createQqAdapter } from '../surface/adapters/qq.js';
 // [localpatch:agent-surface] 醒睡 + 工具（agent 层）接进独立 surface：queryCore（感知）→ assistant（工具）。
 import { createAgent } from '../src/agent-runtime.js?rev=20261206-v14';
 import { discoverLocalModels, buildLocalComplete } from '../src/local-models.js?rev=20261206-v14';
+import { composeDecisionTrace } from '../src/decision-trace.js?rev=20261206-v14';
 
 const TICK_INTERVAL_MS = 60 * 1000;
 const LOG_MAX_BYTES = 5 * 1024 * 1024;
@@ -277,6 +278,18 @@ async function main() {
               if (out?.status === 'done' && typeof out.answer === 'string' && out.answer.trim()) {
                 verdict.decision = { ...(verdict?.decision ?? {}), say: out.answer.trim() };
               }
+              // [localpatch:decision-trace] 决策链 trace：把 感知→世界模型→行动 的依据收成一份，落一行可回放。
+              try {
+                const trace = composeDecisionTrace({
+                  scene: { venue: 'private', platform: surface },
+                  perceive: verdict ?? null,
+                  cognize: out?.cognition ?? null,
+                  wake: null, // decideWake 未接进桌面 surface，暂空
+                  act: out ?? null,
+                  at: Date.now(),
+                });
+                log(`[trace] ${JSON.stringify(trace)}`);
+              } catch (e2) { log(`[trace] 落 trace 失败（已忽略）：${e2?.message ?? e2}`); }
             } catch (e) { log(`[agent] decide 失败：${e?.message ?? e}`); }
             return verdict;
           }

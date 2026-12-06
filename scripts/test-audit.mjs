@@ -197,6 +197,8 @@ const tests = [
   'test-agent-runtime.mjs',
   // [localpatch:standalone-tool] 独立命令执行实测：createAgent 注入真实 deps，write_diary/read_diary 真跑。
   'test-standalone-agent-tool.mjs',
+  // [localpatch:decision-trace] 决策链 trace（P3）：场景→感知→世界模型→醒睡→行动 依据收成一份可回放结构。
+  'test-decision-trace.mjs',
   // [localpatch:agent-task] 行动层挂成工具：影子默认（只记它想调哪个工具）、权限分级、模型走本地注册表。
   'test-agent-task.mjs',
   'test-agent-shadow-report.mjs',
