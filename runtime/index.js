@@ -25,11 +25,11 @@ import path from 'node:path';
 import {
   createMemoryEngine,
   memoryCard,
-} from '../core/index.js?rev=20261204-v13';
-import { createCoreService } from '../src/core-contract.js?rev=20261204-v13';
+} from '../core/index.js?rev=20261206-v14';
+import { createCoreService } from '../src/core-contract.js?rev=20261206-v14';
 // [localpatch:mood-single-writer] 心境邮箱：回合侧（bridge）写、维护侧（这里）取走落盘。
 // 放在 src/ 是因为两侧都得能用，而 runtime 的依赖方向是 runtime → src → core，不会反向。
-import { noteAffect, takeAffect } from '../src/affect-mailbox.js?rev=20261204-v13';
+import { noteAffect, takeAffect } from '../src/affect-mailbox.js?rev=20261206-v14';
 import { resolveRuntimePaths } from './paths.js';
 
 export const RUNTIME_VERSION = 1;

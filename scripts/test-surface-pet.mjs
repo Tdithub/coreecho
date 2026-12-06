@@ -19,7 +19,7 @@ import { PET_ACTION_TYPES, SURFACE_ACTION_SUBSETS } from '../surface/adapters/co
 import { createPetAdapter, PET_ADAPTER_VERSION } from '../surface/adapters/pet.js';
 import { createSurfaceRuntime } from '../surface/index.js';
 import { resolveRuntimePaths } from '../runtime/paths.js';
-import { createBrainline } from '../src/brainline.js?rev=20261204-v13';
+import { createBrainline } from '../src/brainline.js?rev=20261206-v14';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 

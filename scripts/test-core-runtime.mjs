@@ -41,10 +41,10 @@ const runtimeFiles = readdirSync(runtimeDir).filter((name) => name.endsWith('.js
 assert.ok(runtimeFiles.length >= 2, 'runtime/ 至少要有 paths.js 与 index.js');
 
 const ALLOWED_RELATIVE = [
-  /^\.\.\/core\/index\.js\?rev=20261204-v13$/,
-  /^\.\.\/src\/core-contract\.js\?rev=20261204-v13$/,
+  /^\.\.\/core\/index\.js\?rev=20261206-v14$/,
+  /^\.\.\/src\/core-contract\.js\?rev=20261206-v14$/,
   // [localpatch:mood-single-writer] 心境邮箱：回合侧与维护侧共用的进程内交接（零依赖、无 IO）
-  /^\.\.\/src\/affect-mailbox\.js\?rev=20261204-v13$/,
+  /^\.\.\/src\/affect-mailbox\.js\?rev=20261206-v14$/,
   /^\.\/paths\.js$/,
 ];
 // 只看代码、不看注释：注释里写「不许 import plugins/xxx」是合法的，不能反被判违规。
@@ -93,7 +93,7 @@ for (const name of runtimeFiles) {
 console.log('② 路径解析');
 const scratch = mkdtempSync(join(tmpdir(), 'core-runtime-'));
 const { resolveRuntimePaths, RUNTIME_PATHS_VERSION } = await import('../runtime/paths.js');
-const coreFace = await import('../core/index.js?rev=20261204-v13');
+const coreFace = await import('../core/index.js?rev=20261206-v14');
 
 check('无 dataDir 直接报错（不静默落到当前目录 / 用户家目录）', () => {
   assert.throws(() => resolveRuntimePaths(''), /需要 dataDir/);

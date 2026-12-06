@@ -31,31 +31,31 @@ import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import path from 'node:path';
-import { sliceHead } from './support/safe-text.js?rev=20261204-v13';
-import { normalizeMemoryRouteConfig } from './memory-route.js?rev=20261204-v13';
-import { classifyKnowledgeSource, sourceConfidence, applyConfidenceBoost, DEFAULT_SOURCE_CONF, KNOWLEDGE_SOURCES } from './metacognition.js?rev=20261204-v13';
+import { sliceHead } from './support/safe-text.js?rev=20261206-v14';
+import { normalizeMemoryRouteConfig } from './memory-route.js?rev=20261206-v14';
+import { classifyKnowledgeSource, sourceConfidence, applyConfidenceBoost, DEFAULT_SOURCE_CONF, KNOWLEDGE_SOURCES } from './metacognition.js?rev=20261206-v14';
 // [localpatch:v19-alignment] reinforceAssoc = §5.2 共检索 Hebbian 强化；textSimilarity = 倒摄干扰/前摄拥挤要的相似度。
-import { DEFAULT_ASSOC_CONFIG, normalizeAssocConfig, normalizeAssocList, buildAssoc, decayAssoc, spreadActivation, reinforceAssoc, textSimilarity } from './associative-network.js?rev=20261204-v13';
-import { DEFAULT_SCHEMA_CONFIG, normalizeSchemaConfig, normalizeSchemaList, refreshSchemas, renderSchemaBlock, filterSchemasByVisible } from './schema.js?rev=20261204-v13';
-import { DEFAULT_SATIATION, DEFAULT_PEAK_END, DEFAULT_SPACING, normalizeSatiation, normalizePeakEnd, normalizeSpacing, satiationFactor, peakEndBoost, spacingBoost, W_MAX } from './weight-effects.js?rev=20261204-v13';
+import { DEFAULT_ASSOC_CONFIG, normalizeAssocConfig, normalizeAssocList, buildAssoc, decayAssoc, spreadActivation, reinforceAssoc, textSimilarity } from './associative-network.js?rev=20261206-v14';
+import { DEFAULT_SCHEMA_CONFIG, normalizeSchemaConfig, normalizeSchemaList, refreshSchemas, renderSchemaBlock, filterSchemasByVisible } from './schema.js?rev=20261206-v14';
+import { DEFAULT_SATIATION, DEFAULT_PEAK_END, DEFAULT_SPACING, normalizeSatiation, normalizePeakEnd, normalizeSpacing, satiationFactor, peakEndBoost, spacingBoost, W_MAX } from './weight-effects.js?rev=20261206-v14';
 // [localpatch:liking-feedback] 好感维度反哺（大纲 §16 v6 通路①④⑤）。
-import { DEFAULT_LIKING_CONFIG, normalizeLikingConfig, likingIndex, netOf, retrievalFactor, suppressionScale, weightDelta, recalledValence } from './liking.js?rev=20261204-v13';
+import { DEFAULT_LIKING_CONFIG, normalizeLikingConfig, likingIndex, netOf, retrievalFactor, suppressionScale, weightDelta, recalledValence } from './liking.js?rev=20261206-v14';
 // [localpatch:forgetting-curve] W 连续值驱动的遗忘（设计文档 §4.5/§6）：2026-12-01 用户拍板接管，默认开；只接管 weight 与淡化状态
 // [localpatch:recharge-hook] 检索回冲（§4.3）也从这个模块取：rechargeWeight 是「状态机回冲」那半边（衰减的反向）。
-import { DEFAULT_FORGETTING_CONFIG, normalizeForgettingConfig, stepForgetting, rechargeWeight, rechargeGateOf, suppressionTerm, retroInterference, proactiveCrowd, intrude, extinction, extinctionStep, extinctionRevival } from './forgetting-curve.js?rev=20261204-v13';
+import { DEFAULT_FORGETTING_CONFIG, normalizeForgettingConfig, stepForgetting, rechargeWeight, rechargeGateOf, suppressionTerm, retroInterference, proactiveCrowd, intrude, extinction, extinctionStep, extinctionRevival } from './forgetting-curve.js?rev=20261206-v14';
 // [localpatch:v19-alignment] §27 睡眠巩固 / 闪光灯打标 / 效价翻转更新：此前是"纯函数零接线"的死代码，现在接到
 // 维护器（maintainMemoryCard）与入库路径上，全部由 consolidation.enabled（默认 false）总控，行为零变化。
-import { DEFAULT_CONSOLIDATION_CONFIG, normalizeConsolidationConfig, applyFlashbulb, shouldSleep, sleepConsolidate, resolveByTarget } from './memory-consolidation.js?rev=20261204-v13';
+import { DEFAULT_CONSOLIDATION_CONFIG, normalizeConsolidationConfig, applyFlashbulb, shouldSleep, sleepConsolidate, resolveByTarget } from './memory-consolidation.js?rev=20261206-v14';
 // [localpatch:v19-alignment] §6.2 主动抑制用「回避动机 Avo」，不再拿强度 I 顶替 Avo。
-import { avoidanceOf, arousalOf } from './predict-affect.js?rev=20261204-v13';
+import { avoidanceOf, arousalOf } from './predict-affect.js?rev=20261206-v14';
 // [localpatch:v19-alignment] §7.4 随机检索（softmax + ε 探索 + 熟悉度闸）与 §22 联想跳跃/决策冲动。
-import { DEFAULT_SAMPLING, normalizeSamplingConfig, sampleRecall, applyRif, RIF_THETA, RIF_DECAY } from './recall-sampling.js?rev=20261204-v13';
-import { normalizeSpontaneityConfig, maybeLeap, spontaneousRecall } from './spontaneity.js?rev=20261204-v13';
+import { DEFAULT_SAMPLING, normalizeSamplingConfig, sampleRecall, applyRif, RIF_THETA, RIF_DECAY } from './recall-sampling.js?rev=20261206-v14';
+import { normalizeSpontaneityConfig, maybeLeap, spontaneousRecall } from './spontaneity.js?rev=20261206-v14';
 // [localpatch:kg-persist] 设计稿 v50 F1：知识图落卡 + 睡眠期模板学习（只进图、绝不进权重）。
-import { kgFromJSON, kgToJSON, learnFromRecords, KG_MAX_TRIPLES } from './mind-model.js?rev=20261204-v13';
-import { inboxLockPath, rotateInboxGenerations, withLock } from './support/inbox-lock.js?rev=20261204-v13';
+import { kgFromJSON, kgToJSON, learnFromRecords, KG_MAX_TRIPLES } from './mind-model.js?rev=20261206-v14';
+import { inboxLockPath, rotateInboxGenerations, withLock } from './support/inbox-lock.js?rev=20261206-v14';
 // [localpatch:mood-single-writer] 全局心境 V_cur 的持久化形状与「要不要写」的判定（纯函数）。
-import { applyMoodValence, cardMoodValence, normalizeMoodValence } from './mood-valence.js?rev=20261204-v13';
+import { applyMoodValence, cardMoodValence, normalizeMoodValence } from './mood-valence.js?rev=20261206-v14';
 
 
 // [localpatch:hit-cooldown-cfg] 命中冷却时长：env > config.json 的 memoryCard.hitCooldownHours > 6 小时

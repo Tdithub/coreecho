@@ -8,8 +8,8 @@
  * 权限按工具 level 过滤（allowedLevels），敏感工具（terminal/network/llm/schedule）默认关，
  * 由调用方显式开。
  */
-import { runTool, TOOL_NAMES, TOOL_LEVEL_BY_NAME, TOOL_LIST } from './agent-toolbox.js?rev=20261204-v13';
-import { cognize } from '../core/mind-model.js?rev=20261204-v13';
+import { runTool, TOOL_NAMES, TOOL_LEVEL_BY_NAME, TOOL_LIST } from './agent-toolbox.js?rev=20261206-v14';
+import { cognize } from '../core/mind-model.js?rev=20261206-v14';
 
 export const AGENT_LOOP_VERSION = 1;
 

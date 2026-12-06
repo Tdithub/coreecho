@@ -42,7 +42,7 @@ const PENDING = ['memory-route', 'recall-eval'];          // 文稿里检索不�
 // （审阅/角色卡/连续性/压缩/自述 同样 0 命中，且原住 src/ 实体违反 R1）
 const SUPPORT = ['safe-text', 'venue-gate', 'inbox-lock', 'privacy', 'persona-review', 'context-continuity'];
 const CORE = [...MECHANISM, ...PENDING, ...SUPPORT];
-const REV = '20261204-v13';
+const REV = '20261206-v14';
 
 // Stage B1 扁平咬合面：6 个被 plugins/coreecho/lib 真实引用的核心模块，收成扁平导出。
 // 这份清单就是门面的「按真实调用面」快照——插件 lib 只 import core/index.js，靠这些具名咬合。
