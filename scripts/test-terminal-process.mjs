@@ -85,3 +85,24 @@ test('processTerminal：载体在线状态进元信息（桌面离线时 schedul
   assert.equal(out.flow.devices.desktop.online, false, '桌面离线状态应进 flow');
   assert.equal(out.reply, '桌面没开，设不了');
 });
+
+test('processTerminal：醒睡 quiet 不动作，self.purpose 覆盖意图', async () => {
+  const asleep = await processTerminal({
+    info: { text: '帮我查一下', key: 'pet:desk', platform: 'pet', who: '主人', relation: 4, isOwner: true },
+    selfState: { wake: 'quiet' },
+    decide: async () => ({ memories: [], decision: null }),
+    complete: async () => ({ final: '不该说' }),
+  });
+  assert.equal(asleep.out, null, '睡着不该动作');
+  assert.equal(asleep.flow.self.wake, 'quiet');
+
+  const w = await processTerminal({
+    info: { text: '今天爬山了', key: 'pet:desk', platform: 'pet', who: '主人', relation: 4, isOwner: true },
+    selfState: { purpose: '想了解你的近况', mood: { Vcp: 0.4, Vcn: 0.1 } },
+    decide: async () => ({ memories: [], decision: null }),
+    complete: async () => ({ final: '好' }),
+  });
+  assert.equal(w.flow.self.purpose, '想了解你的近况');
+  assert.equal(w.trace.act.basis.purpose, '想了解你的近况', '她自己的想做覆盖消息意图');
+  assert.equal(w.flow.self.mood.Vcp, 0.4);
+});

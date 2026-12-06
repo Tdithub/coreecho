@@ -205,6 +205,8 @@ const tests = [
   'test-intent-detect.mjs',
   // [localpatch:device-state] 载体在线状态：工具→载体映射 + 离线载体工具闸掉。
   'test-device-state.mjs',
+  // [localpatch:self-state] 自身状态（心境+醒睡+自我+目的）：归一化 + 醒睡门控 + 目的覆盖。
+  'test-self-state.mjs',
   // [localpatch:agent-task] 行动层挂成工具：影子默认（只记它想调哪个工具）、权限分级、模型走本地注册表。
   'test-agent-task.mjs',
   'test-agent-shadow-report.mjs',

@@ -11,6 +11,7 @@ import { assistant } from './agent-loop.js?rev=20261206-v14';
 import { TOOL_NAMES } from './agent-toolbox.js?rev=20261206-v14';
 import { detectIntent, INTENT_TO_PURPOSE } from './intent-detect.js?rev=20261206-v14';
 import { filterToolsByDevice, normalizeDeviceState } from './device-state.js?rev=20261206-v14';
+import { normalizeSelfState, moodNetValence, isAsleep } from './self-state.js?rev=20261206-v14';
 
 export const TERMINAL_PROCESS_VERSION = 1;
 
@@ -49,6 +50,9 @@ export async function processTerminal({
   // [localpatch:device-state] 载体在线状态：{ desktop:{online,lastSeenAt}, qq:{...}, bili:{...}, phone:{...} }。
   // 离线载体的工具会被闸掉（例：桌面离线，schedule/run_command 不可用）。
   deviceState = {},
+  // [localpatch:self-state] 自身状态：{ mood:{Vcp,Vcn}, wake:'act'|'maybe'|'quiet', self:self-model, purpose:'想做' }。
+  // 心境→V_cur、醒睡 quiet→不动作、self.purpose→目的覆盖、self.text→并进 system。
+  selfState = {},
 } = {}) {
   const at = () => (typeof now === 'function' ? Number(now()) || Date.now() : Number(now) || Date.now());
 
@@ -67,8 +71,14 @@ export async function processTerminal({
     }),
     intent,
   };
-  // 命令→plan（走工具）、询问→answer、倾诉→regulate、其余→answer；宿主可显式覆盖。
-  const effectivePurpose = purpose ?? INTENT_TO_PURPOSE[intent?.intent] ?? 'answer';
+  // 命令→plan（走工具）、询问→answer、倾诉→regulate、其余→answer；她的「想做」优先于消息意图，宿主可显式覆盖。
+  const self = normalizeSelfState(selfState);
+  flow.self = self;
+  const effectivePurpose = purpose ?? (self.purpose || INTENT_TO_PURPOSE[intent?.intent] || 'answer');
+  // 心境 → V_cur（显式 V_cur 优先，否则用心境净值 Vcp-Vcn）。
+  const effectiveV = (Number.isFinite(Number(V_cur)) && Number(V_cur) !== 0) ? Number(V_cur) : moodNetValence(self);
+  // 自我文本并进 system（「我是你的伙伴…」）。
+  const effectiveSystem = self.self?.text ? `${system}\n${self.self.text}`.trim() : system;
 
   // 2. 感知（queryCore 只读结果）：宿主注入 decide；不给就留 null（仍可走 assistant）
   let verdict = null;
@@ -92,14 +102,14 @@ export async function processTerminal({
   flow.devices = normalizeDeviceState(deviceState);
   const offered = filterToolsByDevice(deviceState, toolsForScene(flow.scene, tools), { now: at() });
 
-  // 4. 醒睡 + 工具（世界模型 cognize 在 assistant 内部）：没有 complete 就只出感知，不动作。
+  // 4. 醒睡 + 工具（世界模型 cognize 在 assistant 内部）：quiet=睡着不动作；没有 complete 就只出感知。
   let out = null;
-  if (typeof complete === 'function') {
+  if (!isAsleep(self) && typeof complete === 'function') {
     out = await assistant({
       request: String(info?.text ?? ''),
       purpose: effectivePurpose,
       memories: Array.isArray(verdict?.memories) ? verdict.memories : [],
-      V_cur: Number(V_cur) || 0,
+      V_cur: effectiveV,
       target,
       personaText,
       complete,
@@ -107,7 +117,7 @@ export async function processTerminal({
       deps,
       maxSteps,
       allowedLevels,
-      system,
+      system: effectiveSystem,
       ...(execTool ? { execTool } : {}),
     });
   }
