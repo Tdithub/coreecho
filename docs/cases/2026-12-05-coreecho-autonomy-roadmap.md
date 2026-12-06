@@ -10,6 +10,11 @@
 
 ## 前置 —— runtime 独立化最小验证【骨架 · 最高优先，先于 P0】
 
+> **2026-12-06 实测：已基本落地** —— `desktop/main.mjs` 就是那个独立入口（2026-12-01 已写）。
+> 实测 `--once`（tick）+ `--surface pet`（决策链）都脱离 DSH 跑通（exit 0），
+> runtime/surface/desktop 只 import core/src，无 DSH 依赖（仅 `--live` 真发的 coopanion 桥是外部）。
+> 剩余两块：**① 独立命令执行实测（工具真跑）② 插件化（QQ/B站 从 DSH 插件改成 runtime 插件）**。
+
 ```text
 目标：让 core/ + src/ + runtime/ 跑成一个独立 Node 进程，脱离 DSH，能自己跑
       tick + 决策链 + 命令执行。这是「桌宠 = 独立应用」的地基，也验证 core-centric 是否真成立。
