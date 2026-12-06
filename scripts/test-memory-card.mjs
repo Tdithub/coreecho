@@ -910,6 +910,15 @@ test('satiation 效果层：编码期存 satiationScale，重算回乘不丢', (
   assert.ok(Math.abs(second.weight - applySatiationScale(raw, second)) < 1e-3, `weight 应含 satiationScale`);
   // 无 satiationScale 的记录回乘 = 原样
   assert.equal(applySatiationScale(1.5, {}), 1.5);
+  // 存盘往返不丢 satiationScale / retrievalBoost（白名单漏了会被抹掉）
+  const tmp = tempDir();
+  const paths = resolveMemoryCardPaths(tmp);
+  fs.mkdirSync(paths.dir, { recursive: true });
+  second.retrievalBoost = 0.2;
+  saveMemoryCardOutputs(paths, card, satCfg, NOW);
+  const back = loadMemoryCard(paths).records.find((x) => x.id === second.id);
+  assert.equal(back.satiationScale, second.satiationScale, 'satiationScale 必须进 normalizeRecord 白名单');
+  assert.equal(back.retrievalBoost, 0.2, 'retrievalBoost 必须进 normalizeRecord 白名单');
 });
 
 test('加性效果层：峰终 + 检索回冲 由 addPeakEndAndRetrieval 统一回乘', () => {

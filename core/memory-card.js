@@ -1369,6 +1369,12 @@ function normalizeRecord(item) {
     weight0: Number.isFinite(Number(raw.weight0))
       ? Math.max(0, Number(raw.weight0))
       : Math.max(0, Number(raw.weight) || 0),
+    // [localpatch:effect-layers-persistence] 饱和压制 scale + 检索回冲必须进白名单：
+    // 漏了它们，load→save 往返会把编码期算好的 satiationScale/retrievalBoost 抹掉，
+    // 饱和压制/峰终/间隔回冲就活不过一次维护（不变式「存活」FAIL 的根因）。
+    // satiationScale ∈ [0.4,1]（SATIATION_FLOOR 地板起），undefined=老记录未盖戳（回乘时按 1）。
+    satiationScale: Number.isFinite(Number(raw.satiationScale)) ? clamp(Number(raw.satiationScale), 0, 1) : undefined,
+    retrievalBoost: Number.isFinite(Number(raw.retrievalBoost)) ? Math.max(0, Number(raw.retrievalBoost)) : undefined,
     weightAt: raw.weightAt && Number.isFinite(Date.parse(raw.weightAt)) ? iso(Date.parse(raw.weightAt)) : '',
     judgeAt: raw.judgeAt && Number.isFinite(Date.parse(raw.judgeAt)) ? iso(Date.parse(raw.judgeAt)) : '',
     // [localpatch:affect-suppression] 好感度 L 与压抑抑制（漏加进白名单就会在存盘往返时被抹掉）
