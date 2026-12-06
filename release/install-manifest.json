@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "version": "1.3.0",
   "source": "git:HEAD",
-  "generatedAt": "2026-12-06T02:26:00.031Z",
+  "generatedAt": "2026-12-06T02:26:56.376Z",
   "files": {
     ".gitattributes": "4a05edd661bab4a7110f9562a2508c745a0551e57924bf7e1453baf2b1d0b084",
     ".gitignore": "23025612fea4b763bd9c43df3854ba2f99fcc43722423e8691d1d0f8b9f44cbd",
@@ -373,7 +373,7 @@
     "docs/guides/FORCE_UPDATE_PROMPT.md": "9f271bf461a21a0d714055bf9833faddffa0585f97c5a20f3c9756c5be1fca81",
     "docs/guides/INJECTION_OBSERVE.md": "1ce2213073c340aedfbeff72dc1059192fae39892591b70edf1dee5307d3ee77",
     "docs/guides/INSTALL.md": "f2d2f7b92bd5aee1e8c6ba36f4910006b194fe61e72a24faff91b2333376db73",
-    "docs/guides/MEMORY-ARCHITECTURE.md": "784ce349c5030af124ab59b11e40663fb0de55534c6593aca502ed92f6b25ea5",
+    "docs/guides/MEMORY-ARCHITECTURE.md": "b2cb83530d6bbbddfec0e2af8cf23fa1a1403bbd4b1badfd8085122d0b9e7d9f",
     "docs/guides/MEMORY_CARD.md": "4b98a212a3664bcaf1510feab16aa69f45a93db244ab66d3d33226505c2897b6",
     "docs/guides/MEMORY_CURVE.md": "fd74af78796574ab6aac360ff8f5a387e4d69ee746560e7c1fccde4ac6c81b63",
     "docs/guides/MEMORY_RERANK.md": "3e8516090d195bfd3146b7013c2b1ee94f30522e467272a33282cd0698620f48",
