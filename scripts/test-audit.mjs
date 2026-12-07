@@ -203,6 +203,8 @@ const tests = [
   'test-terminal-process.mjs',
   // [localpatch:intent-detect] 消息意图识别（命令/询问/倾诉/分享/寒暄）：规则兜底 + 可注入模型。
   'test-intent-detect.mjs',
+  // [localpatch:outreach-cognition] 主动搭话认知决策链（想做→回想目的→认知→决策→反馈记账）。
+  'test-outreach-cognition.mjs',
   // [localpatch:device-state] 载体在线状态：工具→载体映射 + 离线载体工具闸掉。
   'test-device-state.mjs',
   // [localpatch:self-state] 自身状态（心境+醒睡+自我+目的）：归一化 + 醒睡门控 + 目的覆盖。

@@ -325,6 +325,9 @@ export function cognize(query, purpose, memories, V_cur, target = null, opts = {
     const lk = liking(target, memories, opts.likingCfg);
     const byLabel = likingByLabel(target, memories, opts.likingCfg);
     out.mood = { vp: lk.Lp, vn: lk.Ln, net: lk.net, dims: byLabel.dims, dominant: byLabel.dominant };
+    // [localpatch:liking-feedback-trace] 累计量透传：供反馈记账（applyLikingFeedback）算好感 delta。
+    // 下游拿 out.liking.{wp,wn,sum,net} 作为「反馈前」快照，反馈进来后 O(1) 算增量。
+    out.liking = { wp: lk.wp, wn: lk.wn, sum: lk.sum, net: lk.net };
   }
 
   // ③ 意志：按目的回想（叠加好感偏置 κ·net·valence，κ 默认 0 = 向后兼容）。
