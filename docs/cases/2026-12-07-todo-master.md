@@ -18,6 +18,11 @@ P1 一致性
   4. liking.enabled 灰度点火——cognize 能感受好感、检索不按它偏置，行为分裂
   5. V_cur 心境持久化定归宿主（建议 bridge 单写，其他平台只读）
 
+P1 补（2026-12-08 PC 端核对发现）：
+  4b. memoryCard.core 并行决策树 {affect,venueGate,predict,schema,liking,telemetry,enabled}
+      与模块开关双份控制——schema/liking 费用上双重计算、行为以 core 那份为准。
+      不是 bug，但长期应收拢成单一开关来源（各模块开关只做读侧别名）。
+
 P2 可维护性
   7. bridge.js 拆分（16221 行 / 447 函数；建议先拆目的机制 → src/bridge/purpose-runtime.js）
   8. 「purpose」一词两义（主动搭话 vs 回想目的），注释分开
@@ -31,10 +36,20 @@ P2 可维护性
 第二批：encodeModulation → tier → schema → liking → spontaneity → memoryRoute
 第三批：selectiveEncoding → consolidation → purpose → metacognition →
         quarantine → reconsolidation
-新增（要补进 GRAYSCALE-CHECKLIST）：memoryCard.stage.enabled
-  · 四层分层（感时/长期/量子/归档）+ 意志操作，默认关
-  · 观测口径：stamp.stage.{promoted,demoted,counts} + notices 条数
-  · 已过 90 天模拟（晋升总数 2、无 ping-pong）+ 钉子测试两条
+stage 开关拍板（2026-12-08 凌晨）：先接观测，再开。
+  ① PC 端先落盘 stamp.stage.notices（每条 {id,gist,from,to,reason,weight} + 时间戳，
+     jsonl append、不回写，与 ops-log 同纪律）——确认能看到数字
+  ② 再 memoryCard.stage.enabled=true，盯第一天 stage-demotions
+  开启后第一天的预期（设计行为，不是 bug，别误报）：
+    · 存量按 W≥1.6 推断，头部少量直接 long，其余 staging
+    · 睡眠重放上限分层生效，W 分布整体上移（睡眠参与晋升；long 上限 9.7）
+    · 沉默 30 天的记录集中掉层（历史欠账一次性结算），第二天起稳定
+  判定：长期层有货、掉层第二天起不频繁就留；出现晋升→掉出→再晋升抖动就关，
+       先回调 longMinW/sinkW（机制上 flash 一次性/沉默压W/grace 三重防抖已钉，
+       再抖说明阈值要再校）
+  已过 90 天模拟（晋升总数 2、无 ping-pong）+ 钉子测试两条
+  清单文档同步：补 stage 行 + 修 purpose（→memoryCard.rerank.purpose.enabled）
+  和 fade（→memoryCard.emotionWeight.fade/recharge）两处错误路径（PC 端真机核对）
 依赖注意（清单已写）：consolidation 依赖 brainline 先跑；selectiveEncoding 等真实 I/R
 ```
 
