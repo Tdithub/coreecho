@@ -70,3 +70,20 @@ npm run test:audit                        # 见下方交接块
 - **归档（用户选的「先 2」）本批未做**：需要先把「冷记录移出主卡」的判据与月分档格式定下来，并做 dry-run 出数字后再动真实卡（会改用户数据，按铁律 6/10 要先问）。
 - `noveltySlowdown` 默认 0：新颖值目前只参与「选择性编码闸门」与「观测」，还没进衰减速率。
 - 死配置 8 项（`socialV2.tokenGuard` 等）仍在仓库 `config.json` 里，等用户点头再清。
+
+## 8. 与手机侧 `memory-stage` 的关系（2026-12-07 16:20 用户拍板）
+
+用户决定「按照手机端的新框架吧」→ 分层与归档**以 `core/memory-stage.js` 为准**，本 case 的两项改动
+（`forgetting.permanentFloor` 慢衰、`ensureNovelty` 入库即算）不另立体系，只作为 stage 的 **W 输入**：
+
+| 关注点 | 归谁 | 说明 |
+| --- | --- | --- |
+| 三态分层（staging/long/archive） | 手机侧 `memory-stage.js` | `stage` 字段是唯一分层语义，PC 侧不再自建 |
+| 晋升/降级门槛（W≥7 / <5.95 滞回） | 手机侧 | `refreshMemoryStages` 默认关，灰度开 |
+| 永久记忆**不掉层** | 手机侧 `isPermanent` → 恒 `long` | 与本节「permanent 也衰减」不冲突：W 会降，但不因此降层 |
+| 永久记忆 W 不归零 | 本 case `permanentFloor` 0.12 | 手机侧 `needsFloor` 用 `cfg.permanentFloor ?? 0.12` 消费同一常量 |
+| 新颖值（记录字段 `novelty`） | 本 case `ensureNovelty` | 手机侧 `releaseBlockedOnFreshness` 用它判断「新颖度高但被闸门挡」 |
+| 归档落地 | 手机侧（未完成） | 本 case 原计划的「归档」不再单独实现 |
+
+共存验证：`test-memory-card` **75/75**（含 §13f 新颖度参与检索排序）、`test-memory-stage` **10/10**、`test-memory-novelty` **5/5**；
+`memory-stage` 默认 `enabled=false`，所以本次合并不改变线上行为。

@@ -243,3 +243,4 @@ commit：f8d4121（记忆机制）/ b499935（三支柱+立场）/ c826510（文
 | 2026-12-01 | 三支柱（`stance`/`recall-purpose`/`mind-model`）进 `core/`（设计稿里它们是记忆系统的读取侧机制，属 MECHANISM）；`context-continuity`/`persona-review` 只进 `src/`（对话工程，不是记忆机制）。`CORE_MODULES` 16→19 机制 / 22→25 模块，`test-core-boundary.mjs` 文件数上限 20→25 并注明该上限本意是「防止 core 无序膨胀」而非固定值 |
 | 2026-12-01 | 三支柱/立场/上下文/人格审查**本轮只落纯函数层 + 测试，不接流水线**：先保证机制正确、可测、可回滚，接线留给下一批次（要动 `bridge.js` 唤醒链路，风险面大得多） |
 | 2026-12-07 15:36 | 长期记忆也衰减（`permanentFloor 0.12` + 慢衰 0.35）+ 入库即算新颖值（`ensureNovelty` 分批回填）+ `refreshForgetting` 不再整条跳过 pinned/marked；同批清掉 8 项 0 读者死配置。提交 `61e2b99`（rev 20261207-v16）与 `b545b73` |
+| 2026-12-07 16:20 | **记忆分层以手机侧 `memory-stage` 为准**（用户拍板「按照手机端的新框架吧」）：`stage` 三态（staging/long/archive）是唯一分层语义，归档落地由手机侧推进；PC 侧 `e2eaf38`（permanent 衰减到 `permanentFloor` 0.12 + 入库即算 `novelty`）降级为「给 stage 提供 W 输入」，不另建归档实现。两者已验证可共存（`test-memory-card` 75/75、`test-memory-stage` 10/10） |
