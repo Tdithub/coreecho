@@ -190,6 +190,8 @@ export const DEFAULT_FORGETTING_CONFIG = Object.freeze({
   permanentFloor: 0.12,
   /** [localpatch:long-term-decay] 永久记录的 λ 乘子（<1 = 比普通记录淡得慢，但仍然在淡）。 */
   permanentDecayFactor: 0.35,
+  // [localpatch:memory-stage] 长期层（stage='long'）衰减乘子：无地板，衰减能拉到 0，保住长期层出口。
+  longStageDecayFactor: 0.6,
   /**
    * [localpatch:novelty] 新颖度对衰减的减速权重（2026-12-07）。
    *
@@ -258,6 +260,8 @@ export function normalizeForgettingConfig(input) {
     wFloor: num(raw.wFloor, d.wFloor, 0, 5),
     permanentFloor: num(raw.permanentFloor, d.permanentFloor, 0, 5),
     permanentDecayFactor: num(raw.permanentDecayFactor, d.permanentDecayFactor, 0.05, 1),
+    // [localpatch:memory-stage] 长期层衰减乘子（stage='long'）：比 staging 慢、比 permanent 快，无地板。
+    longStageDecayFactor: num(raw.longStageDecayFactor, d.longStageDecayFactor, 0.05, 1),
     noveltySlowdown: num(raw.noveltySlowdown, d.noveltySlowdown, 0, 0.5),
     flashDecayFactor: num(raw.flashDecayFactor, d.flashDecayFactor, 0.05, 1),
     permanentImportance: num(raw.permanentImportance, d.permanentImportance, 0, 100),
@@ -294,11 +298,17 @@ function rateFactors(c, opts = {}) {
   const permFactor = opts?.permanent === true
     ? clamp(Number(c.permanentDecayFactor) || 0.35, 0.05, 1)
     : 1;
+  // [localpatch:memory-stage] 长期层（stage='long'）λ × longStageDecayFactor(0.6)：
+  //   比 permanent 快、比 staging 慢，且无地板——衰减照样能把 W 拉到 0，长期层才有出口。
+  //   permanent 已走 permFactor（0.35）更慢，不叠加。opts.stage 由 stepForgetting 透传。
+  const stageFactor = (opts?.stage === 'long' && opts?.permanent !== true)
+    ? clamp(Number(c.longStageDecayFactor) || 0.6, 0.05, 1)
+    : 1;
   const near = Number(opts?.novelty);
   const noveltyFactor = Number.isFinite(near)
     ? clamp(1 - clamp(Number(c.noveltySlowdown) || 0, 0, 0.95) * clamp(near, 0, 1), 0.05, 1)
     : 1;
-  return permFactor * noveltyFactor;
+  return permFactor * stageFactor * noveltyFactor;
 }
 
 export function lambdaOf(intensity, label, cfg = DEFAULT_FORGETTING_CONFIG, opts = {}) {
@@ -338,9 +348,9 @@ export function powerDecay(weight, ageDays, cfg = DEFAULT_FORGETTING_CONFIG, opt
  * 两种形态的差别：exp 是「每步掉固定比例」，power 是「越老掉得越慢」（长尾）。
  * opts.flashbulb=true → 走闪光耐受（λ 或 d 打折）。
  */
-export function decayWeight(weight, { intensity = 0, label = '', ageDays = 0, steps = 1, flashbulb = false, novelty = null, permanent = false } = {}, cfg = DEFAULT_FORGETTING_CONFIG) {
+export function decayWeight(weight, { intensity = 0, label = '', ageDays = 0, steps = 1, flashbulb = false, novelty = null, permanent = false, stage = null } = {}, cfg = DEFAULT_FORGETTING_CONFIG) {
   const c = cfg || DEFAULT_FORGETTING_CONFIG;
-  const opts = { flashbulb: flashbulb === true, novelty, permanent: permanent === true };
+  const opts = { flashbulb: flashbulb === true, novelty, permanent: permanent === true, stage: stage ?? null };
   return c.mode === 'power'
     ? powerDecay(weight, ageDays, c, opts)
     : expDecay(weight, intensity, label, steps, c, opts);
@@ -371,6 +381,19 @@ export function wFloorOf(record, cfg = DEFAULT_FORGETTING_CONFIG) {
   if (record?.source === 'schema' || record?.kind === 'schema') reasons.push('schema');
   if (importance >= need && need > 0) reasons.push('importance');
   return { permanent: reasons.length > 0 && floor > 0, floor, reasons };
+}
+
+/**
+ * [localpatch:memory-stage] 长期层（stage='long'）的衰减乘子。
+ * 不是 permanent：permanent 有地板（0.12）+ 状态恒 active，长期记录**不能**享受那个——
+ * 否则 W 被地板托着，永远掉不出长期层（用户要求出口要够大）。
+ * 这里只让 λ 打折（默认 0.6），衰减慢一些但照样能跌到 0。
+ * 老数据无 stage 字段 → 乘子 1（行为不变）。
+ */
+export function stageDecayFactor(record, cfg = DEFAULT_FORGETTING_CONFIG) {
+  if (record?.stage !== 'long') return 1;
+  const f = Number(cfg?.longStageDecayFactor);
+  return Number.isFinite(f) && f > 0 ? Math.min(1, f) : 0.6;
 }
 
 /** 检索回冲：W ← W + r·(1−W/W_MAX)。命中越频繁越接近上限，不会越过。 */
@@ -486,6 +509,8 @@ export function stepForgetting(record, { ageDays = 0, steps = 1 } = {}, cfg = DE
     flashbulb,
     novelty: record?.novelty,
     permanent,
+    // [localpatch:memory-stage] 透传 stage：long 层 λ×0.6 慢衰（rateFactors 消费）。
+    stage: record?.stage,
   }, c);
   // 地板只兜底、不抬升：已经低于地板的（历史数据/手工改过）保持原值，不凭空涨回去。
   const floored = permanent ? Math.max(decayed, Math.min(floor, before)) : decayed;

@@ -5,6 +5,7 @@ import {
   MEMORY_STAGES, DEFAULT_STAGE_CONFIG, normalizeStageConfig, stageOf, silenceAgeDays,
   effectiveAgeDays, resolveStage, replayCeilingFor, settleCardStages,
 } from '../src/memory-stage.js';
+import { decayWeight } from '../src/forgetting-curve.js';
 import { createEmptyCard, addMemoryRecord, refreshMemoryStages, refreshForgetting, normalizeMemoryCardConfig } from '../src/memory-card.js';
 import { sleepConsolidate } from '../src/memory-consolidation.js';
 
@@ -81,6 +82,43 @@ test('refreshMemoryStages：默认关不写字段；开启后写回 + 维护返�
   assert.deepEqual(on.counts, { staging: 0, long: 1, archive: 0 });
 });
 
+test('出口②：长期记忆连续 30 天没人提 → 掉回感时层；satiation 低门槛更短', () => {
+  const quiet = resolveStage(rec({ weight: 9.5, stage: 'long', satiationScale: 1 }), { ageDays: 29 });
+  assert.equal(quiet.stage, 'long', '29 天还在长期');
+  const gone = resolveStage(rec({ weight: 9.5, stage: 'long', satiationScale: 1 }), { ageDays: 31 });
+  assert.equal(gone.stage, 'staging', '31 天没人提 → 感时层');
+  assert.equal(gone.reason, 'silence', 'reason=silence，W 再高也留不住');
+  // satiation 低（腻了）→ 门槛缩短到 30×0.3=9 天
+  const stale = resolveStage(rec({ weight: 9.5, stage: 'long', satiationScale: 0.3 }), { ageDays: 10 });
+  assert.equal(stale.stage, 'staging', 'satiation=0.3 → 10 天就掉出');
+  // permanent 不走这个口
+  const pinned = resolveStage(rec({ weight: 9.5, stage: 'long', pinned: true, lastSeenAt: NOW - 100 * 86400000 }), { ageDays: 100 });
+  assert.equal(pinned.stage, 'long', 'pinned 一辈子没人提也留在长期');
+});
+
+test('出口③：感时层 W < 0.3 → 归档（不删）', () => {
+  const r = resolveStage(rec({ weight: 0.2, stage: 'staging' }), { ageDays: 1 });
+  assert.equal(r.stage, 'archive', '低 W 感时记忆归档');
+  assert.equal(r.reason, 'w<archiveMaxW');
+});
+
+test('快速入口：I 或 A ≥ 0.8 的突发事件直接长期，不等半天', () => {
+  const fresh = resolveStage(rec({ weight: 5, stage: 'staging', eIntensity: 0.9 }), { ageDays: 0 });
+  assert.equal(fresh.stage, 'long', 'I=0.9 的突发事件直接长期');
+  assert.equal(fresh.reason, 'flash');
+  const calm = resolveStage(rec({ weight: 5, stage: 'staging', eIntensity: 0.3 }), { ageDays: 0 });
+  assert.equal(calm.stage, 'staging', '普通事件照旧等半天');
+});
+
+test('长期层衰减乘子 0.6：比感时慢、能掉到 0（无地板）', () => {
+  const long = decayWeight(10, { intensity: 0, steps: 100, stage: 'long' });
+  const stag = decayWeight(10, { intensity: 0, steps: 100, stage: 'staging' });
+  const old = decayWeight(10, { intensity: 0, steps: 100 });
+  assert.ok(long > stag, `long(${long}) 应比 staging(${stag}) 衰减慢`);
+  assert.equal(stag, old, '无 stage 字段行为与旧版一致');
+  assert.ok(decayWeight(10, { intensity: 0, steps: 2000, stage: 'long' }) < 0.05, 'long 衰到底能跌破 0.05（θ2），出口不会被地板挡住');
+});
+
 test('normalizeStageConfig：越界钳制', () => {
   const c = normalizeStageConfig({ longMinW: 99, hysteresis: 0.1, minAgeDays: -1, longCeilRatio: 2 });
   assert.equal(c.longMinW, 10);
@@ -135,7 +173,7 @@ test('模拟 90 天：重要且常被想起的晋升长期并站稳；小事留�
   // 断言
   assert.equal(big.stage, 'long', '常被想起的大事应在长期层');
   assert.ok(big.weight >= 7, `大事 W 应保持 ≥7，实际 ${big.weight}`);
-  assert.equal(small.stage, 'staging', '小事应留在感时层');
+  assert.ok(small.stage === 'staging' || small.stage === 'archive', '小事留在感时层或最终归档（出口③）');
   assert.ok(small.weight < 3, `小事 W 应衰减，实际 ${small.weight}`);
   // 曾经重要但没人想起：会掉出长期（或至少不再晋升）
   assert.ok(faded.stage !== 'long' || faded.weight < 7.5, `没人想起的应掉出长期或 W 明显下降，实际 ${faded.weight}/${faded.stage}`);
