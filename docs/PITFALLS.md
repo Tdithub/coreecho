@@ -4988,6 +4988,15 @@ node scripts/qq-image-mcp/server.mjs --onebot-selftest     # 选中 onebot_23005
 **根因**：代码源从 `C:\Users\Muxi\surfcore\src\` 搬到了 `C:\Users\Muxi\coreecho\core\`，但 `~/.dsh/surfcore/scripts` 下的 legacy 脚本仍写死 `C:/Users/Muxi/surfcore`——而且**分两层**：① 仓库根路径（`config.json`、`state/bridge.log`、`node_modules`）；② 代码子目录从 `src/` 改成了 `core/`（只改根路径仍会挂）。共 17 个文件、32 处。
 
 **修法**：`state/agents/_patch-legacy-paths.cjs`（扫描 + 只改活引用、注释与 `node_modules` fallback 不动、逐文件备份到 `~/.dsh/_quarantine/legacy-paths-20261207/`）：`memory/remember.mjs`、`memory/reflect.mjs` 手工改 `core/`；`curiosity/nudge.mjs`、`friend-guard/`、`group-door/door.mjs`、`mc-play/`、`ptt/`、`usage-tune/tune.mjs`、`wechat-bridge/run.mjs`、`qq-image-mcp/server.mjs`（4 处 `state/mood.json`/`state/topics.json`）+ 4 个 `.ps1`（`gif-frames`/`pre-update`/`toggle`/`watchdog check`）改为 `C:/Users/Muxi/coreecho`。
+**同日追加（主人号硬编码）**：另一层是「主人 QQ」`2021116102` 写死在 10 个脚本里
+（`bili-mentions/poll.mjs`、`coo-link/sync-chat-memory.mjs`、`curiosity/nudge.mjs`、
+`free-time/start-free-time.mjs`、`mc-bot/bot.mjs`、`pet-link/ingest-pet-whispers.mjs`、
+`pet-link/sync-chat-memory.mjs`、`qq-image-mcp/probe-client.mjs`、`qq-image-mcp/reminders.mjs`、
+`world/tick.mjs`），共 11 处。新增 `~/.dsh/surfcore/scripts/_shared/owner.mjs`
+（`ownerQQ()` 读 `coreecho/config.json` 的 `ownerQQ`，读不到回退旧值），逐文件插入 import，
+字面量换成模板字符串 `private:${ownerQQ()}` 形式；备份 `~/.dsh/_quarantine/owner-id-20261207/`。
+验证：`ownerQQ()` → `2021116102`，`nudge.mjs --dry` 目标不变，10 个文件 `node --check` 全 ok，
+残留仅 `_shared/owner.mjs` 的 fallback 一处。
 
 **怎么验证**：`node curiosity/nudge.mjs --dry` 正常打印叫醒目标；`node memory/remember.mjs --list 2` → `{total:3204, manual:2}`；`node memory/reflect.mjs --dry-run --no-vector` → `ok:true`；扫 `scripts` 全目录，活引用残留 **0 处**；12 个 `.mjs` `node --check` 全 ok。
 
