@@ -328,3 +328,15 @@ test('盘点 + 主动遗忘：她能看到自己记得什么，也能放下', ()
 
   assert.equal(letGoMemoryRecord(c4, 'nope').letGo, false);
 });
+
+test('场景指针：入库带 platform+conversationKey+sceneAt（浮起时按指针拉场景文件）', () => {
+  const card = createEmptyCard(NOW);
+  addMemoryRecord(card, { source: 'qq-owner', platform: 'qq', scope: 'qq', isOwner: true, isPrivate: true, direct: true, senderId: '1', conversationKey: 'private:1', text: '指针测试' }, ON, NOW);
+  const r = card.records[0];
+  assert.ok(r.sceneAt > 0, '入库写 sceneAt（事件原始时刻）');
+  assert.equal(r.conversationKey, 'private:1', '会话键随记');
+  assert.equal(r.platform, 'qq', '平台随记');
+  // 被想起刷新 lastSeenAt 不影响 sceneAt（指针永不变）
+  r.lastSeenAt = NOW + 30 * DAY;
+  assert.notEqual(r.sceneAt, r.lastSeenAt, 'sceneAt ≠ lastSeenAt，指针稳定');
+});

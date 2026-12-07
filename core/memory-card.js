@@ -1430,6 +1430,8 @@ function normalizeRecord(item) {
     // [localpatch:memory-stage-letgo] 主动遗忘记账：放手与保留成对，都可审计。
     letGoCount: Math.max(0, Math.floor(Number(raw.letGoCount) || 0)),
     letGoAt: Number(raw.letGoAt) > 0 ? Number(raw.letGoAt) : 0,
+    // [localpatch:scene-pointer] 场景指针时间件：事件原始时刻，永不被想起刷新（区别于 lastSeenAt）。
+    sceneAt: Number(raw.sceneAt) > 0 ? Number(raw.sceneAt) : (Number(raw.createdAt) > 0 ? Number(raw.createdAt) : 0),
     // [localpatch:stage-recalib] flash 直通一次性标记（'flash' 或普通晋升的 reason）。kept=false 时清空。
     promotedBy: String(raw.promotedBy ?? '').slice(0, 32),
     // [localpatch:extinction] 上次「消退/重巩固」改 Vn 的时间（白名单漏了会在存盘往返被抹掉）。
@@ -2862,6 +2864,11 @@ function makeRecord(input, config, now) {
     botReply: String(input.botReply ?? '').slice(0, 600),
     isSelf: input.isSelf === true,
     conversationKey: String(input.conversationKey ?? ''),
+    // [localpatch:scene-pointer] 场景指针（2026-12-07 拍板「流分离第一步·无损」）：
+    //   平台 + 会话键 + 时间三件套——感时记忆浮起（quantum→staging 细节恢复）、
+    //   她主动回看时，按指针去场景数据文件拉原文，不用全量读卡。
+    //   只加字段不动存储；拆流文件（memory-stream.jsonl）暂缓，等 stage 灰度观察一周再议。
+    sceneAt: Number(input.sceneAt ?? now) || 0,
     // [localpatch:person-card] 入库就带上说话人 QQ 号：人物卡按人取事，别的都不需要它。
     senderId: short(String(input.senderId ?? ''), 40),
     // [localpatch:person-decay] 档位戳由维护器（refreshPersonTiers）盖，入库时先留空

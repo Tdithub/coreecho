@@ -38,14 +38,18 @@ P2 可维护性
 依赖注意（清单已写）：consolidation 依赖 brainline 先跑；selectiveEncoding 等真实 I/R
 ```
 
-## 三、等用户拍板
+## 三、拍板结果（2026-12-07 晚，四项全清）
 
 ```text
-① 半衰口径 58 vs 69 天（sleepEmoDecay 间接衰减要不要对齐）
-② 感时记忆流存储分离（流文件 + 场景指针 + 迁移脚本；设计已聊，未落地）
-③ selectiveEncoding 的真实 I/R 信号
-④ retrievalScore 生产零调用——satiation「存而不用」，接注入排序是行为变更
-   （memory-audit-actions 里 PC 端已记）
+① 半衰口径 —— ✅ 拍板：接受实测 58 天。间接衰减是 §13.1 有意咬合（情绪淡→记忆散快），
+   不调 λ0 凑 69。代码注释 + weight-novelty-split 文档已统一写 58。
+② 流存储分离 —— ✅ 拍板：第一步（场景指针）已落地：platform + conversationKey + sceneAt
+   （事件时刻，永不被想起刷新）；白名单持久化 + 老数据回填 createdAt。
+   第二步（拆 memory-stream.jsonl 流文件）暂缓——等 stage 灰度观察一周再议。
+③ selectiveEncoding I/R —— ✅ 已过时：salience 核心自算（0.3·novelty + 0.2·I + 0.2·R）
+   已是真信号，GRAYSCALE 里「I/R 固定 0.5」注释已更新。灰度可认真开。
+④ retrievalScore 零调用 —— ✅ 已解决：PC 端 5847d26 已把 applySatiationScale 接进
+   检索排序分，satiation「存而不用」清零。
 ```
 
 ## 四、开发侧排队

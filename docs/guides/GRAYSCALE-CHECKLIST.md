@@ -26,7 +26,7 @@
 | 好感 liking | `memoryCard.liking.enabled` | ❌ | 五通路调偏置后检索结果是否更贴人 | 1 天 | 命中提升就留 |
 | 灵性 spontaneity | `memoryCard.spontaneity.enabled` | ❌ | 联想跳跃/情绪冲动/决策冲动触发频率 | 1 天 | 频率合理就留 |
 | 检索路由 memoryRoute | `memoryCard.memoryRoute.enabled` | ❌ | 路由分流比例（dry-run 曾抑制 13.5%） | 1 天 | 抑制合理、无漏召回就留 |
-| 选择性编码 selectiveEncoding | `memoryCard.selectiveEncoding.enabled` | ❌ | 被挡的 salience 分布 | 1 天 | ⚠️ 当前 I/R 固定 0.5，只能挡近重复；等接真实 I/R 再认真开 |
+| 选择性编码 selectiveEncoding | `memoryCard.selectiveEncoding.enabled` | ❌ | 被挡的 salience 分布 | 1 天 | salience 已核心自算（0.3·novelty+0.2·I+0.2·R，2026-12-07 核实），可认真开 |
 | 睡眠巩固 consolidation | `memoryCard.consolidation.enabled` | ❌ | 入睡判定 + RIF 惩罚是否合理 | 1 天 | 无异常才留（依赖 brainline 先跑） |
 | 目的引擎 purpose | `memoryCard.purpose.enabled` | ❌ | 生成的意图数量 + 是否合理 | 1 天 | 意图不跑偏就留 |
 | 元认知 metacognition | `memoryCard.metacognition.enabled` | ❌ | 元认知输出是否自洽 | 1 天 | 自洽就留 |
