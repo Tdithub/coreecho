@@ -10,6 +10,13 @@ const clamp01 = (v, fallback = 0) => {
   return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : fallback;
 };
 
+// [localpatch:mood-in-decision] 有符号 clamp（V_cur 心境 ∈ [-1,1]，可正可负）。
+const clamp11 = (v, fallback = 0) => {
+  if (v === null || v === undefined || v === '') return fallback;
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.min(1, Math.max(-1, n)) : fallback;
+};
+
 export const DEFAULT_STANCE = Object.freeze({
   values: Object.freeze({
     safety: 0.5,
@@ -329,6 +336,10 @@ export function updateStanceBaseline(baseline, { dimension, value, confidence = 
   return Object.freeze({ stance: normalizeStance({ ...current, values }), applied: true, reason: 'explicit-high-confidence' });
 }
 
+// [localpatch:mood-in-decision] 心境 nudge 强度：V_cur ∈ [-1,1] 直接加到综合倾向分。
+//   0.3 = 心情好最多 +0.3（更容易趋近）、心情差最多 −0.3（更容易回避），不盖过情绪/立场主项。
+const MOOD_WEIGHT = 0.3;
+
 export function leanWithStance(signals = {}, stanceInput) {
   const stance = normalizeStance(stanceInput);
   const s = stance.values;
@@ -343,6 +354,9 @@ export function leanWithStance(signals = {}, stanceInput) {
   const curiosity = clamp01(signals.curiosity);
   const tradition = clamp01(signals.tradition);
   const longTermism = clamp01(signals.longTermism);
+  // [localpatch:mood-in-decision] 当下心境 V_cur（-1 心情差 ~ +1 心情好）：直接 nudge 综合倾向分。
+  //   同样的记忆，心情好更容易趋近、心情差更容易回避——心境是决策的一个独立输入，不经过立场权重。
+  const mood = clamp11(signals.mood);
   if (signals.isOwner === true) negative *= (1 - stance.favorOwner);
   const score = (1 - stance.riskAversion) * positive
     - stance.riskAversion * negative
@@ -355,8 +369,9 @@ export function leanWithStance(signals = {}, stanceInput) {
     + (s.curiosity - 0.5) * 2 * curiosity
     + (s.tradition - 0.5) * 2 * tradition
     + (s.longTermism - 0.5) * 2 * longTermism
-    + (s.harmony - 0.5) * (positive - negative);
-  return Object.freeze({ score, tendency: score < 0 ? '回避' : '趋近', stance, signals: { positive, negative, relationship, benefit, care, creative, fairness, autonomy, curiosity, tradition, longTermism } });
+    + (s.harmony - 0.5) * (positive - negative)
+    + MOOD_WEIGHT * mood;
+  return Object.freeze({ score, tendency: score < 0 ? '回避' : '趋近', stance, signals: { positive, negative, relationship, benefit, care, creative, fairness, autonomy, curiosity, tradition, longTermism, mood } });
 }
 
 /**

@@ -303,3 +303,19 @@ test('决策覆盖全目的：answer/regulate/predict 也输出 lean + conclusio
   assert.equal(empty.lean, '证据不足');
   assert.equal(empty.conclusion.direction, '证据不足');
 });
+
+test('立场 12 维 + 心境进决策：fairness 高 → 偏公正，V_cur 正 → 更趋近', () => {
+  const mem = [
+    { id: 'm', gist: '他借东西总不还', tags: ['owner'], weight: 5, confidence: 0.9, eValencePos: 0.3, eValenceNeg: 0.3, eLabel: 'mixed', eIntensity: 0.5 },
+  ];
+  // 心境好（V_cur=+0.8）比心境差（V_cur=-0.8）更趋近
+  const good = cognize('怎么样', 'decide', mem, 0.8, 'owner', { stance: { values: { fairness: 1 } } });
+  const bad = cognize('怎么样', 'decide', mem, -0.8, 'owner', { stance: { values: { fairness: 1 } } });
+  assert.ok(good.decision.score > bad.decision.score, '心境好应比心境差分高');
+  // fairness 信号进了 signals
+  assert.ok('fairness' in good.decision.signals, 'signals 应含 fairness');
+  assert.ok('mood' in good.decision.signals, 'signals 应含 mood');
+  // 心境能把倾向翻过来：相同证据，心情好趋近、心情差回避
+  assert.equal(good.lean, '趋近', '心情好趋近');
+  assert.equal(bad.lean, '回避', '心情差回避');
+});

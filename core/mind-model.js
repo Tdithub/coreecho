@@ -351,6 +351,13 @@ export function cognize(query, purpose, memories, V_cur, target = null, opts = {
     const benefit = Math.max(0, Number(opts.benefit) || 0);
     const care = Math.max(0, Number(opts.care) || 0);
     const creative = Math.max(0, Number(opts.creative) || 0);
+    // [localpatch:full-signals] 补全立场 12 维剩余的 5 个信号（之前只传了 benefit/care/creative），
+    // 让 fairness/autonomy/curiosity/tradition/longTermism 也能进决策。
+    const fairness = Math.max(0, Number(opts.fairness) || 0);
+    const autonomy = Math.max(0, Number(opts.autonomy) || 0);
+    const curiosity = Math.max(0, Number(opts.curiosity) || 0);
+    const tradition = Math.max(0, Number(opts.tradition) || 0);
+    const longTermism = Math.max(0, Number(opts.longTermism) || 0);
     out.decision = leanWithStance({
       positive: out.mood ? out.mood.vp : Math.max(0, recalledNet),
       negative: out.mood ? out.mood.vn : Math.max(0, -recalledNet),
@@ -358,6 +365,13 @@ export function cognize(query, purpose, memories, V_cur, target = null, opts = {
       benefit,
       care,
       creative,
+      fairness,
+      autonomy,
+      curiosity,
+      tradition,
+      longTermism,
+      // [localpatch:mood-in-decision] 当下心境 V_cur 进决策：心情好更趋近、心情差更回避。
+      mood: Number(V_cur) || 0,
       isOwner: opts.isOwner === true,
     }, stance);
     out.lean = out.decision.tendency;
