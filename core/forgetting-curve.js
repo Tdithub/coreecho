@@ -192,6 +192,8 @@ export const DEFAULT_FORGETTING_CONFIG = Object.freeze({
   permanentDecayFactor: 0.35,
   // [localpatch:memory-stage] 长期层（stage='long'）衰减乘子：无地板，衰减能拉到 0，保住长期层出口。
   longStageDecayFactor: 0.6,
+  // [localpatch:memory-stage] 量子层（stage='quantum'）：细节已沉，只剩语义，衰减更慢。
+  quantumStageDecayFactor: 0.8,
   /**
    * [localpatch:novelty] 新颖度对衰减的减速权重（2026-12-07）。
    *
@@ -262,6 +264,7 @@ export function normalizeForgettingConfig(input) {
     permanentDecayFactor: num(raw.permanentDecayFactor, d.permanentDecayFactor, 0.05, 1),
     // [localpatch:memory-stage] 长期层衰减乘子（stage='long'）：比 staging 慢、比 permanent 快，无地板。
     longStageDecayFactor: num(raw.longStageDecayFactor, d.longStageDecayFactor, 0.05, 1),
+    quantumStageDecayFactor: num(raw.quantumStageDecayFactor, d.quantumStageDecayFactor, 0.05, 1),
     noveltySlowdown: num(raw.noveltySlowdown, d.noveltySlowdown, 0, 0.5),
     flashDecayFactor: num(raw.flashDecayFactor, d.flashDecayFactor, 0.05, 1),
     permanentImportance: num(raw.permanentImportance, d.permanentImportance, 0, 100),
@@ -298,12 +301,15 @@ function rateFactors(c, opts = {}) {
   const permFactor = opts?.permanent === true
     ? clamp(Number(c.permanentDecayFactor) || 0.35, 0.05, 1)
     : 1;
-  // [localpatch:memory-stage] 长期层（stage='long'）λ × longStageDecayFactor(0.6)：
-  //   比 permanent 快、比 staging 慢，且无地板——衰减照样能把 W 拉到 0，长期层才有出口。
+  // [localpatch:memory-stage] 层级衰减乘子：long ×0.6（比 permanent 快比 staging 慢），
+  //   quantum ×0.8（细节已沉只剩语义，可衰的更少）。两者都无地板——W 能拉到 0，出口不会被托住。
   //   permanent 已走 permFactor（0.35）更慢，不叠加。opts.stage 由 stepForgetting 透传。
-  const stageFactor = (opts?.stage === 'long' && opts?.permanent !== true)
+  const sf = opts?.stage === 'long'
     ? clamp(Number(c.longStageDecayFactor) || 0.6, 0.05, 1)
-    : 1;
+    : opts?.stage === 'quantum'
+      ? clamp(Number(c.quantumStageDecayFactor) || 0.8, 0.05, 1)
+      : 1;
+  const stageFactor = (opts?.permanent !== true) ? sf : 1;
   const near = Number(opts?.novelty);
   const noveltyFactor = Number.isFinite(near)
     ? clamp(1 - clamp(Number(c.noveltySlowdown) || 0, 0, 0.95) * clamp(near, 0, 1), 0.05, 1)

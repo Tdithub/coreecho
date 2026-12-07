@@ -1423,7 +1423,7 @@ function normalizeRecord(item) {
     // [localpatch:unconscious] 第四态 unconscious（压抑，留卡可被 intrude 闯入召回）
     forgetState: ['active', 'fading', 'forgotten', 'unconscious'].includes(raw.forgetState) ? raw.forgetState : 'active',
     // [localpatch:memory-stage] 必须进白名单，否则读盘时被吞、下次 stageOf 又按 W 推断（satiationScale 踩过同款坑）。
-    stage: ['staging', 'long', 'archive'].includes(raw.stage) ? raw.stage : 'staging',
+    stage: ['staging', 'long', 'quantum', 'archive'].includes(raw.stage) ? raw.stage : 'staging',
     // [localpatch:extinction] 上次「消退/重巩固」改 Vn 的时间（白名单漏了会在存盘往返被抹掉）。
     extinctionAt: raw.extinctionAt && Number.isFinite(Date.parse(raw.extinctionAt)) ? iso(Date.parse(raw.extinctionAt)) : '',
     // [localpatch:extinction-revival] 被「安全地、真正地」提起过几次（无意识层的出口计数）。

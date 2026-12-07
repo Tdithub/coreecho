@@ -15,18 +15,21 @@
 //
 // 纯函数、零 IO：输入记录快照，输出 { stage, reason, changed }，调用方负责写回。
 
-export const MEMORY_STAGE_VERSION = 1;
+export const MEMORY_STAGE_VERSION = 2; // v2：加量子层（感时在中间的枢纽结构）
 
-export const MEMORY_STAGES = Object.freeze(['staging', 'long', 'archive']);
+export const MEMORY_STAGES = Object.freeze(['staging', 'long', 'quantum', 'archive']);
 
 export const DEFAULT_STAGE_CONFIG = Object.freeze({
   enabled: false,       // 行为变化（注入时标注「刚发生」），默认关，灰度开
   longMinW: 7.0,        // 晋升门槛（W 满 10）
-  hysteresis: 0.85,     // 降级门槛 = longMinW × 0.85 = 5.95
+  hysteresis: 0.85,     // 掉出长期门槛 = longMinW × 0.85 = 5.95
   minAgeDays: 0.5,      // 入库半天内不晋升
   flashThreshold: 0.8,  // 入库时 I 或 A ≥ 此值 → 突发事件，直接 long（不等半天）
   longSilenceDays: 30,  // 长期层连续 N 天没被想起 → 退回感时层（永久记忆除外）
-  archiveMaxW: 0.3,     // 感时层 W < 此值 → 归档（与 memory-tier.archiveMaxW 对齐）
+  sinkW: 5.0,           // 感时层 W < 此值 → 沉入量子层（细节淡忘、语义保留）
+  floatDays: 2.0,       // 量子层沉下去的记忆，N 天内被重新想起 → 浮回感时（细节恢复）
+  quantumDecayFactor: 0.8, // 量子层衰减乘子（比感时慢——只剩语义，可衰的很少）
+  archiveMaxW: 0.3,     // 量子层 W < 此值 → 归档（与 memory-tier 对齐，归档不删）
   satiationInTimeline: true, // 新颖度进时间线：satiation 低（腻了）→ 出口②的天数缩短
   longCeilRatio: 0.97,  // 长期层重放上限 = wMax × 0.97
 });
@@ -43,6 +46,9 @@ export function normalizeStageConfig(input) {
     minAgeDays: Math.max(0, num(raw.minAgeDays, d.minAgeDays)),
     flashThreshold: Math.min(1, Math.max(0, num(raw.flashThreshold, d.flashThreshold))),
     longSilenceDays: Math.max(1, num(raw.longSilenceDays, d.longSilenceDays)),
+    sinkW: Math.max(0, Math.min(10, num(raw.sinkW, d.sinkW))),
+    floatDays: Math.max(0.5, num(raw.floatDays, d.floatDays)),
+    quantumDecayFactor: Math.min(1, Math.max(0.05, num(raw.quantumDecayFactor, d.quantumDecayFactor))),
     archiveMaxW: Math.max(0, Math.min(10, num(raw.archiveMaxW, d.archiveMaxW))),
     satiationInTimeline: raw.satiationInTimeline !== false,
     longCeilRatio: Math.min(1, Math.max(0.5, num(raw.longCeilRatio, d.longCeilRatio))),
@@ -57,9 +63,14 @@ export function stageOf(record) {
   return num(record?.weight, 0) >= DEFAULT_STAGE_CONFIG.longMinW ? 'long' : 'staging';
 }
 
-/** 沉寂年龄（天）：按 lastSeenAt 算，不按 weightAt（与 forget-v2 口径一致）。 */
+/** 沉寂年龄（天）：按 lastSeenAt 算，不按 weightAt（与 forget-v2 口径一致）。
+ *  时间戳兼容两种形态：数值毫秒 / ISO 字符串（存储层写的是字符串，Number() 会 NaN 回落 now，
+ *  导致每跳 age=0 量子层判「刚被想起」无限浮起——2026-12-07 模拟抓到的真实 bug）。 */
 export function silenceAgeDays(record, now = Date.now()) {
-  const ref = num(record?.lastSeenAt, num(record?.createdAt, num(record?.weightAt, now)));
+  const raw = record?.lastSeenAt ?? record?.createdAt ?? record?.weightAt ?? now;
+  const n = Number(raw);
+  const ref = Number.isFinite(n) ? n : Date.parse(raw);
+  if (!Number.isFinite(ref)) return 0; // 解析不出（防御）：当 0 天，不误判老
   return Math.max(0, (now - ref) / 86_400_000);
 }
 
@@ -87,12 +98,14 @@ export function silenceLimitDays(record, cfg = DEFAULT_STAGE_CONFIG) {
 /**
  * 算一条记录应处的 stage（不写回）。
  *
- * 长期层必须有足够大的出口，否则只进不出、一年后几千条，注入和维护成本失控（2026-12-07 用户拍板）。
- * 三个出口：
- *   ① W < longMinW×hysteresis（5.95）        → staging
- *   ② 连续 longSilenceDays(30) 天没被想起     → staging（不管 W 多高；permanent 除外）
- *   ③ staging 且 W < archiveMaxW(0.3)         → archive（与 memory-tier 的 archive 口径对齐，归档不删）
- * 一个快速入口：flashThreshold——入库时 I 或 A ≥ 0.8 的突发事件直接 long，不等半天。
+ * 四层（2026-12-07 用户定稿）：记忆卡(long) ↔ 感时(staging，枢纽) ↔ 量子(quantum) ↔ 归档(archive)。
+ * 感时记忆在中间——所有流动都经过它，不存在跳层：
+ *   入口：入库一律 staging；I/A ≥ flashThreshold 的突发事件直接 long。
+ *   staging → long    W ≥ longMinW(7) 且满 minAgeDays(0.5)
+ *   long → staging    W < 5.95（滞回）或沉默 longSilenceDays(30)（permanent 除外）
+ *   staging → quantum W < sinkW(5)：细节淡忘、语义保留（沉下去变模糊）
+ *   quantum → staging 沉下去后 floatDays(2) 内被重新想起（lastSeenAt 新）→ 浮回感时
+ *   quantum → archive W 继续衰减 < archiveMaxW(0.3)：彻底不进检索
  *
  * @returns {{stage: string, reason: string, changed: boolean, from: string}}
  */
@@ -108,22 +121,27 @@ export function resolveStage(record, { ageDays, now, cfg } = {}) {
   // 永久记忆（pinned/anchor/flashbulb/重要度高）恒 long，不走「没人想起」出口
   if (isPermanent(record)) return settle(from, 'long', 'permanent');
 
-  // 出口③：感时层低 W → 归档（不删，但不进默认检索）
-  if (from === 'staging' && w < c.archiveMaxW) return settle(from, 'archive', 'w<archiveMaxW');
+  // 量子层：浮起（刚被想起 → 细节从场景文件回来）或继续衰到归档
+  if (from === 'quantum') {
+    if (age <= c.floatDays) return settle(from, 'staging', 'refloated');
+    if (w < c.archiveMaxW) return settle(from, 'archive', 'w<archiveMaxW');
+    return { stage: 'quantum', reason: 'hold', changed: false, from };
+  }
 
   // 快速入口：突发事件（I/A 高）不等半天
   if (from === 'staging' && isFlash(record, c)) return settle(from, 'long', 'flash');
 
-  const downW = c.longMinW * c.hysteresis;
+  // 感时层：先判沉没（W 低 → 模糊化），再判晋升
   if (from === 'staging') {
+    if (w < c.sinkW) return settle(from, 'quantum', 'sink');
     if (w >= c.longMinW && age >= c.minAgeDays) return settle(from, 'long', 'w>=longMinW');
     return { stage: 'staging', reason: w >= c.longMinW ? 'too-fresh' : 'w<longMinW', changed: false, from };
   }
+
   // from === 'long'
-  // 出口①：W 跌破滞回线
-  if (w < downW) return settle(from, 'staging', 'w<downW');
-  // 出口②：连续 N 天没被想起。按 lastSeenAt 算（与 forget-v2 口径一致），不管 W 多高。
-  // satiation 低（腻了）的记录门槛缩短（见 silenceLimitDays）。
+  // 出口①：W 跌破滞回线 → 回感时（不是直接归档，感时是枢纽）
+  if (w < c.longMinW * c.hysteresis) return settle(from, 'staging', 'w<downW');
+  // 出口②：连续 N 天没被想起。satiation 低（腻了）门槛缩短。
   if (age >= silenceLimitDays(record, c)) return settle(from, 'staging', 'silence');
   return { stage: 'long', reason: 'hold', changed: false, from };
 }
@@ -147,12 +165,14 @@ function isPermanent(record) {
 
 /**
  * 睡眠重放上限：staging 卡 weight0（固有重要度），long 卡 wMax×ceilRatio。
+ * quantum / archive 不重放：重放是「固化」，沉下去的模糊记忆不再固化——浮回感时才有资格。
  * 老数据无 weight0 时退回 wMax × replayCeilRatio（与旧行为一致）。
  */
 export function replayCeilingFor(record, wMax = 10, cfg = DEFAULT_STAGE_CONFIG) {
   const c = normalizeStageConfig(cfg);
   const stage = stageOf(record);
   if (stage === 'long') return wMax * c.longCeilRatio;
+  if (stage === 'quantum' || stage === 'archive') return 0;
   const w0 = num(record?.weight0, NaN);
   return Number.isFinite(w0) ? Math.min(w0, wMax) : NaN;
 }
@@ -163,7 +183,7 @@ export function replayCeilingFor(record, wMax = 10, cfg = DEFAULT_STAGE_CONFIG) 
  */
 export function settleCardStages(card, { now = Date.now(), cfg } = {}) {
   const changed = [];
-  const counts = { staging: 0, long: 0, archive: 0 };
+  const counts = { staging: 0, long: 0, quantum: 0, archive: 0 };
   for (const record of card?.records || []) {
     const r = resolveStage(record, { now, cfg });
     counts[r.stage] += 1;

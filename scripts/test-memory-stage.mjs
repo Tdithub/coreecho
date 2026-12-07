@@ -63,8 +63,9 @@ test('settleCardStages：纯计算不改入参，返回变更列表', () => {
   const { changed, counts } = settleCardStages(card, { now: NOW, cfg: ON });
   assert.equal(changed.length, 2);
   assert.equal(card.records[0].stage, 'staging', '纯函数不写回');
-  assert.deepEqual([changed[0].to, changed[1].to], ['long', 'staging']);
-  assert.deepEqual(counts, { staging: 1, long: 1, archive: 0 });
+  // b 是 long、W=3：先掉出长期回感时（枢纽——长期掉出必须先经过感时，不直接沉量子）
+  assert.deepEqual([changed[0].to, changed[1].to], ['long', 'staging'], '长期掉出 → 先回感时（枢纽）');
+  assert.deepEqual(counts, { staging: 1, long: 1, quantum: 0, archive: 0 });
 });
 
 test('refreshMemoryStages：默认关不写字段；开启后写回 + 维护返回 stamp', () => {
@@ -79,7 +80,7 @@ test('refreshMemoryStages：默认关不写字段；开启后写回 + 维护返�
   assert.equal(on.promoted, 1);
   assert.equal(r.stage, 'long');
   assert.equal(r.promotedAt, NOW);
-  assert.deepEqual(on.counts, { staging: 0, long: 1, archive: 0 });
+  assert.deepEqual(on.counts, { staging: 0, long: 1, quantum: 0, archive: 0 });
 });
 
 test('出口②：长期记忆连续 30 天没人提 → 掉回感时层；satiation 低门槛更短', () => {
@@ -96,10 +97,34 @@ test('出口②：长期记忆连续 30 天没人提 → 掉回感时层；satia
   assert.equal(pinned.stage, 'long', 'pinned 一辈子没人提也留在长期');
 });
 
-test('出口③：感时层 W < 0.3 → 归档（不删）', () => {
-  const r = resolveStage(rec({ weight: 0.2, stage: 'staging' }), { ageDays: 1 });
-  assert.equal(r.stage, 'archive', '低 W 感时记忆归档');
-  assert.equal(r.reason, 'w<archiveMaxW');
+test('感时层 W < 5 → 沉入量子层（细节淡忘、语义保留），不是直接归档', () => {
+  const r = resolveStage(rec({ weight: 4.0, stage: 'staging' }), { ageDays: 1 });
+  assert.equal(r.stage, 'quantum', 'W 低于 sinkW 的感时记忆沉入量子');
+  assert.equal(r.reason, 'sink');
+  // W 在 5–7 之间：留感时继续等晋升
+  assert.equal(resolveStage(rec({ weight: 5.5, stage: 'staging' }), { ageDays: 1 }).stage, 'staging');
+});
+
+test('量子层：刚被想起 → 浮回感时；W 继续衰减 < 0.3 → 归档', () => {
+  // 沉下去的记忆被重新提起（lastSeenAt 新）→ 细节从场景文件恢复
+  const up = resolveStage(rec({ weight: 4.0, stage: 'quantum', lastSeenAt: NOW - 0.5 * 86400000 }), { ageDays: 0.5 });
+  assert.equal(up.stage, 'staging', '刚被想起 → 浮回感时');
+  assert.equal(up.reason, 'refloated');
+  // 没人提、W 衰到底 → 归档
+  const gone = resolveStage(rec({ weight: 0.2, stage: 'quantum' }), { ageDays: 40 });
+  assert.equal(gone.stage, 'archive', '量子层 W<0.3 → 归档');
+  assert.equal(gone.reason, 'w<archiveMaxW');
+  // 沉着没人提但 W 还没到底：留量子
+  assert.equal(resolveStage(rec({ weight: 3.0, stage: 'quantum' }), { ageDays: 20 }).stage, 'quantum');
+});
+
+test('量子层衰减乘子 0.8 + 不参与睡眠重放', () => {
+  const q = decayWeight(10, { intensity: 0, steps: 100, stage: 'quantum' });
+  const stag = decayWeight(10, { intensity: 0, steps: 100, stage: 'staging' });
+  const lng = decayWeight(10, { intensity: 0, steps: 100, stage: 'long' });
+  assert.ok(q > stag, `quantum(${q}) 比 staging(${stag}) 慢`);
+  assert.ok(lng > q, `long(${lng}) 比 quantum(${q}) 慢`);
+  assert.equal(replayCeilingFor(rec({ stage: 'quantum', weight0: 6 })), 0, '量子层不重放（固化只属于还没沉的记忆）');
 });
 
 test('快速入口：I 或 A ≥ 0.8 的突发事件直接长期，不等半天', () => {
