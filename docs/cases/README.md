@@ -6,6 +6,7 @@
 
 | 日期 | 案例 | 一句话 | 版本 |
 | --- | --- | --- | --- |
+| 2026-12-07 | [60 秒一次单核满载：归因进度](2026-12-07-cpu-attribution-check.md) | 空闲期每 60 秒 12–18 秒约 1 核的峰，活跃期被会话负载盖住（20×8 秒窗口均值 2.24 核、无周期性）；确认属 DSH Electron 本体、非插件、峰期无磁盘 IO。另查出本机 7 个 DSH 进程，含一个 12-05 的残留空闲实例 `15868` |
 | 2026-12-07 | [场景闸门影子正式开启采样](2026-12-07-scene-gate-shadow-sampling.md) | 用户「场景闸门的真机采样」→ 查实**根本没在采**：`sceneGate` 键在统一配置里不存在 → `enabled:false` 走零开销早退，样本文件只有 12-05 的 3 行。写入 `socialV2.tools.sceneGate = {enabled:true, shadow:true}`，用真实配置验证判定链（qq-group/qq-private 下 bili/cua 都判 allowed:false 且会记样本）；样本路径是 `~/.dsh/coreecho/scene-gate-shadow.jsonl`，新会话才吃到配置 |
 | 2026-12-07 | [清掉 8 项死配置](2026-12-07-dead-config-cleanup.md) | 全仓扫描确认 `socialV2.tokenGuard`、`llm.cooldown*`、`llm.timeouts`、`updates.*` 均 0 真实读者（tokenGuard 只剩 3 处过滤名单）。删除前备份到 `~/.dsh/_backups/coreecho-repo-config-*.json`，删后 JSON 合法、`consoleToken`/`ownerQQ` 未受影响 |
 | 2026-12-07 | [长期记忆也衰减 + 新颖值入库](2026-12-07-memory-novelty-permanent-decay.md) | 用户「让长期记忆也有衰减，还有新颖值」→ 查出 `refreshForgetting` 用 `continue` 把 pinned/marked 整条跳过、永久记忆地板是固定 0.2；`addMemoryRecord` 从不写 `novelty` 导致选择性编码闸门对真实流量形同不存在。改成 `permanentFloor 0.12`（按比例）+ 慢衰因子 0.35 + 入库即算新颖值 + 历史分批回填；`noveltySlowdown` 默认 0（先观测再进 λ）。新测试 5/5，审计 298/311 |
