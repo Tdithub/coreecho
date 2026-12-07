@@ -16,6 +16,7 @@ import {
   suppressionScale,
   weightDelta,
   approachWithLiking,
+  applyLikingFeedback,
 } from '../src/liking.js';
 
 // 造记录的小工具：默认一条「关于主人、正面、权重1、置信度0.9」的记录。
@@ -115,7 +116,7 @@ test('aggregateValence 又爱又恨 → Lp、Ln 都保留', () => {
 
 test('aggregateValence 空/无权重 → 全零', () => {
   const r = aggregateValence([], { negBias: 1 });
-  assert.deepEqual(r, { Lp: 0, Ln: 0, net: 0, count: 0, skipped: 0, evidence: [] });
+  assert.deepEqual(r, { Lp: 0, Ln: 0, net: 0, count: 0, skipped: 0, evidence: [], wp: 0, wn: 0, sum: 0 });
   const r2 = aggregateValence([rec({ weight: 0 })], { negBias: 1 });
   assert.equal(r2.count, 0);
 });
@@ -345,4 +346,33 @@ test('A21：likingIndex/netOf 经记录 ageDays 传导衰减（不二次衰减�
   assert.ok(agedIndex.get('owner') > freshIndex.get('owner'), '索引里的 net 已含衰减');
   // netOf 只查表、不二次衰减：返回值与索引值一致
   assert.equal(netOf(agedIndex, oldNeg), agedIndex.get('owner'));
+});
+
+test('applyLikingFeedback：反馈 → 好感 delta 记账（可审计为什么变）', () => {
+  // 初始：一条正面记忆 → net 偏正
+  const before = aggregateValence([
+    rec({ weight: 10, confidence: 1, eValencePos: 0.9, eValenceNeg: 0, eLabel: 'joy' }),
+  ], {});
+  assert.ok(before.net > 0.8, `初始应接近 +1，实际 ${before.net}`);
+  // 反馈：一条负面记忆 → net 被拉低，delta < 0
+  const r = applyLikingFeedback(before, rec({ weight: 10, confidence: 1, eValencePos: 0, eValenceNeg: 0.9, eLabel: 'fear' }), {});
+  assert.ok(r.after < before.net, '负面反馈应拉低好感');
+  assert.ok(r.delta < 0, `delta 应为负，实际 ${r.delta}`);
+  assert.equal(r.contribution.voted, true);
+  // 增量结果应等于「一次性 aggregateValence 全部记忆」的结果
+  const all = aggregateValence([
+    rec({ weight: 10, confidence: 1, eValencePos: 0.9, eValenceNeg: 0, eLabel: 'joy' }),
+    rec({ weight: 10, confidence: 1, eValencePos: 0, eValenceNeg: 0.9, eLabel: 'fear' }),
+  ], {});
+  assert.ok(Math.abs(r.after - all.net) < 1e-9, `增量记账应与全量重算一致（${r.after} vs ${all.net}）`);
+});
+
+test('applyLikingFeedback：中性/弱信号反馈不投票，delta=0', () => {
+  const before = aggregateValence([rec({ weight: 10, confidence: 1, eValencePos: 0.9, eValenceNeg: 0, eLabel: 'joy' })], {});
+  const neutral = applyLikingFeedback(before, rec({ weight: 10, confidence: 1, eValencePos: 0.9, eValenceNeg: 0.9, eLabel: '中性' }), {});
+  assert.equal(neutral.contribution.voted, false, '中性不投票');
+  assert.equal(neutral.delta, 0, '中性反馈好感不变');
+  const weak = applyLikingFeedback(before, rec({ weight: 10, confidence: 1, eValencePos: 0.05, eValenceNeg: 0.05, eLabel: 'joy' }), {});
+  assert.equal(weak.contribution.skipped, 'weak', '弱信号被跳过');
+  assert.equal(weak.delta, 0);
 });

@@ -130,11 +130,74 @@ export function aggregateValence(records, cfg) {
       vn,
     });
   }
-  if (sum <= 0) return { Lp: 0, Ln: 0, net: 0, count: 0, skipped, evidence: [] };
+  if (sum <= 0) return { Lp: 0, Ln: 0, net: 0, count: 0, skipped, evidence: [], wp: 0, wn: 0, sum: 0 };
   const Lp = wp / sum;
   const Ln = wn / sum;
   const net = clamp((Lp - negBias * Ln) / (Lp + Ln + 1e-6), -1, 1);
-  return { Lp, Ln, net, count: evidence.length, skipped, evidence };
+  // [localpatch:liking-feedback-trace] 累计量随结果返回：供 applyLikingFeedback 做增量记账。
+  return { Lp, Ln, net, count: evidence.length, skipped, evidence, wp, wn, sum };
+}
+
+/**
+ * [localpatch:liking-feedback-trace] 反馈 → 好感 delta 记账：算「这次反馈」对「这个 target 的好感」
+ * 造成的增量，让「她为什么从喜欢变成讨厌」可审计。
+ *
+ *   · before  = 一次 aggregateValence 的返回值（含 wp/wn/sum 累计量；没传就当 0）；
+ *   · feedback = 新入库的一条记忆（带 eValencePos/eValenceNeg/weight/confidence/eLabel/ageDays）；
+ *   · 口径与 aggregateValence 完全一致（negBias / minStrength / 中性跳过 / 时间衰减）——改一处两边同步。
+ *   · 返回 { before, after, delta, contribution }：delta = after − before（好感净变化），
+ *     contribution = 这条反馈投进去的累计量（wp/wn/c + 是否投票 + 跳过原因）。
+ */
+export function applyLikingFeedback(before, feedback, cfg) {
+  const negBias = (cfg && Number.isFinite(Number(cfg.negBias)))
+    ? Number(cfg.negBias)
+    : DEFAULT_LIKING_CONFIG.negBias;
+  const minStrength = (cfg && Number.isFinite(Number(cfg.minStrength)))
+    ? clamp(Number(cfg.minStrength), 0, 1)
+    : DEFAULT_LIKING_CONFIG.minStrength;
+  const tauLike = (cfg && Number.isFinite(Number(cfg.tauLike)) && Number(cfg.tauLike) > 0)
+    ? Number(cfg.tauLike)
+    : DEFAULT_LIKING_CONFIG.tauLike;
+  const decayPositive = !!(cfg && cfg.decayPositive === true);
+
+  const w = Number(feedback?.weight) || 0;
+  const conf = (feedback?.confidence === undefined || feedback?.confidence === null || feedback?.confidence === '')
+    ? 1 : clamp(Number(feedback.confidence), 0, 1);
+  const vp = clamp(Number(feedback?.eValencePos) || 0, 0, 1);
+  const vn = clamp(Number(feedback?.eValenceNeg) || 0, 0, 1);
+  const c = w * conf;
+  const ageDays = Number.isFinite(Number(feedback?.ageDays)) ? Math.max(0, Number(feedback.ageDays)) : 0;
+  const decay = Math.exp(-ageDays / tauLike);
+
+  let contribution;
+  if (c <= 0) {
+    contribution = { c: 0, wp: 0, wn: 0, voted: false, skipped: 'weight' };
+  } else if (String(feedback?.eLabel ?? '') === '中性') {
+    contribution = { c: 0, wp: 0, wn: 0, voted: false, skipped: 'neutral' };
+  } else if (Math.max(vp, vn) < minStrength) {
+    contribution = { c: 0, wp: 0, wn: 0, voted: false, skipped: 'weak' };
+  } else {
+    contribution = {
+      c,
+      wp: c * vp * (decayPositive ? decay : 1),
+      wn: c * vn * decay,
+      voted: true,
+      skipped: '',
+    };
+  }
+
+  const wp = (Number(before?.wp) || 0) + contribution.wp;
+  const wn = (Number(before?.wn) || 0) + contribution.wn;
+  const sum = (Number(before?.sum) || 0) + contribution.c;
+  const beforeNet = clamp(Number(before?.net) || 0, -1, 1);
+  let after = { Lp: 0, Ln: 0, net: 0 };
+  if (sum > 0) {
+    const Lp = wp / sum;
+    const Ln = wn / sum;
+    after = { Lp, Ln, net: clamp((Lp - negBias * Ln) / (Lp + Ln + 1e-6), -1, 1) };
+  }
+  const delta = Math.round((after.net - beforeNet) * 1000) / 1000;
+  return { before: beforeNet, after: after.net, delta, contribution };
 }
 
 // 对单个 target 的好感。
