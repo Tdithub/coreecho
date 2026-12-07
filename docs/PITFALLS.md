@@ -4980,3 +4980,15 @@ node scripts/qq-image-mcp/server.mjs --onebot-selftest     # 选中 onebot_23005
 **怎么验证**：`node scripts/bump-rev.mjs <当前值>` → 应打印 `✅ 同步 CORE_REV 常量：core/index.js → <值>`；`node scripts/test-core-boundary.mjs` → `8 节全过（… rev <值>）`；全量审计 0 `FAILED`。
 
 **怎么预防**：① 凡是「真源常量 + 一堆说明符」的成对结构，bump 工具必须两边都改，并让测试读当前值而不是写死；② 硬编码 rev 的测试**本身就是漂移源**——它会在下次 bump 时假红，把真问题埋在噪音里。
+
+## #158 · 仓库搬家后，`~/.dsh/surfcore` 里的脚本还在找旧路径：每晚 22:30 静默失败，直到「永远记住」报 `MODULE_NOT_FOUND`（2026-12-07）
+
+**症状**：`C:\Users\Muxi\.dsh\surfcore\scripts\memory\remember.mjs` 报 `Cannot find module 'file:///C:/Users/Muxi/surfcore/src/memory-card.js'`；`SurfCore Reflect` 定时任务从 12-01 起每晚失败（`scheduled.log` 只有 `ERR_MODULE_NOT_FOUND`，没人看）。
+
+**根因**：代码源从 `C:\Users\Muxi\surfcore\src\` 搬到了 `C:\Users\Muxi\coreecho\core\`，但 `~/.dsh/surfcore/scripts` 下的 legacy 脚本仍写死 `C:/Users/Muxi/surfcore`——而且**分两层**：① 仓库根路径（`config.json`、`state/bridge.log`、`node_modules`）；② 代码子目录从 `src/` 改成了 `core/`（只改根路径仍会挂）。共 17 个文件、32 处。
+
+**修法**：`state/agents/_patch-legacy-paths.cjs`（扫描 + 只改活引用、注释与 `node_modules` fallback 不动、逐文件备份到 `~/.dsh/_quarantine/legacy-paths-20261207/`）：`memory/remember.mjs`、`memory/reflect.mjs` 手工改 `core/`；`curiosity/nudge.mjs`、`friend-guard/`、`group-door/door.mjs`、`mc-play/`、`ptt/`、`usage-tune/tune.mjs`、`wechat-bridge/run.mjs`、`qq-image-mcp/server.mjs`（4 处 `state/mood.json`/`state/topics.json`）+ 4 个 `.ps1`（`gif-frames`/`pre-update`/`toggle`/`watchdog check`）改为 `C:/Users/Muxi/coreecho`。
+
+**怎么验证**：`node curiosity/nudge.mjs --dry` 正常打印叫醒目标；`node memory/remember.mjs --list 2` → `{total:3204, manual:2}`；`node memory/reflect.mjs --dry-run --no-vector` → `ok:true`；扫 `scripts` 全目录，活引用残留 **0 处**；12 个 `.mjs` `node --check` 全 ok。
+
+**怎么预防**：① 仓库搬家时**同时 grep 一遍 `~/.dsh` 下的脚本**（`Select-String -Pattern '<旧根>'` 递归），别只改仓库内引用；② 定时任务失败要进**可见通道**（目前只写 `scheduled.log`，等于没报）；③ `state/mood.json` 这类运行态数据在两边都有副本时，以**较新 mtime** 为准（本次 coreecho 153B/11-16 比 surfcore 126B/11-13 新，已指向新侧）。
