@@ -5,6 +5,8 @@
 // 3. 配置允许 5~10 分钟的长等待（maxMs >= 600000）；
 // 4. 提供了可用的催话短句。
 import fs from 'node:fs';
+import { requireRepoConfig } from './lib/test-gate.mjs';
+requireRepoConfig('test-v2-wait');
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {

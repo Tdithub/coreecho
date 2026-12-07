@@ -30,6 +30,8 @@ for (const preset of ['qq-chat', 'qq-chat-v2']) {
 // 这里只做"结构 + 编码"级断言：真正的 icacls/UAC 行为在这个环境里跑不了（沙箱禁止改 ACL），
 // 而**假装测过**比不测更危险，所以明确只钉住下面这些不会骗人的事实。
 import fs from 'node:fs';
+import { requireWindows } from './lib/test-gate.mjs';
+requireWindows('test-audit-setup-guards', 'start.bat CRLF 断言');
 {
   const helperPath = path.join(root, 'scripts/harden-state-acl.mjs');
   assert.ok(fs.existsSync(helperPath), 'ACL 收紧助手必须存在（start.bat 依赖它）');

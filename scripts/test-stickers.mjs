@@ -3,6 +3,8 @@
 // 2) 配置项与 MCP 工具描述存在性
 // 3) 可选 live 模式：QQ_BRIDGE_TEST_LIVE=1 时调用 SnowLuma 拉取收藏表情并验证 safeFetchBuffer 可抓图
 import fs from 'node:fs';
+import { requireRepoConfig } from './lib/test-gate.mjs';
+requireRepoConfig('test-stickers');
 import { readBridgeSource } from './lib/bridge-source.mjs'; // [core-extraction:P7b-2] 桥接 + 搬出的路由模块
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

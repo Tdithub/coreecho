@@ -6,6 +6,8 @@
 // 5. 若桥接运行中，校验 /api/socialV2/forward-message 的安全拒绝逻辑
 // 运行：node scripts/test-forward.mjs
 import fs from 'node:fs';
+import { requireRepoConfig } from './lib/test-gate.mjs';
+requireRepoConfig('test-forward');
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {

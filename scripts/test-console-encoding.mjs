@@ -5,6 +5,8 @@
 // 本脚本用字节级往返证明这一点，并证明 chcp 65001 能把它救回来。
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import { requireWindows } from './lib/test-gate.mjs';
+requireWindows('test-console-encoding', 'chcp 命令');
 // 独立发语音工具在仓库上一级（不在本仓库里）：位置解析与"不在时怎么跳过"走共享口径。
 import { hasVoiceTool, skipVoiceTool, voiceToolPath } from './voice-tool-locator.mjs';
 

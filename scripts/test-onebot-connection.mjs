@@ -3,11 +3,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SnowLumaWebSocketClient } from '@snowluma/sdk';
-// [localpatch:live-gate] 连的是真实 SnowLuma 网关（WebSocket + accessToken）。
-import { requireLive } from './lib/test-gate.mjs';
+// [localpatch:live-gate] 守卫必须在任何重 import 之前：静态 import 会被提升到模块顶部，
+// SDK 没构建（dist/client/api-client 缺失）时会在守卫前就 ERR_MODULE_NOT_FOUND。
+import { requireLive, requireModule, requireRepoConfig } from './lib/test-gate.mjs';
 requireLive('test-onebot-connection', '需要 SnowLuma 的 OneBot WebSocket 网关在线',
   '先启动 SnowLuma 并核对 config.snowluma.wsUrl / accessToken，再 COREECHO_LIVE=1');
+requireRepoConfig('test-onebot-connection');
+requireModule('test-onebot-connection', '@snowluma/sdk');
+const { SnowLumaWebSocketClient } = await import('@snowluma/sdk');
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const cfg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'config.json'), 'utf8'));

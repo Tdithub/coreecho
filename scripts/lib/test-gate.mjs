@@ -48,6 +48,21 @@ export function requireModule(name, spec, hint = '') {
   }
 }
 
+/** 需要 Windows（start.bat CRLF / chcp 等只在 Windows 有意义的断言）：非 Windows 跳过。 */
+export function requireWindows(name, why = '') {
+  if (process.platform !== 'win32') {
+    skip(name, `Windows 专属${why ? `（${why}）` : ''}，当前平台 ${process.platform}`);
+  }
+}
+
+/** 需要仓库根的 config.json（线上配置不入库，只在真机有）：没有就跳过。 */
+export function requireRepoConfig(name) {
+  const fs = process.getBuiltinModule('node:fs');
+  if (!fs.existsSync(new URL('../../config.json', import.meta.url))) {
+    skip(name, '仓库根没有 config.json（线上配置不入库，只在真机有）');
+  }
+}
+
 /**
  * 能不能连上某个本地端口（看服务在不在）。
  * 用途：把「服务没起」和「服务起了但行为不对」分开——前者跳过，后者红。

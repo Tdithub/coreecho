@@ -1,6 +1,8 @@
 // 测试 @snowluma/mcp 的 write 模式：模拟 DSH MCP 客户端完整握手
 // （initialize → tools/list → tools/call），确认动作执行工具可用。
 import fs from 'node:fs';
+import { requireRepoConfig } from './lib/test-gate.mjs';
+requireRepoConfig('test-mcp-exec');
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
