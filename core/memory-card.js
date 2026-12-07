@@ -38,6 +38,8 @@ import { classifyKnowledgeSource, sourceConfidence, applyConfidenceBoost, DEFAUL
 import { DEFAULT_ASSOC_CONFIG, normalizeAssocConfig, normalizeAssocList, buildAssoc, decayAssoc, spreadActivation, reinforceAssoc, textSimilarity } from './associative-network.js?rev=20261207-v16';
 import { DEFAULT_SCHEMA_CONFIG, normalizeSchemaConfig, normalizeSchemaList, refreshSchemas, renderSchemaBlock, filterSchemasByVisible } from './schema.js?rev=20261207-v16';
 import { DEFAULT_SATIATION, DEFAULT_PEAK_END, DEFAULT_SPACING, normalizeSatiation, normalizePeakEnd, normalizeSpacing, satiationFactor, peakEndBoost, spacingBoost, W_MAX, distinctLabelDays, applySatiationScale } from './weight-effects.js?rev=20261207-v16';
+// [localpatch:memory-stage] 分层状态机：感时→长期→归档，W 与时间线驱动升降（纯函数，写回由 refreshMemoryStages 做）。
+import { settleCardStages, normalizeStageConfig, stageOf, DEFAULT_STAGE_CONFIG, MEMORY_STAGES } from './memory-stage.js?rev=20261207-v16';
 // [localpatch:liking-feedback] 好感维度反哺（大纲 §16 v6 通路①④⑤）。
 import { DEFAULT_LIKING_CONFIG, normalizeLikingConfig, likingIndex, netOf, retrievalFactor, suppressionScale, weightDelta, recalledValence } from './liking.js?rev=20261207-v16';
 // [localpatch:forgetting-curve] W 连续值驱动的遗忘（设计文档 §4.5/§6）：2026-12-01 用户拍板接管，默认开；只接管 weight 与淡化状态
@@ -707,6 +709,8 @@ export function normalizeMemoryCardConfig(input = {}) {
     // [localpatch:selective-encoding] §13 选择性编码（必须在白名单里，否则 enabled 读不到）
     selectiveEncoding: normalizeSelectiveEncoding(raw.selectiveEncoding),
     tier: normalizeTierConfig(raw.tier),
+    // [localpatch:memory-stage] 分层状态机（感时→长期→归档），默认关，灰度开。
+    stage: normalizeStageConfig(raw.stage),
     // [localpatch:encode-modulation] 边④（必须在白名单里，否则 enabled 读不到）
     encodeModulation: normalizeEncodeModulation(raw.encodeModulation),
     // [localpatch:memory-orchestration] 编排开关（白名单透传：核心不归一，宿主用 normalizeOrchestrationConfig 归一）。
@@ -1418,6 +1422,8 @@ function normalizeRecord(item) {
     fadeStreak: clamp(Math.round(Number(raw.fadeStreak) || 0), 0, 100000),
     // [localpatch:unconscious] 第四态 unconscious（压抑，留卡可被 intrude 闯入召回）
     forgetState: ['active', 'fading', 'forgotten', 'unconscious'].includes(raw.forgetState) ? raw.forgetState : 'active',
+    // [localpatch:memory-stage] 必须进白名单，否则读盘时被吞、下次 stageOf 又按 W 推断（satiationScale 踩过同款坑）。
+    stage: ['staging', 'long', 'archive'].includes(raw.stage) ? raw.stage : 'staging',
     // [localpatch:extinction] 上次「消退/重巩固」改 Vn 的时间（白名单漏了会在存盘往返被抹掉）。
     extinctionAt: raw.extinctionAt && Number.isFinite(Date.parse(raw.extinctionAt)) ? iso(Date.parse(raw.extinctionAt)) : '',
     // [localpatch:extinction-revival] 被「安全地、真正地」提起过几次（无意识层的出口计数）。
@@ -2903,6 +2909,9 @@ function makeRecord(input, config, now) {
     // [localpatch:forgetting-curve] 淡化池状态：入库时是活跃；由 refreshForgetting 推进
     fadeStreak: 0,
     forgetState: 'active',
+    // [localpatch:memory-stage] 分层：新记录一律从感时层起步，W 再高也要等 refreshMemoryStages
+    //   按规则（W≥7 且入库满半天）晋升。不写的话 stageOf 会按 W≥7 推断成 long，绕过门槛。
+    stage: 'staging',
     // [localpatch:extinction] 还没消退过；第一次安全/威胁回想才盖戳
     extinctionAt: '',
   };
@@ -3838,6 +3847,35 @@ function shadowForgetting(card, cfg, now) {
  * 已 forgotten 的（clarity 或 forgetState）跳过，pinned 永不衰减。
  * 观察档（shadow:true，2026-11-22）走 shadowForgetting，只算不写、不占 enabled 的日戳。
  */
+
+/**
+ * [localpatch:memory-stage] 记忆分层结算（感时 staging → 长期 long → 归档 archive），日级一次。
+ * 规则见 core/memory-stage.js：W ≥ 7 且入库满半天 → 晋升 long；W < 6（滞回）→ 退回 staging。
+ * 默认关（stage.enabled=false）：不写 stage 字段，行为与旧版一致。老数据无 stage 字段时
+ * stageOf 按 W≥7 推断，所以开启后不会出现「存量记录一夜之间全部降级」。
+ * 返回 stamp：{ changed, promoted, demoted, counts, enabled, skipped }
+ */
+export function refreshMemoryStages(card, config = {}, now = Date.now()) {
+  const cfg = normalizeMemoryCardConfig(config);
+  const sc = cfg.stage ?? DEFAULT_STAGE_CONFIG;
+  if (sc.enabled !== true) {
+    return { changed: 0, promoted: 0, demoted: 0, counts: null, enabled: false, skipped: true };
+  }
+  const { changed, counts } = settleCardStages(card, { now, cfg: sc });
+  let promoted = 0;
+  let demoted = 0;
+  for (const item of changed) {
+    if (item.to === 'long') { promoted += 1; item.record.promotedAt = now; }
+    else if (item.to === 'staging') { demoted += 1; delete item.record.promotedAt; }
+    item.record.stage = item.to;
+  }
+  // 顺带把没变的记录补上 stage 字段（老数据首次开启时落盘，之后不再每跳写）
+  for (const record of card?.records || []) {
+    if (!MEMORY_STAGES.includes(String(record?.stage ?? ''))) record.stage = stageOf(record);
+  }
+  return { changed: changed.length, promoted, demoted, counts, enabled: true, skipped: false };
+}
+
 export function refreshForgetting(card, config = {}, now = Date.now()) {
   const cfg = normalizeMemoryCardConfig(config);
   const out = { ...DEFAULT_FORGETTING_CONFIG, ...(cfg.forgetting ?? {}) };
@@ -5655,6 +5693,10 @@ export function maintainMemoryCard({
   // 不碰 clarity（那是 segment-curve.js 的地盘），只写 weight / fadeStreak / forgetState。
   const forgetStamp = refreshForgetting(card, cfg, now);
   if (forgetStamp.changed) changed = true;
+  // [localpatch:memory-stage] 分层结算（默认关）：必须在 refreshForgetting 之后——先用这一轮
+  //   衰减后的 W 判升降；在 saveMemoryCardOutputs 之前——stage 迁移要跟着本轮落盘。
+  const stageStamp = refreshMemoryStages(card, cfg, now);
+  if (stageStamp.changed) changed = true;
   // [localpatch:unconscious] 闯入结算（压抑的出口，一天一次）。位置硬要求：
   //   必须在 refreshForgetting 之后 —— 先让这一轮衰减把该压下去的压成 unconscious，
   //   闯入才有东西可捞；又必须在 saveMemoryCardOutputs 之前 —— 状态迁移要跟着本轮落盘，
@@ -5825,6 +5867,15 @@ export function maintainMemoryCard({
       shadow: forgetStamp.shadow === true,
       skipped: forgetStamp.skipped === true,
       would: forgetStamp.would ?? null,
+    },
+    // [localpatch:memory-stage] 分层结算结果（promoted/demoted 本轮升降条数，counts 各层分布）。
+    stage: {
+      changed: stageStamp.changed,
+      promoted: stageStamp.promoted,
+      demoted: stageStamp.demoted,
+      counts: stageStamp.counts,
+      enabled: stageStamp.enabled,
+      skipped: stageStamp.skipped === true,
     },
     // [localpatch:unconscious] 本轮闯入结算（一天一次）：reason 说明有没有掷、掷中谁。
     // ran=false 时的 reason 是可行动的：disabled/calm/no-card/already-today/no-hit。

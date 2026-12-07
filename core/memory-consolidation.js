@@ -21,6 +21,8 @@
  */
 
 import { W_MAX, DEFAULT_FORGETTING_CONFIG } from './forgetting-curve.js?rev=20261207-v16';
+// [localpatch:memory-stage] 重放上限由 stage 决定（staging 卡 weight0 / long 卡 9.7）。
+import { stageOf, DEFAULT_STAGE_CONFIG } from './memory-stage.js?rev=20261207-v16';
 
 export const CONSOLIDATION_VERSION = 1;
 
@@ -254,7 +256,12 @@ export function sleepConsolidate(records = [], config = DEFAULT_CONSOLIDATION_CO
   //   往上走的那些，否则每夜的重放名额全被顶格的那几条占掉，其余永远轮不到。
   // [localpatch:sleep-w0-ceiling] 死上限=W0：重放只回血到编码时的固有重要度，不无限膨胀。
   //   有 weight0 用 weight0 作上限；老记录缺 weight0 回退 wMax×replayCeilRatio（旧行为）。
+  // [localpatch:memory-stage] 上限由 stage 决定：staging 卡 weight0（固有重要度，到了就停）；
+  //   long（长期记忆）卡 wMax×longCeilRatio(9.7)——晋升后能靠日积月累的重放慢慢爬，每夜仍只 +1%。
+  //   老数据无 stage 字段：stageOf 按 W≥longMinW 推断，行为与旧版一致。
   const ceilingOf = (rec) => {
+    const longCeil = cfg.wMax * (cfg.stage?.longCeilRatio ?? DEFAULT_STAGE_CONFIG.longCeilRatio);
+    if (stageOf(rec) === 'long') return longCeil;
     const w0 = Number(rec?.weight0);
     return Number.isFinite(w0) ? num(w0, 0, 0, cfg.wMax) : cfg.wMax * cfg.replayCeilRatio;
   };

@@ -51,6 +51,8 @@ import * as wakeRhythm from './wake-rhythm.js?rev=20261207-v16';
 import * as safeText from './support/safe-text.js?rev=20261207-v16';
 import * as venueGate from './support/venue-gate.js?rev=20261207-v16';
 import * as inboxLock from './support/inbox-lock.js?rev=20261207-v16';
+// [localpatch:memory-stage] 2026-12-07 记忆分层状态机：感时(staging)→长期(long)→归档，W 与时间线驱动升降。
+import * as memoryStage from './memory-stage.js?rev=20261207-v16';
 import * as privacy from './support/privacy.js';
 // [localpatch:review-wiring] 2026-12-02 W3：两个「对话工程」模块从 src/ 实体归位到 core/support/。
 //   判据：设计文稿检索「审阅 / 角色卡 / 连续性 / 压缩 / 自述」= 0 命中 → 属工程支撑而非机制；
@@ -84,6 +86,7 @@ export {
   stance,
   timeline,
   wakeRhythm,
+  memoryStage,
   safeText,
   venueGate,
   inboxLock,
@@ -107,6 +110,8 @@ export const CORE_MODULES = Object.freeze([
   'timeline',
   // [localpatch:wake-rhythm] 设计稿 §12 唤醒节律（2026-12-06 从 src/attend-gate.js 上移）
   'wake-rhythm',
+  // [localpatch:memory-stage] 2026-12-07 记忆分层状态机：感时→长期→归档
+  'memory-stage',
   // 待定 2（判据未定，见 CORE_PENDING）
   'memory-route', 'recall-eval',
   // 工程支撑 6（文稿 0 命中，住 core/support/）

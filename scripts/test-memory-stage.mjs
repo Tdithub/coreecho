@@ -1,0 +1,156 @@
+// [localpatch:memory-stage] 记忆分层状态机：单测 + 90 天模拟。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  MEMORY_STAGES, DEFAULT_STAGE_CONFIG, normalizeStageConfig, stageOf, silenceAgeDays,
+  effectiveAgeDays, resolveStage, replayCeilingFor, settleCardStages,
+} from '../src/memory-stage.js';
+import { createEmptyCard, addMemoryRecord, refreshMemoryStages, refreshForgetting, normalizeMemoryCardConfig } from '../src/memory-card.js';
+import { sleepConsolidate } from '../src/memory-consolidation.js';
+
+const DAY = 86_400_000;
+const NOW = Date.parse('2026-10-01T12:00:00+08:00');
+const ON = { stage: { enabled: true } };
+const rec = (over = {}) => ({
+  id: 'r1', text: 't', weight: 5, weight0: 5, confidence: 0.9, lastSeenAt: NOW,
+  createdAt: NOW, eValencePos: 0.5, eValenceNeg: 0, eLabel: 'joy', eIntensity: 0.5,
+  ...over,
+});
+
+test('stageOf：有字段用字段，老数据按 W≥7 推断', () => {
+  assert.equal(stageOf(rec({ stage: 'long' })), 'long');
+  assert.equal(stageOf(rec({ weight: 7.2 })), 'long', '老数据 W≥7 → long');
+  assert.equal(stageOf(rec({ weight: 6.9 })), 'staging', '老数据 W<7 → staging');
+});
+
+test('resolveStage：晋升要 W≥7 且入库满半天', () => {
+  const fresh = resolveStage(rec({ weight: 8, stage: 'staging', lastSeenAt: NOW }), { ageDays: 0.1 });
+  assert.equal(fresh.stage, 'staging', '刚入库不满半天不晋升');
+  assert.equal(fresh.reason, 'too-fresh');
+  const ok = resolveStage(rec({ weight: 8, stage: 'staging' }), { ageDays: 1 });
+  assert.equal(ok.stage, 'long');
+  assert.equal(ok.changed, true);
+  assert.equal(resolveStage(rec({ weight: 6.5, stage: 'staging' }), { ageDays: 1 }).reason, 'w<longMinW');
+});
+
+test('resolveStage：降级有滞回（7 升 6 降），W 在 6–7 之间不动', () => {
+  assert.equal(resolveStage(rec({ weight: 5.9, stage: 'long' }), { ageDays: 1 }).stage, 'staging', 'W<5.95 降级');
+  assert.equal(resolveStage(rec({ weight: 6.5, stage: 'long' }), { ageDays: 1 }).stage, 'long', '6–7 之间滞回保持');
+  assert.equal(resolveStage(rec({ weight: 7.5, stage: 'long' }), { ageDays: 1 }).reason, 'hold');
+});
+
+test('resolveStage：永久记忆恒 long，归档不回头', () => {
+  assert.equal(resolveStage(rec({ weight: 1, pinned: true, stage: 'staging' }), { ageDays: 0 }).stage, 'long', 'pinned 直接 long');
+  assert.equal(resolveStage(rec({ weight: 9, stage: 'archive' }), { ageDays: 1 }).stage, 'archive', '归档层不回头');
+});
+
+test('effectiveAgeDays：新颖度进时间线，satiation 低算更老', () => {
+  assert.equal(effectiveAgeDays(rec({ satiationScale: 1 }), 100), 100, '刚见 → 原年龄');
+  assert.equal(effectiveAgeDays(rec({ satiationScale: 0 }), 100), 200, '腻了 → 2 倍年龄');
+  assert.equal(effectiveAgeDays(rec({ satiationScale: 0.5 }), 100), 150);
+  assert.equal(effectiveAgeDays(rec({ satiationScale: 0 }), 100, { satiationInTimeline: false }), 100, '可关');
+});
+
+test('replayCeilingFor：staging 卡 weight0，long 卡 9.7', () => {
+  assert.equal(replayCeilingFor(rec({ stage: 'staging', weight0: 5 })), 5);
+  assert.equal(replayCeilingFor(rec({ stage: 'long', weight0: 5 })), 9.7, '晋升后上限刷新到 9.7');
+  assert.ok(Number.isNaN(replayCeilingFor({ stage: 'staging' })), '无 weight0 → NaN，调用方回退旧行为');
+});
+
+test('settleCardStages：纯计算不改入参，返回变更列表', () => {
+  const card = { records: [rec({ id: 'a', weight: 8, stage: 'staging', lastSeenAt: NOW - 5 * DAY }), rec({ id: 'b', weight: 3, stage: 'long' })] };
+  const { changed, counts } = settleCardStages(card, { now: NOW, cfg: ON });
+  assert.equal(changed.length, 2);
+  assert.equal(card.records[0].stage, 'staging', '纯函数不写回');
+  assert.deepEqual([changed[0].to, changed[1].to], ['long', 'staging']);
+  assert.deepEqual(counts, { staging: 1, long: 1, archive: 0 });
+});
+
+test('refreshMemoryStages：默认关不写字段；开启后写回 + 维护返回 stamp', () => {
+  const card = createEmptyCard(NOW);
+  addMemoryRecord(card, { source: 'qq-owner', platform: 'qq', scope: 'qq', isOwner: true, isPrivate: true, direct: true, senderId: '1', conversationKey: 'private:1', text: '测试' }, ON, NOW);
+  const r = card.records[0];
+  r.weight = 8; r.weight0 = 8; r.lastSeenAt = NOW - 2 * DAY; r.createdAt = NOW - 2 * DAY;
+  const off = refreshMemoryStages(card, normalizeMemoryCardConfig({}), NOW);
+  assert.equal(off.skipped, true);
+  assert.equal(r.stage, 'staging', '默认关：入库写的 staging 原样保留，不结算晋升');
+  const on = refreshMemoryStages(card, normalizeMemoryCardConfig(ON), NOW);
+  assert.equal(on.promoted, 1);
+  assert.equal(r.stage, 'long');
+  assert.equal(r.promotedAt, NOW);
+  assert.deepEqual(on.counts, { staging: 0, long: 1, archive: 0 });
+});
+
+test('normalizeStageConfig：越界钳制', () => {
+  const c = normalizeStageConfig({ longMinW: 99, hysteresis: 0.1, minAgeDays: -1, longCeilRatio: 2 });
+  assert.equal(c.longMinW, 10);
+  assert.equal(c.hysteresis, 0.5);
+  assert.equal(c.minAgeDays, 0);
+  assert.equal(c.longCeilRatio, 1);
+  assert.equal(c.enabled, false);
+});
+
+// ── 90 天模拟：用真实的 refreshForgetting + sleepConsolidate + refreshMemoryStages ──
+test('模拟 90 天：重要且常被想起的晋升长期并站稳；小事留在感时层；没人想起的会掉回去', () => {
+  const cfg = normalizeMemoryCardConfig({
+    stage: { enabled: true },
+    forgetting: { enabled: true },          // 让衰减真的跑（线上默认关，模拟要开才看得到下降）
+    consolidation: { enabled: true },       // 睡眠重放也开
+  });
+  const card = createEmptyCard(NOW);
+  const base = { source: 'qq-owner', platform: 'qq', scope: 'qq', isOwner: true, isPrivate: true, direct: true, senderId: '1', conversationKey: 'private:1' };
+  addMemoryRecord(card, { ...base, text: '大事' }, cfg, NOW);
+  addMemoryRecord(card, { ...base, text: '小事' }, cfg, NOW);
+  addMemoryRecord(card, { ...base, text: '曾经重要' }, cfg, NOW);
+  const [big, small, faded] = card.records;
+  // 初始：大事 W=8 固有重要度高；小事 W=3；曾经重要 W=8 但之后没人再想起
+  for (const [r, w] of [[big, 8], [small, 3], [faded, 8]]) { r.weight = w; r.weight0 = w; r.eIntensity = 0.5; r.eLabel = 'joy'; }
+  big.weight0 = 9.5;  // 大事固有重要度上限高，能靠重放慢慢爬
+
+  const timeline = [];
+  for (let day = 0; day <= 90; day += 1) {
+    const t = NOW + day * DAY;
+    // 「大事」每 3 天被想起一次（检索回冲）；「曾经重要」入库后没人再提
+    if (day > 0 && day % 3 === 0) {
+      big.lastSeenAt = t;
+      big.weight = Math.min(10, big.weight + 0.3);
+    }
+    if (day > 0) {
+      const before = card.records.map((r) => ({ ...r }));
+      for (const r of card.records) { r.lastForgetDate = undefined; }
+      // 衰减：按真实 forgetting 逐步走（每天一步）
+      card.lastForgetDate = undefined;
+      refreshForgettingDay(card, cfg, t);
+      // 睡眠重放
+      const slept = sleepConsolidate(card.records, { ...cfg.consolidation, stage: cfg.stage }, t);
+      slept.records.forEach((r, i) => { card.records[i].weight = r.weight; });
+      // 分层结算
+      card.lastMaintenanceAt = t;
+      refreshMemoryStages(card, cfg, t);
+    }
+    if (day % 15 === 0 || day === 90) {
+      timeline.push({ day, big: [round(big.weight), big.stage], small: [round(small.weight), small.stage], faded: [round(faded.weight), faded.stage] });
+    }
+  }
+  // 断言
+  assert.equal(big.stage, 'long', '常被想起的大事应在长期层');
+  assert.ok(big.weight >= 7, `大事 W 应保持 ≥7，实际 ${big.weight}`);
+  assert.equal(small.stage, 'staging', '小事应留在感时层');
+  assert.ok(small.weight < 3, `小事 W 应衰减，实际 ${small.weight}`);
+  // 曾经重要但没人想起：会掉出长期（或至少不再晋升）
+  assert.ok(faded.stage !== 'long' || faded.weight < 7.5, `没人想起的应掉出长期或 W 明显下降，实际 ${faded.weight}/${faded.stage}`);
+  // 打印时间线供人看
+  console.log('\n  day | big           | small         | faded');
+  for (const row of timeline) {
+    console.log(`  ${String(row.day).padStart(3)} | ${row.big[0].toFixed(2).padStart(5)} ${row.big[1].padEnd(8)}| ${row.small[0].toFixed(2).padStart(5)} ${row.small[1].padEnd(8)}| ${row.faded[0].toFixed(2).padStart(5)} ${row.faded[1]}`);
+  }
+});
+
+function round(x) { return Math.round(x * 100) / 100; }
+
+// 模拟用的日级衰减入口：直接用 core 的 stepForgetting 走一步（与 refreshForgetting 同口径）。
+function refreshForgettingDay(card, cfg, now) {
+  // 用导出的 refreshForgetting，但重置日戳让它每天跑一次
+  const r = refreshForgetting(card, cfg, now);
+  return r;
+}
