@@ -1,4 +1,4 @@
-﻿// 记忆卡（src/memory-card.js）的离线单测。
+// 记忆卡（src/memory-card.js）的离线单测。
 // 覆盖：重要度评分 / 主人锚点 / QQ inbox / B站摄取 / 清晰度衰减 / 压缩 / 容量告警 / 隐私边界。
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -849,10 +849,13 @@ test('遗忘曲线：开着时 pinned 不动、普通记录 W 下降、同一天
   // [localpatch:forget-v2] catch-up 语义：步数 = 记录的沉寂天数（不是恒 1）。
   // 当天新建的记录 ageSteps=0 → 当天维护不衰；隔一天才走 1 步。所以这里从「第二天」开始跑。
   const stamp = refreshForgetting(card, cfg, NOW + DAY_MS);
-  assert.equal(stamp.decayed, 1, '只有非 pinned 的那条被衰减');
+  // [localpatch:long-term-decay] 2026-12-07 语义变更：pinned / marked 也进衰减循环（用户要求
+  // 「长期记忆也有衰减」）。不变的是**永远不会被遗忘**：permanent 分支状态恒 active。
+  assert.equal(stamp.decayed, 2, 'pinned 与非 pinned 都衰减（pinned 只是更慢）');
   assert.ok(plain.weight < 2, `普通记录应下降，实际 ${plain.weight}`);
-  assert.equal(pinned.weight, 2, 'pinned 永不衰减');
-  assert.equal(plain.forgetState, 'active');
+  assert.ok(pinned.weight < 2, `pinned 也应下降（不再冻结），实际 ${pinned.weight}`);
+  assert.ok(pinned.weight > plain.weight, `pinned 衰减应更慢：pinned ${pinned.weight} vs plain ${plain.weight}`);
+  assert.equal(pinned.forgetState, 'active', 'pinned 永不被遗忘');
   assert.equal(card.lastForgetDate.length > 0, true);
   // 同一天再跑：幂等（不叠加衰减）
   const w1 = plain.weight;

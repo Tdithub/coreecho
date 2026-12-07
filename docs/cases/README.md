@@ -6,6 +6,7 @@
 
 | 日期 | 案例 | 一句话 | 版本 |
 | --- | --- | --- | --- |
+| 2026-12-07 | [长期记忆也衰减 + 新颖值入库](2026-12-07-memory-novelty-permanent-decay.md) | 用户「让长期记忆也有衰减，还有新颖值」→ 查出 `refreshForgetting` 用 `continue` 把 pinned/marked 整条跳过、永久记忆地板是固定 0.2；`addMemoryRecord` 从不写 `novelty` 导致选择性编码闸门对真实流量形同不存在。改成 `permanentFloor 0.12`（按比例）+ 慢衰因子 0.35 + 入库即算新颖值 + 历史分批回填；`noveltySlowdown` 默认 0（先观测再进 λ）。新测试 5/5，审计 298/311 |
 | 2026-12-07 | [卡片盲回：先发话、后读卡，读卡还 401](2026-12-07-card-blind-reply.md) | 卡片段只渲染占位符 + MCP 选错账号令牌，预设补「先读卡再说」 | — |
 | 2026-12-07 | [retrievalScore 零调用：新颖度打折没进检索排序](2026-12-07-retrieval-score-wiring.md) | scoreBaseOf 改乘 pplySatiationScale，同权重时按新颖度分先后；配反证测试 | — |
 | 2026-12-07 | [新颖度口径改成按天计数](2026-12-07-novelty-days-mode.md) | 三处同源实现收成一个 + 参数实测选型 |

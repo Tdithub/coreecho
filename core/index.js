@@ -17,47 +17,47 @@
 //      所以所有 specifier 都带同一个 rev，见 scripts/test-core-boundary.mjs §6。
 //   3. 不返回裸 record 数组给插件：插件拿 snapshot（冻结副本），写句柄只留在宿主。
 
-const REV = '20261207-v15';
+const REV = '20261207-v16';
 
-import * as memoryCard from './memory-card.js?rev=20261207-v15';
-import * as weightEffects from './weight-effects.js?rev=20261207-v15';
-import * as forgettingCurve from './forgetting-curve.js?rev=20261207-v15';
-import * as memoryConsolidation from './memory-consolidation.js?rev=20261207-v15';
-import * as affect from './affect.js?rev=20261207-v15';
-import * as moodValence from './mood-valence.js?rev=20261207-v15';
-import * as liking from './liking.js?rev=20261207-v15';
-import * as recallSampling from './recall-sampling.js?rev=20261207-v15';
-import * as recallRerank from './recall-rerank.js?rev=20261207-v15';
-import * as recallEval from './recall-eval.js?rev=20261207-v15';
-import * as predictAffect from './predict-affect.js?rev=20261207-v15';
-import * as vectorMemory from './vector-memory.js?rev=20261207-v15';
-import * as spontaneity from './spontaneity.js?rev=20261207-v15';
-import * as associativeNetwork from './associative-network.js?rev=20261207-v15';
-import * as schema from './schema.js?rev=20261207-v15';
-import * as metacognition from './metacognition.js?rev=20261207-v15';
-import * as coreTerminal from './core-terminal.js?rev=20261207-v15';
-import * as memoryRoute from './memory-route.js?rev=20261207-v15';
+import * as memoryCard from './memory-card.js?rev=20261207-v16';
+import * as weightEffects from './weight-effects.js?rev=20261207-v16';
+import * as forgettingCurve from './forgetting-curve.js?rev=20261207-v16';
+import * as memoryConsolidation from './memory-consolidation.js?rev=20261207-v16';
+import * as affect from './affect.js?rev=20261207-v16';
+import * as moodValence from './mood-valence.js?rev=20261207-v16';
+import * as liking from './liking.js?rev=20261207-v16';
+import * as recallSampling from './recall-sampling.js?rev=20261207-v16';
+import * as recallRerank from './recall-rerank.js?rev=20261207-v16';
+import * as recallEval from './recall-eval.js?rev=20261207-v16';
+import * as predictAffect from './predict-affect.js?rev=20261207-v16';
+import * as vectorMemory from './vector-memory.js?rev=20261207-v16';
+import * as spontaneity from './spontaneity.js?rev=20261207-v16';
+import * as associativeNetwork from './associative-network.js?rev=20261207-v16';
+import * as schema from './schema.js?rev=20261207-v16';
+import * as metacognition from './metacognition.js?rev=20261207-v16';
+import * as coreTerminal from './core-terminal.js?rev=20261207-v16';
+import * as memoryRoute from './memory-route.js?rev=20261207-v16';
 // [localpatch:three-pillars] 设计稿三支柱 + 立场（v50 §意志/情感/知识 + 价值立场）：
 //   recall-purpose = 意志（recall_for 五目的）；mind-model = 三支柱咬合（cognize）；
 //   stance = 价值立场（只调制读取，不改记忆事实）。
-import * as recallPurpose from './recall-purpose.js?rev=20261207-v15';
-import * as mindModel from './mind-model.js?rev=20261207-v15';
-import * as stance from './stance.js?rev=20261207-v15';
+import * as recallPurpose from './recall-purpose.js?rev=20261207-v16';
+import * as mindModel from './mind-model.js?rev=20261207-v16';
+import * as stance from './stance.js?rev=20261207-v16';
 // [localpatch:timeline] 设计稿 §14 时间链/因果链/预测（2026-12-03 补）：prev/next 时间链表 + caused_by 因果链 + predict 推演。
-import * as timeline from './timeline.js?rev=20261207-v15';
+import * as timeline from './timeline.js?rev=20261207-v16';
 // [localpatch:wake-rhythm] 设计稿 §12 唤醒节律（2026-12-06 补）：她该不该自己开口的门规。
 // 从 src/attend-gate.js 上移——判据属于核心，QQ/B站/桌宠只是「喂上下文 + 执行拦」的载体。
-import * as wakeRhythm from './wake-rhythm.js?rev=20261207-v15';
-import * as safeText from './support/safe-text.js?rev=20261207-v15';
-import * as venueGate from './support/venue-gate.js?rev=20261207-v15';
-import * as inboxLock from './support/inbox-lock.js?rev=20261207-v15';
+import * as wakeRhythm from './wake-rhythm.js?rev=20261207-v16';
+import * as safeText from './support/safe-text.js?rev=20261207-v16';
+import * as venueGate from './support/venue-gate.js?rev=20261207-v16';
+import * as inboxLock from './support/inbox-lock.js?rev=20261207-v16';
 import * as privacy from './support/privacy.js';
 // [localpatch:review-wiring] 2026-12-02 W3：两个「对话工程」模块从 src/ 实体归位到 core/support/。
 //   判据：设计文稿检索「审阅 / 角色卡 / 连续性 / 压缩 / 自述」= 0 命中 → 属工程支撑而非机制；
 //   且两者纯函数、零 IO、零平台概念，此前以 4333 B / 3788 B 实体住在 src/ 违反 R1（src 只做 shim）。
 //   放在 support/ 而非顶层，是因为机制层不该依赖它们；反过来它们也不许 import 机制层（边界测试 §8a）。
-import * as personaReview from './support/persona-review.js?rev=20261207-v15';
-import * as contextContinuity from './support/context-continuity.js?rev=20261207-v15';
+import * as personaReview from './support/persona-review.js?rev=20261207-v16';
+import * as contextContinuity from './support/context-continuity.js?rev=20261207-v16';
 
 export {
   memoryCard,
@@ -212,7 +212,7 @@ export {
   normalizeMemoryCardConfig, normalizeCard, readAllFullRecords, recallFullMemory, refreshInitialState,
   renderFullMemoryCard, renderMemoryCard, saveFullMemoryCard, saveMemoryCardOutputs, shouldNotifyOwner,
   collectEmotionJudgeQueue, refineEmotionWeights, refreshAffectWeights, reconsolidateFromHistory,
-} from './memory-card.js?rev=20261207-v15';
+} from './memory-card.js?rev=20261207-v16';
 
 // vector-memory（机制）
 export {
@@ -221,7 +221,7 @@ export {
   rankVectorMemories, readVectorIndex, readVectorIndexMeta, recordTextHash, recordsFromBiliEntries,
   recordsFromInboxLines, resolveEmbeddingService, resolveVectorMemoryPaths, renderVectorRecallBlock,
   vectorIndexPaths, writeVectorIndex,
-} from './vector-memory.js?rev=20261207-v15';
+} from './vector-memory.js?rev=20261207-v16';
 
 // mood-valence（机制）
 export {
@@ -230,15 +230,15 @@ export {
   evokedFromRecall, reactivateValence, RHO_V, G_REXP, REACTIVATE_THETA,
   // [localpatch:mood-single-writer] V_cur 的持久化形状：与记忆同存（设计稿 save_state 的口径）
   MOOD_VALENCE_VERSION, emptyMoodValence, normalizeMoodValence, cardMoodValence, applyMoodValence,
-} from './mood-valence.js?rev=20261207-v15';
+} from './mood-valence.js?rev=20261207-v16';
 
 // liking（机制）
-export { likingIndex, netOf, normalizeLikingConfig } from './liking.js?rev=20261207-v15';
+export { likingIndex, netOf, normalizeLikingConfig } from './liking.js?rev=20261207-v16';
 
 // inbox-lock（工程支撑）
-export { inboxGenerations, inboxLockPath, withLock } from './support/inbox-lock.js?rev=20261207-v15';
+export { inboxGenerations, inboxLockPath, withLock } from './support/inbox-lock.js?rev=20261207-v16';
 
 // safe-text（工程支撑）
-export { sliceHead, wellFormed } from './support/safe-text.js?rev=20261207-v15';
+export { sliceHead, wellFormed } from './support/safe-text.js?rev=20261207-v16';
 
 export { REV as CORE_REV };

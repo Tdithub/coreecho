@@ -124,7 +124,9 @@ test('永久残底：pinned/anchor/flashbulb/importance≥85 不跌破 wFloor �
     const rec = { eIntensity: 0, eLabel: '中性', fadeStreak: 0, forgetState: 'active', ...base };
     const step = stepForgetting(rec, { ageDays: 1, steps: 3650 }, cfg);
     assert.equal(step.permanent, true);
-    assert.ok(step.weight >= 0.2 - 1e-9, `永久记忆不该跌破残底：${step.weight}`);
+    // [localpatch:long-term-decay] 2026-12-07：残底从固定 wFloor(0.2) 改成按比例 permanentFloor(0.12)
+    // —— 永久记忆也会淡，只是淡到 12% 就停住、且状态恒 active（永远不会被遗忘）。
+    assert.ok(step.weight >= (cfg.permanentFloor ?? 0.12) - 1e-9, `永久记忆不该跌破 permanentFloor：${step.weight}`);
     assert.equal(step.state, 'active');
     assert.equal(step.streak, 0);
   }
@@ -152,7 +154,7 @@ test('wFloorOf：判定理由齐全，被判永久才给地板', () => {
   assert.deepEqual(wFloorOf({ importance: 85 }).reasons, ['importance']);
   const none = wFloorOf({ importance: 84 });
   assert.equal(none.permanent, false);
-  assert.equal(none.floor, 0.2);
+  assert.equal(none.floor, DEFAULT_FORGETTING_CONFIG.permanentFloor);
   const offFloor = wFloorOf({ pinned: true }, { ...DEFAULT_FORGETTING_CONFIG, wFloor: 0 });
   assert.equal(offFloor.permanent, false);
 });

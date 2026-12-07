@@ -9,7 +9,7 @@ const NOW = 1700000000000;
 /**
  * 一年多模拟：把一批不同「永久度」的记录推过 400 天，验证：
  *   · 普通低权重记录会衰减到 forgotten（会归档，不「只进不删」）
- *   · 闪光/置顶/锚点/主人重要 不跌破残底、恒 active（不会忘）
+ *   · 闪光/置顶/锚点/主人重要 不跌破 permanentFloor、恒 active（不会忘）
  *   · W 驱动的三层归层（active / vector / archive）与遗忘状态对得上
  */
 function simulate(records, days = 400) {
@@ -48,7 +48,7 @@ test('一年多：普通记录淡忘到 forgotten，闪光/永久记录守住残
   for (const id of ['flash', 'pinned', 'anchor', 'owner-important']) {
     assert.equal(wFloorOf(byId[id], cfg).permanent, true, `${id} 是永久记忆`);
     assert.equal(byId[id].forgetState, 'active', `${id} 恒 active`);
-    assert.ok(byId[id].weight >= 0.2 - 1e-9, `${id} 不跌破残底：${byId[id].weight}`);
+    assert.ok(byId[id].weight >= (cfg.permanentFloor ?? 0.12) - 1e-9, `${id} 不跌破残底：${byId[id].weight}`);
   }
 });
 

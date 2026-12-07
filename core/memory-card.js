@@ -31,31 +31,31 @@ import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import path from 'node:path';
-import { sliceHead } from './support/safe-text.js?rev=20261207-v15';
-import { normalizeMemoryRouteConfig } from './memory-route.js?rev=20261207-v15';
-import { classifyKnowledgeSource, sourceConfidence, applyConfidenceBoost, DEFAULT_SOURCE_CONF, KNOWLEDGE_SOURCES } from './metacognition.js?rev=20261207-v15';
+import { sliceHead } from './support/safe-text.js?rev=20261207-v16';
+import { normalizeMemoryRouteConfig } from './memory-route.js?rev=20261207-v16';
+import { classifyKnowledgeSource, sourceConfidence, applyConfidenceBoost, DEFAULT_SOURCE_CONF, KNOWLEDGE_SOURCES } from './metacognition.js?rev=20261207-v16';
 // [localpatch:v19-alignment] reinforceAssoc = §5.2 共检索 Hebbian 强化；textSimilarity = 倒摄干扰/前摄拥挤要的相似度。
-import { DEFAULT_ASSOC_CONFIG, normalizeAssocConfig, normalizeAssocList, buildAssoc, decayAssoc, spreadActivation, reinforceAssoc, textSimilarity } from './associative-network.js?rev=20261207-v15';
-import { DEFAULT_SCHEMA_CONFIG, normalizeSchemaConfig, normalizeSchemaList, refreshSchemas, renderSchemaBlock, filterSchemasByVisible } from './schema.js?rev=20261207-v15';
-import { DEFAULT_SATIATION, DEFAULT_PEAK_END, DEFAULT_SPACING, normalizeSatiation, normalizePeakEnd, normalizeSpacing, satiationFactor, peakEndBoost, spacingBoost, W_MAX, distinctLabelDays, applySatiationScale } from './weight-effects.js?rev=20261207-v15';
+import { DEFAULT_ASSOC_CONFIG, normalizeAssocConfig, normalizeAssocList, buildAssoc, decayAssoc, spreadActivation, reinforceAssoc, textSimilarity } from './associative-network.js?rev=20261207-v16';
+import { DEFAULT_SCHEMA_CONFIG, normalizeSchemaConfig, normalizeSchemaList, refreshSchemas, renderSchemaBlock, filterSchemasByVisible } from './schema.js?rev=20261207-v16';
+import { DEFAULT_SATIATION, DEFAULT_PEAK_END, DEFAULT_SPACING, normalizeSatiation, normalizePeakEnd, normalizeSpacing, satiationFactor, peakEndBoost, spacingBoost, W_MAX, distinctLabelDays, applySatiationScale } from './weight-effects.js?rev=20261207-v16';
 // [localpatch:liking-feedback] 好感维度反哺（大纲 §16 v6 通路①④⑤）。
-import { DEFAULT_LIKING_CONFIG, normalizeLikingConfig, likingIndex, netOf, retrievalFactor, suppressionScale, weightDelta, recalledValence } from './liking.js?rev=20261207-v15';
+import { DEFAULT_LIKING_CONFIG, normalizeLikingConfig, likingIndex, netOf, retrievalFactor, suppressionScale, weightDelta, recalledValence } from './liking.js?rev=20261207-v16';
 // [localpatch:forgetting-curve] W 连续值驱动的遗忘（设计文档 §4.5/§6）：2026-12-01 用户拍板接管，默认开；只接管 weight 与淡化状态
 // [localpatch:recharge-hook] 检索回冲（§4.3）也从这个模块取：rechargeWeight 是「状态机回冲」那半边（衰减的反向）。
-import { DEFAULT_FORGETTING_CONFIG, normalizeForgettingConfig, stepForgetting, rechargeWeight, rechargeGateOf, suppressionTerm, retroInterference, proactiveCrowd, intrude, extinction, extinctionStep, extinctionRevival } from './forgetting-curve.js?rev=20261207-v15';
+import { DEFAULT_FORGETTING_CONFIG, normalizeForgettingConfig, stepForgetting, rechargeWeight, rechargeGateOf, suppressionTerm, retroInterference, proactiveCrowd, intrude, extinction, extinctionStep, extinctionRevival } from './forgetting-curve.js?rev=20261207-v16';
 // [localpatch:v19-alignment] §27 睡眠巩固 / 闪光灯打标 / 效价翻转更新：此前是"纯函数零接线"的死代码，现在接到
 // 维护器（maintainMemoryCard）与入库路径上，全部由 consolidation.enabled（默认 false）总控，行为零变化。
-import { DEFAULT_CONSOLIDATION_CONFIG, normalizeConsolidationConfig, applyFlashbulb, shouldSleep, sleepConsolidate, resolveByTarget } from './memory-consolidation.js?rev=20261207-v15';
+import { DEFAULT_CONSOLIDATION_CONFIG, normalizeConsolidationConfig, applyFlashbulb, shouldSleep, sleepConsolidate, resolveByTarget } from './memory-consolidation.js?rev=20261207-v16';
 // [localpatch:v19-alignment] §6.2 主动抑制用「回避动机 Avo」，不再拿强度 I 顶替 Avo。
-import { avoidanceOf, arousalOf } from './predict-affect.js?rev=20261207-v15';
+import { avoidanceOf, arousalOf } from './predict-affect.js?rev=20261207-v16';
 // [localpatch:v19-alignment] §7.4 随机检索（softmax + ε 探索 + 熟悉度闸）与 §22 联想跳跃/决策冲动。
-import { DEFAULT_SAMPLING, normalizeSamplingConfig, sampleRecall, applyRif, RIF_THETA, RIF_DECAY } from './recall-sampling.js?rev=20261207-v15';
-import { normalizeSpontaneityConfig, maybeLeap, spontaneousRecall } from './spontaneity.js?rev=20261207-v15';
+import { DEFAULT_SAMPLING, normalizeSamplingConfig, sampleRecall, applyRif, RIF_THETA, RIF_DECAY } from './recall-sampling.js?rev=20261207-v16';
+import { normalizeSpontaneityConfig, maybeLeap, spontaneousRecall } from './spontaneity.js?rev=20261207-v16';
 // [localpatch:kg-persist] 设计稿 v50 F1：知识图落卡 + 睡眠期模板学习（只进图、绝不进权重）。
-import { kgFromJSON, kgToJSON, learnFromRecords, KG_MAX_TRIPLES } from './mind-model.js?rev=20261207-v15';
-import { inboxLockPath, rotateInboxGenerations, withLock } from './support/inbox-lock.js?rev=20261207-v15';
+import { kgFromJSON, kgToJSON, learnFromRecords, KG_MAX_TRIPLES } from './mind-model.js?rev=20261207-v16';
+import { inboxLockPath, rotateInboxGenerations, withLock } from './support/inbox-lock.js?rev=20261207-v16';
 // [localpatch:mood-single-writer] 全局心境 V_cur 的持久化形状与「要不要写」的判定（纯函数）。
-import { applyMoodValence, cardMoodValence, normalizeMoodValence } from './mood-valence.js?rev=20261207-v15';
+import { applyMoodValence, cardMoodValence, normalizeMoodValence } from './mood-valence.js?rev=20261207-v16';
 
 
 // [localpatch:hit-cooldown-cfg] 命中冷却时长：env > config.json 的 memoryCard.hitCooldownHours > 6 小时
@@ -1328,6 +1328,11 @@ function normalizeRecord(item) {
     // 白名单漏了它，load→save 往返就会抹掉 —— 闸门调 theta 时会突然变成「全放行」。
     salience: raw.salience == null || raw.salience === '' ? null
       : (Number.isFinite(Number(raw.salience)) ? Number(raw.salience) : null),
+    // [localpatch:novelty] 新颖度（0~1，2026-12-07）：越「第一次听说」越接近 1，重复寒暄接近 0。
+    // 白名单同样必须收它，否则 load→save 往返会抹掉，衰减就永远读不到 novelty（λ 降速失效）。
+    novelty: raw.novelty == null || raw.novelty === '' ? null
+      : (Number.isFinite(Number(raw.novelty)) ? clamp(Number(raw.novelty), 0, 1) : null),
+    noveltySource: ['ingest', 'backfill'].includes(String(raw.noveltySource)) ? String(raw.noveltySource) : '',
     createdAt: iso(createdAt),
     lastSeenAt: iso(timeOf(raw.lastSeenAt, createdAt)),
     decaySteps: clampInt(raw.decaySteps, 0, 0, 999),
@@ -1696,7 +1701,7 @@ export function computeWeight0(scored, cfg = {}) {
 
 /** [localpatch:novelty-split] 新颖度打折与检索排序分的实现在 core/weight-effects.js（唯一实现），
  *  这里只做再导出，保持 `core/memory-card.js` 的旧导入路径不变。 */
-export { applySatiationScale, retrievalScore } from './weight-effects.js?rev=20261207-v15';
+export { applySatiationScale, retrievalScore } from './weight-effects.js?rev=20261207-v16';
 
 /** [localpatch:effect-layers] 加性效果层：峰终（重历抬权）+ 检索回冲（spacing/recharge 的持久化 boost）。
  *  三个重算点都必须走这里，否则 peakEnd / 检索回冲 会被 computeWeight0 覆盖抹掉（与 satiation 同款坑）。 */
@@ -2935,10 +2940,27 @@ export function salienceOfInbox(input = {}, card = {}) {
   if (!text) return null;
   const owner = Array.isArray(input.tags) && input.tags.includes('owner');
   const emo = ruleEmotion(text, { isOwner: owner, direct: input.direct === true });
+  const novelty = noveltyOfInbox(input, card);
+  const salience = 0.3 * novelty + 0.2 * (Number(emo?.I) || 0) + 0.2 * (Number(emo?.R) || 0);
+  return Math.round(clamp(salience, 0, 1) * 1000) / 1000;
+}
+
+/**
+ * [localpatch:novelty] 新颖度（0~1）：1 − 与同会话最近 N 条的最大文本相似度。
+ *
+ * 与 salienceOfInbox 拆开的原因（2026-12-07 用户要求「长期记忆也要有新颖值」）：
+ * salience 是「这条值不值得编码」的合成量，novelty 是它其中一个**可以单独持久化**的因子。
+ * 拆出来才能：① 入库时把 novelty 落到记录上（旧记录没有）；② 衰减读它做降速
+ * （λ·(1 − noveltySlowdown·novelty)，见 forgetting-curve.rateFactors）；
+ * ③ 回填时只补这一个量，不假装知道当时的情绪（那部分永远补不回来）。
+ */
+export function noveltyOfInbox(input = {}, card = {}, window = 10) {
+  const text = String(input.text ?? '').trim();
+  if (!text) return null;
   const key = String(input.conversationKey ?? '');
   const recent = [];
   const records = Array.isArray(card.records) ? card.records : [];
-  for (let i = records.length - 1; i >= 0 && recent.length < 10; i -= 1) {
+  for (let i = records.length - 1; i >= 0 && recent.length < window; i -= 1) {
     const row = records[i];
     if (String(row?.conversationKey ?? '') !== key) continue;
     if (typeof row?.text === 'string' && row.text) recent.push(row.text);
@@ -2948,9 +2970,48 @@ export function salienceOfInbox(input = {}, card = {}) {
     const sim = textSimilarity(text, prev);
     if (sim > maxSim) maxSim = sim;
   }
-  const novelty = clamp(1 - maxSim, 0, 1);
-  const salience = 0.3 * novelty + 0.2 * (Number(emo?.I) || 0) + 0.2 * (Number(emo?.R) || 0);
-  return Math.round(clamp(salience, 0, 1) * 1000) / 1000;
+  return Math.round(clamp(1 - maxSim, 0, 1) * 1000) / 1000;
+}
+
+/**
+ * [localpatch:novelty] 给老记录补新颖值（幂等、分批）。
+ *
+ * 为什么需要：2026-12-07 线上 2782 条里 2704 条 `novelty` 是 null（字段是这天新加的），
+ * 衰减读不到它 → 「新颖降速」对历史记忆完全不生效。补法只能是**当时的历史**：
+ * 拿这条记录与它之前 window 条做文本相似度（口径与 noveltyOfInbox 一致），
+ * 因此标注 `noveltySource='backfill'`，与真正入库时算的可区分。
+ *
+ * 分批的理由：2704 条 × 60 条比较 ≈ 16 万次 Dice，一次跑完会让维护线程卡住十几秒；
+ * 每次维护只补 chunk 条（默认 400），7 个维护周期内补齐，期间有值就用值。
+ */
+export function ensureNovelty(card, config = {}, now = Date.now(), { chunk = 400, window = 60 } = {}) {
+  const records = Array.isArray(card?.records) ? card.records : [];
+  const limit = Math.max(1, Math.round(Number(chunk) || 400));
+  const span = Math.max(1, Math.round(Number(window) || 60));
+  let changed = 0;
+  let remaining = 0;
+  for (let i = 0; i < records.length; i += 1) {
+    const record = records[i];
+    if (!record || typeof record !== 'object') continue;
+    // 注意：Number(null) === 0 是有限数——必须先判 null/空串，否则「没值」会被当成「值是 0」直接跳过。
+    if (record.novelty != null && record.novelty !== '' && Number.isFinite(Number(record.novelty))) continue;
+    const text = String(record.text ?? '').trim();
+    if (!text) continue;
+    if (changed >= limit) { remaining += 1; continue; }
+    // 只跟「更早」的记录比：novelty 的语义是「入库那一刻有多新」，不能拿后来的自己比自己。
+    let maxSim = 0;
+    for (let k = i - 1; k >= 0 && k >= i - span; k -= 1) {
+      const prev = records[k];
+      if (!prev || typeof prev.text !== 'string' || !prev.text) continue;
+      const sim = textSimilarity(text, prev.text);
+      if (sim > maxSim) maxSim = sim;
+    }
+    record.novelty = Math.round(clamp(1 - maxSim, 0, 1) * 1000) / 1000;
+    record.noveltySource = 'backfill';
+    changed += 1;
+  }
+  if (changed) card.updatedAt = iso(now);
+  return { changed, remaining };
 }
 
 /** 加入一条记录；重复的只刷新 lastSeenAt，不重复占容量。 */
@@ -2958,6 +3019,15 @@ export function addMemoryRecord(card, input, config = {}, now = Date.now()) {
   const cfg = normalizeMemoryCardConfig(config);
   const record = makeRecord(input, cfg, now);
   if (!record) return { added: false, record: null };
+  // [localpatch:novelty] 入库即算新颖度（与 salienceOfInbox 同一口径，但单独落字段）。
+  // 只在这里写一次：之后衰减读它做降速，回填只补历史记录，不覆盖真实值。
+  if (record.novelty == null) {
+    const near = noveltyOfInbox({ ...input, tags: record.tags, conversationKey: record.conversationKey }, card);
+    if (near != null) {
+      record.novelty = near;
+      record.noveltySource = 'ingest';
+    }
+  }
   // [localpatch:selective-encoding] §13 选择性编码：salience（0~1）低于阈值就不编码（默认关）。
   if (cfg.selectiveEncoding?.enabled === true) {
     const theta = Number(cfg.selectiveEncoding.theta);
@@ -3801,9 +3871,12 @@ export function refreshForgetting(card, config = {}, now = Date.now()) {
   let stepsMax = 0;
   let stepsZero = 0;
   for (const record of card.records || []) {
-    if (record.pinned === true) continue;
-    // [localpatch:v26-bookmark] 显式书签 = 用户钉住这条，遗忘链路跳过（与 pinned 同权）。
-    if (record.marked === true) continue;
+    // [localpatch:long-term-decay] 2026-12-07：pinned / marked 不再「整条跳过衰减」。
+    // 用户原话「让长期记忆也有衰减」——旧实现里 pinned 的 weight 永远不动，
+    // 等于它在地板上方被永久冻结，检索里永远是同一个分数。现在它们照常进循环，
+    // 由 stepForgetting 的 permanent 分支决定：λ × permanentDecayFactor(0.35)、
+    // 地板降到 permanentFloor(0.12)、状态恒 active（**可以淡，但永远不会被遗忘**）。
+    // [localpatch:v26-bookmark] marked 同理：书签保证「不被忘掉」，不保证「权重不变」。
     if (record.clarity === 'forgotten') continue;
     // [localpatch:unconscious] unconscious 同 forgotten：同样不能再被任何「抬 W」的写点复活
     // （只走 intrude 闯入这一条回路：refreshIntrusion 结算 →「突然冲上来」节展示）。
@@ -5569,6 +5642,14 @@ export function maintainMemoryCard({
   // 本轮衰减后的 I/V/weight 要影响本轮注入的检索偏置（开环：情绪淡去 → 检索偏置变平）。
   const fadeStamp = refreshEmotionFade(card, cfg, now);
   if (fadeStamp.changed) changed = true;
+  // [localpatch:novelty] 老记录补新颖值（分批、幂等）。位置硬要求：必须在 refreshForgetting 之前
+  // —— 衰减读 record.novelty 做降速（λ·(1−0.4·novelty)），晚于它就白跑一天。
+  const noveltyStamp = ensureNovelty(card, cfg, now);
+  if (noveltyStamp.changed) {
+    changed = true;
+    card.stats = card.stats && typeof card.stats === 'object' ? card.stats : {};
+    card.stats.noveltyBackfill = { at: iso(now), added: noveltyStamp.changed, remaining: noveltyStamp.remaining };
+  }
   // [localpatch:forgetting-curve] W 连续值驱动的遗忘（大纲 §4.5/§6，每天一次）。
   // 位置刻意放在情绪衰减之后：情绪淡了、λ 里的 I 变小，衰减自然加快（大纲 §13.1 的咬合）。
   // 不碰 clarity（那是 segment-curve.js 的地盘），只写 weight / fadeStreak / forgetState。

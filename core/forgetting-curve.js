@@ -180,6 +180,29 @@ export const DEFAULT_FORGETTING_CONFIG = Object.freeze({
    */
   wFloor: 0.2,
   /**
+   * [localpatch:long-term-decay] 永久记忆的**比例地板**（2026-12-07 用户要求「长期记忆也要衰减」）。
+   *
+   * 旧实现：永久记录 λ 照旧全速衰减，但被 `wFloor=0.2` 固定兜底 → 权重停在 0.2 一动不动，
+   * 「长期记忆」在检索里永远是同一个分数，等于没有时间维度。现在改成按比例地板：
+   * 永久记录也能一直往下掉（只是乘子 0.35、地板 12%），掉到地板后停在最高分 12% 处——
+   * 「她记得，但不会因为久远就一直霸榜」。
+   */
+  permanentFloor: 0.12,
+  /** [localpatch:long-term-decay] 永久记录的 λ 乘子（<1 = 比普通记录淡得慢，但仍然在淡）。 */
+  permanentDecayFactor: 0.35,
+  /**
+   * [localpatch:novelty] 新颖度对衰减的减速权重（2026-12-07）。
+   *
+   * λ_eff = λ·(1 − noveltySlowdown·novelty)，novelty ∈ [0,1]：
+   * 越新鲜的记忆淡得越慢（更值得留），重复出现的日常寒暄（novelty→0）照常掉得快。
+   * **默认 0 = 关**（2026-12-07）：新颖值先只做「记录 + 回填 + 可观测」，
+   * 不拿它动衰减率——reason：λ 同时被情绪/label/闪光乘子吃，再叠一个未标定的因子，
+   * 会让「162 天没想起的旧事还判不判遗忘」这类既有断言漂移（实测 λ0=0.02 时
+   * novelty=1 把 162 步后的权重从 0.045 抬到 0.075，直接跨过 θ2）。
+   * 要用就配 0.1~0.3，并同时复核 θ1/θ2 与「遗忘天数」。
+   */
+  noveltySlowdown: 0,
+  /**
    * §27b 闪光灯衰减乘子：flashbulb 记录的 λ 再乘这个（<1 = 淡得更慢）。
    *
    * [spec-sync-2026-12-01] 0.3 → 0.5。设计稿 v33「正性记忆保护」同批改的：
@@ -233,6 +256,9 @@ export function normalizeForgettingConfig(input) {
     deltaInt: num(raw.deltaInt, d.deltaInt, 0, 2),
     maxSteps: Math.round(num(raw.maxSteps, d.maxSteps, 1, 3650)),
     wFloor: num(raw.wFloor, d.wFloor, 0, 5),
+    permanentFloor: num(raw.permanentFloor, d.permanentFloor, 0, 5),
+    permanentDecayFactor: num(raw.permanentDecayFactor, d.permanentDecayFactor, 0.05, 1),
+    noveltySlowdown: num(raw.noveltySlowdown, d.noveltySlowdown, 0, 0.5),
     flashDecayFactor: num(raw.flashDecayFactor, d.flashDecayFactor, 0.05, 1),
     permanentImportance: num(raw.permanentImportance, d.permanentImportance, 0, 100),
     labelG,
@@ -263,11 +289,24 @@ function flashFactorOf(cfg, flashbulb) {
  * 被动衰减速率 λ = λ0 · e^(−ρ·I) · g(label) · flash。
  * I 越高 λ 越小（情绪强的记忆衰减更慢），g<1 的标签进一步拖慢，闪光灯再乘一层耐受。
  */
+/** [localpatch:long-term-decay][localpatch:novelty] λ / d 的比例乘子：永久记录 ×permanentDecayFactor，新颖度再降速。 */
+function rateFactors(c, opts = {}) {
+  const permFactor = opts?.permanent === true
+    ? clamp(Number(c.permanentDecayFactor) || 0.35, 0.05, 1)
+    : 1;
+  const near = Number(opts?.novelty);
+  const noveltyFactor = Number.isFinite(near)
+    ? clamp(1 - clamp(Number(c.noveltySlowdown) || 0, 0, 0.95) * clamp(near, 0, 1), 0.05, 1)
+    : 1;
+  return permFactor * noveltyFactor;
+}
+
 export function lambdaOf(intensity, label, cfg = DEFAULT_FORGETTING_CONFIG, opts = {}) {
   const c = cfg || DEFAULT_FORGETTING_CONFIG;
   const I = clamp(Number(intensity) || 0, 0, 1);
   const base = (Number(c.lambda0) || 0) * Math.exp(-(Number(c.rhoLam) || 0) * I) * labelGOf(label, c);
-  return clamp(base * flashFactorOf(c, opts?.flashbulb === true), 0, 1);
+  // 闪光耐受 × 永久慢衰 × 新颖降速（三者相乘，见 rateFactors 注释）
+  return clamp(base * flashFactorOf(c, opts?.flashbulb === true) * rateFactors(c, opts), 0, 1);
 }
 
 /** exp 形态：W ← W·(1−λ)，steps 天复合。opts.flashbulb=true 时 λ 再乘闪光耐受。 */
@@ -289,7 +328,7 @@ export function powerDecay(weight, ageDays, cfg = DEFAULT_FORGETTING_CONFIG, opt
   const c = cfg || DEFAULT_FORGETTING_CONFIG;
   const age = Math.max(0, Number(ageDays) || 0);
   const tau = Number(c.tau) || 1;
-  const d = (Number(c.dPower) || 0.2) * flashFactorOf(c, opts?.flashbulb === true);
+  const d = (Number(c.dPower) || 0.2) * flashFactorOf(c, opts?.flashbulb === true) * rateFactors(c, opts);
   const factor = Math.pow((tau + age) / (tau + age + 1), d);
   return Math.max(0, (Number(weight) || 0) * factor);
 }
@@ -299,9 +338,9 @@ export function powerDecay(weight, ageDays, cfg = DEFAULT_FORGETTING_CONFIG, opt
  * 两种形态的差别：exp 是「每步掉固定比例」，power 是「越老掉得越慢」（长尾）。
  * opts.flashbulb=true → 走闪光耐受（λ 或 d 打折）。
  */
-export function decayWeight(weight, { intensity = 0, label = '', ageDays = 0, steps = 1, flashbulb = false } = {}, cfg = DEFAULT_FORGETTING_CONFIG) {
+export function decayWeight(weight, { intensity = 0, label = '', ageDays = 0, steps = 1, flashbulb = false, novelty = null, permanent = false } = {}, cfg = DEFAULT_FORGETTING_CONFIG) {
   const c = cfg || DEFAULT_FORGETTING_CONFIG;
-  const opts = { flashbulb: flashbulb === true };
+  const opts = { flashbulb: flashbulb === true, novelty, permanent: permanent === true };
   return c.mode === 'power'
     ? powerDecay(weight, ageDays, c, opts)
     : expDecay(weight, intensity, label, steps, c, opts);
@@ -314,7 +353,12 @@ export function decayWeight(weight, { intensity = 0, label = '', ageDays = 0, st
  */
 export function wFloorOf(record, cfg = DEFAULT_FORGETTING_CONFIG) {
   const c = cfg || DEFAULT_FORGETTING_CONFIG;
-  const floor = clamp(Number(c.wFloor) || 0, 0, 5);
+  // [localpatch:long-term-decay] 永久记录改用比例地板 permanentFloor（默认 0.12），
+  // 不再拿固定 wFloor=0.2 当「不动的悬崖」；wFloor 只在没配 permanentFloor 时兜底。
+  // wFloor<=0 是总闸（关掉永久保护）；permanentFloor 未配时回退 wFloor。
+  if (!(Number(c.wFloor) > 0)) return { permanent: false, floor: 0, reasons: [] };
+  const explicit = Number(c.permanentFloor);
+  const floor = clamp(Number.isFinite(explicit) && explicit > 0 ? explicit : Number(c.wFloor), 0, 5);
   const importance = Number(record?.importance) || 0;
   const need = Number.isFinite(Number(c.permanentImportance)) ? Number(c.permanentImportance) : 85;
   const reasons = [];
@@ -440,6 +484,8 @@ export function stepForgetting(record, { ageDays = 0, steps = 1 } = {}, cfg = DE
     ageDays,
     steps,
     flashbulb,
+    novelty: record?.novelty,
+    permanent,
   }, c);
   // 地板只兜底、不抬升：已经低于地板的（历史数据/手工改过）保持原值，不凭空涨回去。
   const floored = permanent ? Math.max(decayed, Math.min(floor, before)) : decayed;

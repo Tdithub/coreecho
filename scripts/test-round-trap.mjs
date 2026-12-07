@@ -24,6 +24,6 @@ test('舍入陷阱：永久记忆 floor 不因 floor 舍入跌破残底', () => 
     rec.weight = s.weight;
     rec.forgetState = s.state;
   }
-  assert.ok(rec.weight >= 0.2 - 1e-9, `永久记忆不跌破残底：${rec.weight}`);
+  assert.ok(rec.weight >= (cfg.permanentFloor ?? 0.12) - 1e-9, `永久记忆不跌破 permanentFloor：${rec.weight}`);
   assert.equal(rec.forgetState, 'active');
 });

@@ -122,6 +122,8 @@ test('真开：永久记忆不跌破残底、普通记录继续走曲线', () =>
     t += DAY;
     refreshForgetting({ ...card, lastForgetDate: '' }, { forgetting: { enabled: true } }, t);
   }
-  assert.ok(card.records[0].weight >= 0.2 - 1e-9, `永久记忆不该跌破 0.2：${card.records[0].weight}`);
+  // [localpatch:long-term-decay] 2026-12-07：永久记忆改比例地板 permanentFloor（默认 0.12）——
+  // 「可以淡，永远不会被遗忘」。旧断言写死 0.2（绝对地板），与新契约不符。
+  assert.ok(card.records[0].weight >= 0.12 - 1e-9, `永久记忆不该跌破 permanentFloor(0.12)：${card.records[0].weight}`);
   assert.ok(card.records[1].weight < 0.6, `普通记录应继续衰减：${card.records[1].weight}`);
 });
