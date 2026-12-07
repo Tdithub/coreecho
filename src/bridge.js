@@ -6,7 +6,7 @@
 //
 // 用法：node src/bridge.js （先编辑 ../config.json）
 import fs from 'node:fs';
-import { cardSummary } from './bridge/card-summary.js?rev=20261207-card1'; // [localpatch:card-summary] 卡片段别再只渲染成「[卡片消息]」五个字
+import { cardSummary } from './bridge/card-summary.js?rev=20261206-v14'; // [localpatch:card-summary] 卡片段别再只渲染成「[卡片消息]」五个字
 import { recordDegradation } from './degradation-log.js?rev=20261206-v14'; // [localpatch:degradation-log] 静默降级可观测 + 安全总闸的事件来源
 import { tap as obsTap, recent as obsRecent, summary as obsSummary } from './ops-log.js?rev=20261206-v14'; // [localpatch:obs-inrepo] 仓库内模块，不再用仓库外的绝对路径 import
 import { parseImageDimensions, checkImageSendable, createProviderCooldown } from './vision-guard.js?rev=20261206-v14'; // [localpatch:vision-guard] 看图前先看图能不能送、这家还能不能叫
