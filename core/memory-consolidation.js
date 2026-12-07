@@ -256,14 +256,21 @@ export function sleepConsolidate(records = [], config = DEFAULT_CONSOLIDATION_CO
   //   往上走的那些，否则每夜的重放名额全被顶格的那几条占掉，其余永远轮不到。
   // [localpatch:sleep-w0-ceiling] 死上限=W0：重放只回血到编码时的固有重要度，不无限膨胀。
   //   有 weight0 用 weight0 作上限；老记录缺 weight0 回退 wMax×replayCeilRatio（旧行为）。
-  // [localpatch:memory-stage] 上限由 stage 决定：staging 卡 weight0（固有重要度，到了就停）；
-  //   long（长期记忆）卡 wMax×longCeilRatio(9.7)——晋升后能靠日积月累的重放慢慢爬，每夜仍只 +1%。
+  // [localpatch:memory-stage] 上限由 stage 决定：
+  //   staging 卡 min(weight0 × stagingCeilMult(2), longCeil)——PC 端一年仿真发现 weight0≤2.0
+  //     死上限时 W 永远爬不过晋升线；乘 2 让睡眠巩固真正参与晋升（1.0 → 2.0 跨过 1.6）；
+  //   long 卡 wMax×longCeilRatio(9.7)；quantum/archive 由 replayCeilingFor 管（不重放）。
   //   老数据无 stage 字段：stageOf 按 W≥longMinW 推断，行为与旧版一致。
   const ceilingOf = (rec) => {
-    const longCeil = cfg.wMax * (cfg.stage?.longCeilRatio ?? DEFAULT_STAGE_CONFIG.longCeilRatio);
+    const stageCfg = cfg.stage ?? DEFAULT_STAGE_CONFIG;
+    const longCeil = cfg.wMax * (stageCfg.longCeilRatio ?? DEFAULT_STAGE_CONFIG.longCeilRatio);
     if (stageOf(rec) === 'long') return longCeil;
     const w0 = Number(rec?.weight0);
-    return Number.isFinite(w0) ? num(w0, 0, 0, cfg.wMax) : cfg.wMax * cfg.replayCeilRatio;
+    if (Number.isFinite(w0)) {
+      const mult = stageCfg.stagingCeilMult ?? DEFAULT_STAGE_CONFIG.stagingCeilMult;
+      return Math.min(num(w0, 0, 0, cfg.wMax) * mult, longCeil);
+    }
+    return cfg.wMax * cfg.replayCeilRatio;
   };
   const replayIdx = new Set();
   if (cfg.replayTopN > 0) {

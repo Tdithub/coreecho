@@ -178,13 +178,19 @@ ok(normalizeConsolidationConfig({ flashDecayFactor: 0 }).flashDecayFactor >= 0.0
 // ---- 5c. [localpatch:sleep-w0-ceiling] 死上限=W0：重放封顶到固有重要度 ----
 {
   const now = 1795249980000;
+  // [localpatch:stage-recalib] 感时层重放上限改为 min(2×weight0, longCeil)（PC 端一年仿真：
+  //   W0 死上限时 W 永远爬不过晋升线）。2.0+0.02 不再被 weight0=2.01 截住，能继续向 4.02 爬。
+  // 显式标 stage='staging'：无字段的记录会被 stageOf 按 W≥1.6 推断成 long（上限 9.7）。
   const w0records = [
-    mk({ id: 'r3', weight: 2.0, weight0: 2.01 }),
-    mk({ id: 'r4', weight: 2.0, weight0: 2.2 }),
+    mk({ id: 'r3', weight: 2.0, weight0: 2.01, stage: 'staging' }),
+    mk({ id: 'r4', weight: 2.0, weight0: 2.2, stage: 'staging' }),
   ];
   const w0out = sleepConsolidate(w0records, normalizeConsolidationConfig({ enabled: true, replayTopN: 0 }), now);
-  ok(near(w0out.records.find((r) => r.id === 'r3').weight, 2.01), '封顶 W0：2.0+0.02 被 W0=2.01 截住');
-  ok(near(w0out.records.find((r) => r.id === 'r4').weight, 2.02), '未触顶：2.0+0.02=2.02 < W0=2.2');
+  ok(near(w0out.records.find((r) => r.id === 'r3').weight, 2.02), '感时上限 2×W0：2.0+0.02 越过 W0 继续（上限 4.02）');
+  ok(near(w0out.records.find((r) => r.id === 'r4').weight, 2.02), '未触顶：2.0+0.02=2.02 < 2×W0=4.4');
+  // 封顶仍在：贴着 2×weight0 的不再涨。
+  const capped = sleepConsolidate([mk({ id: 'r5', weight: 4.01, weight0: 2.01, stage: 'staging' })], normalizeConsolidationConfig({ enabled: true, replayTopN: 0 }), now);
+  ok(near(capped.records.find((r) => r.id === 'r5').weight, 4.02), '封顶 2×W0：4.01+0.04 被 4.02 截住');
 }
 // ── 6. 默认关时三机制都不动 ────────────────────────────────────────────────
 {

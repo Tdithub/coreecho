@@ -1430,6 +1430,8 @@ function normalizeRecord(item) {
     // [localpatch:memory-stage-letgo] 主动遗忘记账：放手与保留成对，都可审计。
     letGoCount: Math.max(0, Math.floor(Number(raw.letGoCount) || 0)),
     letGoAt: Number(raw.letGoAt) > 0 ? Number(raw.letGoAt) : 0,
+    // [localpatch:stage-recalib] flash 直通一次性标记（'flash' 或普通晋升的 reason）。kept=false 时清空。
+    promotedBy: String(raw.promotedBy ?? '').slice(0, 32),
     // [localpatch:extinction] 上次「消退/重巩固」改 Vn 的时间（白名单漏了会在存盘往返被抹掉）。
     extinctionAt: raw.extinctionAt && Number.isFinite(Date.parse(raw.extinctionAt)) ? iso(Date.parse(raw.extinctionAt)) : '',
     // [localpatch:extinction-revival] 被「安全地、真正地」提起过几次（无意识层的出口计数）。
@@ -3871,8 +3873,32 @@ export function refreshMemoryStages(card, config = {}, now = Date.now()) {
   let promoted = 0;
   let demoted = 0;
   for (const item of changed) {
-    if (item.to === 'long') { promoted += 1; item.record.promotedAt = now; }
-    else if (item.to === 'staging') { demoted += 1; delete item.record.promotedAt; }
+    if (item.to === 'long') {
+      promoted += 1;
+      item.record.promotedAt = now;
+      // [localpatch:stage-recalib] flash 直通一次性：打 promotedBy='flash'，一生只走一次直通车；
+      // 同时 W 抬到晋升线（突发事件值得按 longMinW 处理，从 1.6 起步衰减）。
+      if (item.reason === 'flash') {
+        item.record.promotedBy = 'flash';
+        if ((Number(item.record.weight) || 0) < sc.longMinW) {
+          item.record.weight = Math.round(sc.longMinW * 1000) / 1000;
+        }
+      } else if (item.reason !== 'permanent') {
+        item.record.promotedBy = item.reason;
+      }
+    } else if (item.to === 'staging') {
+      demoted += 1;
+      delete item.record.promotedAt;
+      delete item.record.promotedBy;
+      // [localpatch:stage-recalib] 沉默降级同时轻压 W（×silenceDecay）：降级即降权。
+      //   只降 stage 不降 W 会让规则下一跳又把它拉回来（W≥longMinW 又晋升 → silence 又
+      //   掉出 → 无限循环）；压过掉出线之后它要靠被想起/重放重新爬升。
+      if (item.reason === 'silence') {
+        const w = Number(item.record.weight) || 0;
+        const pressed = Math.round(w * (Number(sc.silenceDecay) || 0.8) * 1000) / 1000;
+        if (pressed < w) item.record.weight = pressed;
+      }
+    }
     item.record.stage = item.to;
   }
   // [localpatch:memory-stage-notice] 掉层提示：只在掉出的那一跳产生，供认知层决定要不要主动保留。

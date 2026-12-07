@@ -21,15 +21,21 @@ export const MEMORY_STAGES = Object.freeze(['staging', 'long', 'quantum', 'archi
 
 export const DEFAULT_STAGE_CONFIG = Object.freeze({
   enabled: false,       // 行为变化（注入时标注「刚发生」），默认关，灰度开
-  longMinW: 7.0,        // 晋升门槛（W 满 10）
-  hysteresis: 0.85,     // 掉出长期门槛 = longMinW × 0.85 = 5.95
+  // [localpatch:stage-recalib] 2026-12-07 PC 端一年尺度仿真校准：真实卡 W 分布集中在 0–2.14
+  //   （weight0≤2.0、峰值 2.14），旧阈值 7/5 是按手工模拟值定的，线上一年 0 次自然晋升、
+  //   新记录当天全沉。阈值跟数据走：晋升线 1.6、沉没线 0.8（滞回 1.36）。
+  longMinW: 1.6,        // 晋升门槛（对齐真实 W 分布头部）
+  hysteresis: 0.85,     // 掉出长期门槛 = 1.6 × 0.85 = 1.36
   minAgeDays: 0.5,      // 入库半天内不晋升
-  flashThreshold: 0.8,  // 入库时 I 或 A ≥ 此值 → 突发事件，直接 long（不等半天）
+  flashThreshold: 0.8,  // 入库时 I 或 A ≥ 此值 → 突发事件直通长期（一次性，见 promotedBy）
+  promoteGraceDays: 7,  // 晋升适应期：N 天内不判 W 掉出（防 W 在掉出线附近抖动）
   longSilenceDays: 30,  // 长期层连续 N 天没被想起 → 退回感时层（永久记忆除外）
-  sinkW: 5.0,           // 感时层 W < 此值 → 沉入量子层（细节淡忘、语义保留）
+  silenceDecay: 0.8,    // 沉默降级同时轻压 W（×0.8）：降级即降权，堵死「掉出→W没变→再晋升」循环
+  sinkW: 0.8,           // 感时层 W < 此值 → 沉入量子层（细节淡忘、语义保留）
   floatDays: 2.0,       // 量子层沉下去的记忆，N 天内被重新想起 → 浮回感时（细节恢复）
   quantumDecayFactor: 0.8, // 量子层衰减乘子（比感时慢——只剩语义，可衰的很少）
   archiveMaxW: 0.3,     // 量子层 W < 此值 → 归档（与 memory-tier 对齐，归档不删）
+  stagingCeilMult: 2.0, // 感时层重放上限 = min(weight0 × 此值, longCeil)：睡眠巩固能把 W 爬过晋升线
   satiationInTimeline: true, // 新颖度进时间线：satiation 低（腻了）→ 出口②的天数缩短
   longCeilRatio: 0.97,  // 长期层重放上限 = wMax × 0.97
 });
@@ -45,11 +51,14 @@ export function normalizeStageConfig(input) {
     hysteresis: Math.min(1, Math.max(0.5, num(raw.hysteresis, d.hysteresis))),
     minAgeDays: Math.max(0, num(raw.minAgeDays, d.minAgeDays)),
     flashThreshold: Math.min(1, Math.max(0, num(raw.flashThreshold, d.flashThreshold))),
+    promoteGraceDays: Math.max(0, num(raw.promoteGraceDays, d.promoteGraceDays)),
     longSilenceDays: Math.max(1, num(raw.longSilenceDays, d.longSilenceDays)),
+    silenceDecay: Math.min(1, Math.max(0.1, num(raw.silenceDecay, d.silenceDecay))),
     sinkW: Math.max(0, Math.min(10, num(raw.sinkW, d.sinkW))),
     floatDays: Math.max(0.5, num(raw.floatDays, d.floatDays)),
     quantumDecayFactor: Math.min(1, Math.max(0.05, num(raw.quantumDecayFactor, d.quantumDecayFactor))),
     archiveMaxW: Math.max(0, Math.min(10, num(raw.archiveMaxW, d.archiveMaxW))),
+    stagingCeilMult: Math.max(0.5, Math.min(10, num(raw.stagingCeilMult, d.stagingCeilMult))),
     satiationInTimeline: raw.satiationInTimeline !== false,
     longCeilRatio: Math.min(1, Math.max(0.5, num(raw.longCeilRatio, d.longCeilRatio))),
   };
@@ -128,8 +137,12 @@ export function resolveStage(record, { ageDays, now, cfg } = {}) {
     return { stage: 'quantum', reason: 'hold', changed: false, from };
   }
 
-  // 快速入口：突发事件（I/A 高）不等半天
-  if (from === 'staging' && isFlash(record, c)) return settle(from, 'long', 'flash');
+  // 快速入口：突发事件（I/A 高）直通长期，一生只走一次（promotedBy='flash' 防抖）——
+  //   eIntensity 是永久字段，不设一次性就会「掉出→isFlash 又拉回」永远 ping-pong
+  //   （PC 端一年仿真观测到 1.4 万次晋升抖动的根源之一）。
+  if (from === 'staging' && isFlash(record, c) && record?.promotedBy !== 'flash') {
+    return settle(from, 'long', 'flash');
+  }
 
   // 感时层：先判沉没（W 低 → 模糊化），再判晋升
   if (from === 'staging') {
@@ -139,9 +152,17 @@ export function resolveStage(record, { ageDays, now, cfg } = {}) {
   }
 
   // from === 'long'
+  // 晋升适应期：刚晋升的记忆先站稳 N 天，W 掉出判定暂缓（防 W 在掉出线附近抖动；
+  //   沉默 30 天线在适应期外，天然不冲突）。
+  const promotedAt = Number(record?.promotedAt) || 0;
+  if (promotedAt > 0 && (now ?? Date.now()) - promotedAt < c.promoteGraceDays * 86_400_000) {
+    return { stage: 'long', reason: 'grace', changed: false, from };
+  }
   // 出口①：W 跌破滞回线 → 回感时（不是直接归档，感时是枢纽）
   if (w < c.longMinW * c.hysteresis) return settle(from, 'staging', 'w<downW');
   // 出口②：连续 N 天没被想起。satiation 低（腻了）门槛缩短。
+  //   沉默降级同时会轻压 W（refreshMemoryStages 的 silenceDecay）——只降 stage 不降 W
+  //   会让规则下一跳又把它拉回来，形成掉出-晋升循环。
   if (age >= silenceLimitDays(record, c)) return settle(from, 'staging', 'silence');
   return { stage: 'long', reason: 'hold', changed: false, from };
 }
@@ -164,9 +185,13 @@ function isPermanent(record) {
 }
 
 /**
- * 睡眠重放上限：staging 卡 weight0（固有重要度），long 卡 wMax×ceilRatio。
- * quantum / archive 不重放：重放是「固化」，沉下去的模糊记忆不再固化——浮回感时才有资格。
- * 老数据无 weight0 时退回 wMax × replayCeilRatio（与旧行为一致）。
+ * 睡眠重放上限：
+ *   staging 卡 min(weight0 × stagingCeilMult(2), longCeil)——PC 端一年仿真发现 weight0≤2.0
+ *   是死上限时 W 永远爬不过晋升线（峰值 2.14 全是回冲攒的）；乘 2 让睡眠巩固真正参与晋升
+ *   （weight0=1.0 → 能爬到 2.0，跨过 longMinW=1.6）。
+ *   long 卡 wMax×ceilRatio。
+ *   quantum / archive 不重放：重放是「固化」，沉下去的模糊记忆不再固化——浮回感时才有资格。
+ *   老数据无 weight0 时退回 wMax × replayCeilRatio（与旧行为一致）。
  */
 export function replayCeilingFor(record, wMax = 10, cfg = DEFAULT_STAGE_CONFIG) {
   const c = normalizeStageConfig(cfg);
@@ -174,7 +199,8 @@ export function replayCeilingFor(record, wMax = 10, cfg = DEFAULT_STAGE_CONFIG) 
   if (stage === 'long') return wMax * c.longCeilRatio;
   if (stage === 'quantum' || stage === 'archive') return 0;
   const w0 = num(record?.weight0, NaN);
-  return Number.isFinite(w0) ? Math.min(w0, wMax) : NaN;
+  if (!Number.isFinite(w0)) return NaN;
+  return Math.min(w0 * c.stagingCeilMult, wMax * c.longCeilRatio);
 }
 
 /**
