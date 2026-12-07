@@ -39,7 +39,7 @@ import { DEFAULT_ASSOC_CONFIG, normalizeAssocConfig, normalizeAssocList, buildAs
 import { DEFAULT_SCHEMA_CONFIG, normalizeSchemaConfig, normalizeSchemaList, refreshSchemas, renderSchemaBlock, filterSchemasByVisible } from './schema.js?rev=20261207-v17';
 import { DEFAULT_SATIATION, DEFAULT_PEAK_END, DEFAULT_SPACING, normalizeSatiation, normalizePeakEnd, normalizeSpacing, satiationFactor, peakEndBoost, spacingBoost, W_MAX, distinctLabelDays, applySatiationScale } from './weight-effects.js?rev=20261207-v17';
 // [localpatch:memory-stage] 分层状态机：感时→长期→归档，W 与时间线驱动升降（纯函数，写回由 refreshMemoryStages 做）。
-import { settleCardStages, normalizeStageConfig, stageOf, DEFAULT_STAGE_CONFIG, MEMORY_STAGES } from './memory-stage.js?rev=20261207-v17';
+import { settleCardStages, demotionNotices, normalizeStageConfig, stageOf, DEFAULT_STAGE_CONFIG, MEMORY_STAGES } from './memory-stage.js?rev=20261207-v17';
 // [localpatch:liking-feedback] 好感维度反哺（大纲 §16 v6 通路①④⑤）。
 import { DEFAULT_LIKING_CONFIG, normalizeLikingConfig, likingIndex, netOf, retrievalFactor, suppressionScale, weightDelta, recalledValence } from './liking.js?rev=20261207-v17';
 // [localpatch:forgetting-curve] W 连续值驱动的遗忘（设计文档 §4.5/§6）：2026-12-01 用户拍板接管，默认开；只接管 weight 与淡化状态
@@ -1424,6 +1424,9 @@ function normalizeRecord(item) {
     forgetState: ['active', 'fading', 'forgotten', 'unconscious'].includes(raw.forgetState) ? raw.forgetState : 'active',
     // [localpatch:memory-stage] 必须进白名单，否则读盘时被吞、下次 stageOf 又按 W 推断（satiationScale 踩过同款坑）。
     stage: ['staging', 'long', 'quantum', 'archive'].includes(raw.stage) ? raw.stage : 'staging',
+    // [localpatch:memory-stage-keep] 主动保留记账：keepCount 整数、keepAt 数值，读盘不丢。
+    keepCount: Math.max(0, Math.floor(Number(raw.keepCount) || 0)),
+    keepAt: Number(raw.keepAt) > 0 ? Number(raw.keepAt) : 0,
     // [localpatch:extinction] 上次「消退/重巩固」改 Vn 的时间（白名单漏了会在存盘往返被抹掉）。
     extinctionAt: raw.extinctionAt && Number.isFinite(Date.parse(raw.extinctionAt)) ? iso(Date.parse(raw.extinctionAt)) : '',
     // [localpatch:extinction-revival] 被「安全地、真正地」提起过几次（无意识层的出口计数）。
@@ -3859,7 +3862,7 @@ export function refreshMemoryStages(card, config = {}, now = Date.now()) {
   const cfg = normalizeMemoryCardConfig(config);
   const sc = cfg.stage ?? DEFAULT_STAGE_CONFIG;
   if (sc.enabled !== true) {
-    return { changed: 0, promoted: 0, demoted: 0, counts: null, enabled: false, skipped: true };
+    return { changed: 0, promoted: 0, demoted: 0, notices: [], counts: null, enabled: false, skipped: true };
   }
   const { changed, counts } = settleCardStages(card, { now, cfg: sc });
   let promoted = 0;
@@ -3869,11 +3872,40 @@ export function refreshMemoryStages(card, config = {}, now = Date.now()) {
     else if (item.to === 'staging') { demoted += 1; delete item.record.promotedAt; }
     item.record.stage = item.to;
   }
+  // [localpatch:memory-stage-notice] 掉层提示：只在掉出的那一跳产生，供认知层决定要不要主动保留。
+  const notices = demotionNotices(changed);
   // 顺带把没变的记录补上 stage 字段（老数据首次开启时落盘，之后不再每跳写）
   for (const record of card?.records || []) {
     if (!MEMORY_STAGES.includes(String(record?.stage ?? ''))) record.stage = stageOf(record);
   }
-  return { changed: changed.length, promoted, demoted, counts, enabled: true, skipped: false };
+  return { changed: changed.length, promoted, demoted, notices, counts, enabled: true, skipped: false };
+}
+
+/**
+ * [localpatch:memory-stage-keep] 主动保留（意志 → 记忆的反哺通路，2026-12-07 用户提）：
+ * 掉层提示给了她「正在变模糊」的清单，她对想留住的记忆主动想一遍——
+ *   · W += boost（默认 1，封顶 W_MAX）；
+ *   · lastSeenAt = now（主动想起 = 复习，沉默钟归零——出口②不触发）；
+ *   · keepCount/keepAt 记账（她主动留过几次，可审计）；
+ *   · 量子层的记忆浮回感时（细节从场景数据文件回来）。
+ * 不改衰减速度：想留住就得隔一阵子再 keep，跟人复习一样，没有一劳永逸。
+ * @returns {{ kept: boolean, id, from, to?, weight, keepCount }}
+ */
+export function keepMemoryRecord(card, recordId, { boost = 1, now = Date.now() } = {}) {
+  const id = recordId ?? null;
+  const list = card?.records || [];
+  const rec = list.find((r) => r?.id === id) ?? null;
+  if (!rec) return { kept: false, id, weight: 0, keepCount: 0 };
+  const wMax = W_MAX;
+  const before = Math.max(0, Number(rec.weight) || 0);
+  const wNow = Math.min(wMax, Math.round((before + Math.max(0, Number(boost) || 1)) * 1000) / 1000);
+  rec.weight = wNow;
+  rec.lastSeenAt = now;
+  rec.keepCount = (Number(rec.keepCount) || 0) + 1;
+  rec.keepAt = now;
+  const from = stageOf(rec);
+  if (from === 'quantum') rec.stage = 'staging'; // 主动想起来 → 细节浮回感时
+  return { kept: true, id, from, to: rec.stage, weight: wNow, keepCount: rec.keepCount };
 }
 
 export function refreshForgetting(card, config = {}, now = Date.now()) {

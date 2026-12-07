@@ -3,10 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   MEMORY_STAGES, DEFAULT_STAGE_CONFIG, normalizeStageConfig, stageOf, silenceAgeDays,
-  effectiveAgeDays, resolveStage, replayCeilingFor, settleCardStages,
+  effectiveAgeDays, resolveStage, replayCeilingFor, settleCardStages, demotionNotices,
 } from '../src/memory-stage.js';
 import { decayWeight } from '../src/forgetting-curve.js';
-import { createEmptyCard, addMemoryRecord, refreshMemoryStages, refreshForgetting, normalizeMemoryCardConfig } from '../src/memory-card.js';
+import { createEmptyCard, addMemoryRecord, refreshMemoryStages, refreshForgetting, normalizeMemoryCardConfig, keepMemoryRecord } from '../src/memory-card.js';
 import { sleepConsolidate } from '../src/memory-consolidation.js';
 
 const DAY = 86_400_000;
@@ -217,3 +217,32 @@ function refreshForgettingDay(card, cfg, now) {
   const r = refreshForgetting(card, cfg, now);
   return r;
 }
+
+test('掉层提示 + 主动保留：掉出那一刻有 notice；她 keep 一条记忆 +1 并浮起', () => {
+  const card = { records: [
+    rec({ id: 'x1', weight: 9.5, stage: 'long', lastSeenAt: NOW - 40 * DAY }),
+    rec({ id: 'x2', weight: 8.0, stage: 'staging', lastSeenAt: NOW - 40 * DAY }),
+  ] };
+  const { changed } = settleCardStages(card, { now: NOW, cfg: ON });
+  const notices = demotionNotices(changed);
+  assert.ok(notices.length >= 1, '掉层有提示');
+  assert.equal(notices[0].id, 'x1');
+  assert.equal(notices[0].to, 'staging', '长期掉出 → 提示从 long 到 staging');
+  assert.ok('weight' in notices[0], '提示带当时 W');
+  assert.ok(!('record' in notices[0]), '快照不含 record 引用');
+
+  // 主动保留：量子层的记忆，keep +1 浮回感时
+  const card2 = { records: [rec({ id: 'q1', weight: 3.0, stage: 'quantum', lastSeenAt: NOW - 10 * DAY })] };
+  const r = keepMemoryRecord(card2, 'q1', { boost: 1, now: NOW });
+  assert.equal(r.kept, true);
+  assert.equal(r.from, 'quantum');
+  assert.equal(card2.records[0].stage, 'staging', '量子层 keep 后浮回感时');
+  assert.ok(card2.records[0].weight > 3.0, 'W +1');
+  assert.equal(card2.records[0].keepCount, 1, 'keepCount 记账');
+  assert.equal(card2.records[0].lastSeenAt, NOW, '沉默钟归零（主动想起=复习）');
+  // 不存在的 id：kept=false 不炸
+  assert.equal(keepMemoryRecord(card2, 'nope', {}).kept, false);
+  // keep 不封顶越界
+  keepMemoryRecord(card2, 'q1', { boost: 99, now: NOW });
+  assert.ok(card2.records[0].weight <= 10, '封顶 W_MAX=10');
+});

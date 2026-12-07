@@ -191,3 +191,26 @@ export function settleCardStages(card, { now = Date.now(), cfg } = {}) {
   }
   return { changed, counts };
 }
+
+/**
+ * [localpatch:memory-stage-notice] 掉层提示快照：从 changed 提取轻量通知（不含 record 引用，
+ * 防大对象进 maintain 返回值）。掉出那一刻一次性产生（stage 已变，下一跳就是 hold，天然不刷屏）。
+ * 消费端：bridge 把它注入认知块「你注意到这些事正在变模糊」→ 她可以主动 keepMemoryRecord 保留。
+ */
+export function demotionNotices(changed, { maxChars = 40, maxItems = 8 } = {}) {
+  const notices = [];
+  for (const item of changed || []) {
+    if (item.to === 'long') continue; // 晋升不是提示对象，只有往下掉才提示
+    const rec = item.record ?? {};
+    notices.push({
+      id: rec.id ?? null,
+      gist: String(rec.gist ?? rec.text ?? '').trim().slice(0, maxChars),
+      from: item.from,
+      to: item.to,
+      reason: item.reason,
+      weight: Math.round((num(rec.weight, 0)) * 100) / 100,
+    });
+    if (notices.length >= maxItems) break;
+  }
+  return notices;
+}
