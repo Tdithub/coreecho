@@ -3,6 +3,7 @@
 // 而 counts 必须走完**全部**记录——用 break 提前结束会悄悄把计数截断（2026-12-07 自查抓到的）。
 import assert from 'node:assert/strict';
 import { diffStageDemotions, stageCountsOf } from '../plugins/coreecho/lib/memory-card.js';
+import { refreshMemoryStages } from '../core/memory-card.js';
 
 const rec = (id, stage, gist = `记事 ${id}`, weight = 1) => ({ id, stage, gist, weight });
 const card = (...records) => ({ records });
@@ -62,4 +63,30 @@ const card = (...records) => ({ records });
   assert.deepEqual(stageCountsOf({ records: [null, {}, { id: 'x' }] }).staging, 3, '缺 stage 且低权重一律按 staging 兜底（null/{} 也算一条）');
 }
 
-console.log('✅ test-memory-stage-demotions 全过（6 组）');
+// 7) [localpatch:stage-notices-out] 维护必须把 core 的掉层明细原样放出来（观测落盘/认知块都吃这份，
+//    插件侧不再自己按前后卡 diff 猜 reason）。这里直接跑 refreshMemoryStages，钉住返回值形状。
+{
+  const day = 86_400_000;
+  const old = new Date(Date.now() - 5 * day).toISOString();
+  const live = { records: [{ id: 'j', gist: '楼下的猫', stage: 'staging', weight: 0.5, createdAt: old, lastSeenAt: old }] };
+  const stamp = refreshMemoryStages(live, { stage: { enabled: true } });
+  assert.equal(stamp.enabled, true);
+  assert.equal(stamp.notices.length, 1, '开启分层后必须产出掉层明细');
+  assert.equal(stamp.notices[0].id, 'j');
+  assert.equal(stamp.notices[0].from, 'staging');
+  assert.equal(stamp.notices[0].to, 'quantum');
+  assert.equal(stamp.notices[0].reason, 'sink', 'reason 必须是 core 的真实掉层原因');
+  assert.equal(stamp.notices[0].weight, 0.5);
+  assert.ok(stamp.notices[0].gist.length <= 40);
+  assert.equal(live.records[0].stage, 'quantum', '结算要写回 stage');
+  assert.equal(stamp.counts.quantum, 1);
+
+  // 默认关（enabled:false）：不写 stage、不给提示——行为与旧版一致
+  const off = { records: [{ id: 'k', gist: '旧事', stage: 'staging', weight: 0.5, createdAt: old, lastSeenAt: old }] };
+  const offStamp = refreshMemoryStages(off, { stage: { enabled: false } });
+  assert.equal(offStamp.enabled, false);
+  assert.equal(offStamp.notices.length, 0);
+  assert.equal(off.records[0].stage, 'staging', '没开分层就不许动 stage 字段');
+}
+
+console.log('✅ test-memory-stage-demotions 全过（7 组）');

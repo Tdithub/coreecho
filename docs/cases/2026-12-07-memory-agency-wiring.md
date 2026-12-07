@@ -154,3 +154,43 @@
 - **工作区纪律**：本轮改动落在**主工作区 `main` 分支**（本地没有 `dev`，只有 `main` / `origin/main` /
   `backup-local-1812`；开工前 114 个脏文件经脚本核验**全部属本轮**——要么在白名单里，要么 diff 只有 `?rev=`），
   已提交为 `215bb9e`（114 文件 +1006/−362）。
+
+## 接续 2026-12-08：掉层观测接成事件流 + 四层分层点火
+
+**现象**：3b 的掉层提示只能显示「上一轮快照」——每 60 秒维护一次覆盖一份 JSON，她掉过什么、掉了多少次、
+第一波历史欠账和第二天稳态的差别全被下一次覆盖冲掉；而且插件侧是拿「维护前/维护后两张卡」自己 diff，
+拿不到 core 的 `reason`（沉默降级 / W 跌破滞回线 / 沉没 / 归档，四条规则四种含义）。
+
+**根因**：`refreshMemoryStages` 内部已经用 `demotionNotices` 产出了带 reason 的明细
+（`{id,gist,from,to,reason,weight}`），但 `maintainMemoryCard` 的返回值 `stage` 段只放数字
+（changed/promoted/demoted/counts），明细被就地丢弃；插件只好复算，口径就分叉了。
+
+**修法**（三处，缺一不可）：
+1. `core/memory-card.js` 维护返回值 `stage` 段加 `notices: stageStamp.notices ?? []`（一行 + 注释）——明细有了唯一出口；
+2. 插件 `plugins/coreecho/lib/memory-card.js`：优先吃 `result.stage.notices`，落 `stage-demotions.jsonl`
+   （append-only、一条事件一行、字段 `{v,at,id,gist,from,to,reason,weight}`、1MB 滚动 `.1`、0600、写失败只 warn）；
+   只有 core 还是旧模块缓存（拿不到 notices）时才退回 `diffStageDemotions`，并把 reason 标 `unknown`——不装懂；
+3. 桥接 `src/bridge.js#readStageDemotions` 改读 jsonl 尾部 64KB、取最近 8 条（不把整份历史读进内存）。
+
+**爆炸半径**：core 改一行 → 必须全仓 bump `?rev=`（103 文件/351 处，`20261208-v3`），否则宿主模块缓存
+/插件热重载会拿旧 core；插件侧写文件失败不影响维护主流程（观察档），错误挂 `result.stageNoticesError`；
+桥接读不到就返回 null，认知块少一段，绝不阻塞唤醒。不碰用户数据（只追加观测文件）。
+
+**取舍**：A) core 放 notices（选它）——单一事实源，reason 不用猜，代价是一次全仓 rev bump；
+B) 插件按 from→to 反推 reason（`long→staging`=silence、`staging→quantum`=sink…）——省一次 bump，
+但规则一改就悄悄错，且永远说不出 `w<downW` 和 `silence` 的区别，拒绝。
+
+**验证**：
+- `node scripts/test-memory-stage-demotions.mjs` → 7 组全过（新增第 7 组：`refreshMemoryStages` 开启时
+  `notices[0].reason === 'sink'`、写回 `stage`；关闭时不动 `stage`、不给提示）；
+- `node scripts/test-memory-card-act.mjs` → 钉住「优先吃 notices / 落 jsonl / 带 reason / 必须 append」；
+- `node scripts/test-core-rev-sync.mjs` → 全仓同值 `20261208-v3`；
+- `npm run test:audit` → 299/313 passed、13 条环境跳过、**1 条既有失败**（`test-memory-card-throttle.mjs`
+  「跨日刷新不应伪报记忆内容变更」——已 `git stash` 在 HEAD 上复现，与本次改动无关，另案）。
+
+**回滚**：`memoryCard.stage.enabled=false` 即退回旧行为（不写 stage、不产 notices、认知块少两段）；
+代码侧 revert 本提交即可，jsonl 观测文件留着无害。
+
+**残余**：① 第一波 demotions 会集中（历史欠账一次结算），第三天才能判断是否稳定；
+② 她的对话内「留住/放下」工具仍未接（模型侧没有写卡工具，现在只有面板/HTTP 入口）；
+③ throttle 那条既有失败待查。

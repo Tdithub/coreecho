@@ -16,9 +16,9 @@ import path from 'node:path';
 import { BACKUP_DIR, QQ_CONFIG, QQ_STATE_DIR, STATE_DIR, maskPath } from './paths.js';
 import {
   activeMemoryPaths, activePlatformStateDir,
-} from '../../../src/character-persona.js?rev=20261208-v2';
+} from '../../../src/character-persona.js?rev=20261208-v3';
 // [localpatch:self-model] 伙伴「自我」shadow：tick 里算一份（只算不注入），落观测行看「她对自己的认知」。
-import { buildSelfModel } from '../../../src/self-model.js?rev=20261208-v2';
+import { buildSelfModel } from '../../../src/self-model.js?rev=20261208-v3';
 import { backupFile, listBackups, readJson, readUnified, writeJsonAtomic, writeTextAtomic } from './store.js';
 import {
   DEFAULT_MEMORY_CARD_CONFIG, addManualMemory, archiveDecayedToFull, clearFirstMeeting,
@@ -26,19 +26,19 @@ import {
   markOwnerNotified, memoryCardStatus, mergeMemories, normalizeMemoryCardConfig,
   readAllFullRecords, recallFullMemory, refreshInitialState, renderFullMemoryCard, renderMemoryCard,
   saveFullMemoryCard, saveMemoryCardOutputs, shouldNotifyOwner,
-} from '../../../core/index.js?rev=20261208-v2';
-import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.js?rev=20261208-v2';
-import { readMoodValence } from '../../../core/index.js?rev=20261208-v2';
-import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261208-v2';
-import { mineUserEntries } from '../../../src/user-model-miner.js?rev=20261208-v2';
-import { diaryImpulse, diaryPromptHint } from '../../../src/diary.js?rev=20261208-v2';
-import { emergencyState } from '../../../src/emergency-switch.js?rev=20261208-v2';
-import { recentDegradations } from '../../../src/degradation-log.js?rev=20261208-v2';
-import { orchestrateMemory, securityRecordFilter, tierRecordFilter } from '../../../src/memory-orchestration.js?rev=20261208-v2';
+} from '../../../core/index.js?rev=20261208-v3';
+import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.js?rev=20261208-v3';
+import { readMoodValence } from '../../../core/index.js?rev=20261208-v3';
+import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261208-v3';
+import { mineUserEntries } from '../../../src/user-model-miner.js?rev=20261208-v3';
+import { diaryImpulse, diaryPromptHint } from '../../../src/diary.js?rev=20261208-v3';
+import { emergencyState } from '../../../src/emergency-switch.js?rev=20261208-v3';
+import { recentDegradations } from '../../../src/degradation-log.js?rev=20261208-v3';
+import { orchestrateMemory, securityRecordFilter, tierRecordFilter } from '../../../src/memory-orchestration.js?rev=20261208-v3';
 // [localpatch:memory-stage-keep] 记忆自主权（keep / letGo）与分层盘点：一律走 core/index.js 门面
 // （直连 src/memory-*.js 会被 test-core-rev-sync 判为跨层裸 import）。
-import { keepMemoryRecord, letGoMemoryRecord } from '../../../core/index.js?rev=20261208-v2';
-import { stageInventory, stageOf } from '../../../core/index.js?rev=20261208-v2';
+import { keepMemoryRecord, letGoMemoryRecord } from '../../../core/index.js?rev=20261208-v3';
+import { stageInventory, stageOf } from '../../../core/index.js?rev=20261208-v3';
 import { createCoreRuntime } from '../../../runtime/index.js';
 import { DSH_HOME } from './paths.js';
 
@@ -582,6 +582,46 @@ export function stageCountsOf(card) {
 }
 
 /**
+ * [localpatch:memory-stage-obs] 掉层观测落盘（2026-12-08 用户定：jsonl append，同 ops-log 纪律）。
+ *
+ * 为什么是 append 而不是每轮覆盖快照：被覆盖的快照只有「现在」——她掉过什么、掉了多少次、
+ * 第一波欠账跟第二天稳态的差别，全都会被下一次维护冲掉。append 才有序列。
+ * 每行一条事件，字段就是认知块要显示的那几样：{id, gist, from, to, reason, weight} + 时间戳。
+ *
+ * 边界（同 appendForgettingShadow）：① 只写结构摘要（id + ≤40 字 gist），不写记忆正文；
+ * ② 1MB 滚动成 .1（留一代，够复盘一轮）；③ 写失败只 warn 不抛 —— 观察档不许影响维护主流程。
+ */
+function appendStageDemotions(notices, now) {
+  if (!Array.isArray(notices) || notices.length === 0) return 0;
+  const file = path.join(pathsNow().dir, 'stage-demotions.jsonl');
+  const at = new Date(now).toISOString();
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    try {
+      if (fs.statSync(file).size > 1024 * 1024) {
+        try { fs.rmSync(`${file}.1`, { force: true }); } catch {}
+        fs.renameSync(file, `${file}.1`);
+      }
+    } catch {}
+    const rows = notices.map((n) => JSON.stringify({
+      v: 1,
+      at,
+      id: n?.id ?? null,
+      gist: String(n?.gist ?? '').trim().slice(0, 40),
+      from: n?.from ?? '',
+      to: n?.to ?? '',
+      reason: String(n?.reason ?? ''),
+      weight: Math.round((Number(n?.weight) || 0) * 100) / 100,
+    }));
+    fs.appendFileSync(file, `${rows.join('\n')}\n`, { encoding: 'utf8', mode: 0o600 });
+    return rows.length;
+  } catch (e) {
+    console.warn('[memory-stage-obs] 掉层观测写入失败（已忽略）：', e?.message ?? e);
+    return 0;
+  }
+}
+
+/**
  * [localpatch:self-model] 伙伴「自我」shadow 观测：一天一行，只记聚合 + 摘要，不记正文。
  * 边界同 forgetting-shadow：① 只写结构摘要（世界观/价值观/状态），不写记忆正文；② 1MB 滚动 .1；
  * ③ 写失败只记日志不抛（观察档不影响维护主流程）。
@@ -752,14 +792,17 @@ export function runMemoryCardMaintenance({ forceDecay = false, config = memoryCa
     if (tick.errors?.affect) result.affectError = tick.errors.affect;
     if (tick.errors?.save) result.saveError = tick.errors.save;
     promptCache = new Map();
-    // [localpatch:memory-stage-keep] 掉层提示（3b 的「读」侧）：写一份给桥接进程看的快照。
-    //   桥接是另一个进程、只认文件，所以必须先落盘再注入认知块；写失败不能挂掉维护主流程，
-    //   但要把错误挂在结果上（失败必须可见，不许静默）。
+    // [localpatch:memory-stage-keep] 掉层观测（3b 的「读」侧）：落盘给桥接进程看的 jsonl。
+    //   纪律同 ops-log / forgetting-shadow：append-only、一条事件一行、1MB 滚动 .1、0600、
+    //   写失败只记日志不抛（观察档不许挂维护主流程），但错误要挂在 result 上（失败必须可见）。
+    //   数据源是 core 新放出来的 result.stage.notices（带 reason，白名单见 core/memory-card.js 的 stage 段）；
+    //   只有 core 还是旧模块（拿不到 notices）时才退回 diffStageDemotions，并把 reason 标成 unknown 以免骗人。
     try {
       const stageSnapshot = diffStageDemotions(before, result.card);
-      writeTextAtomic(path.join(pathsNow().dir, 'stage-demotions.json'),
-        `${JSON.stringify({ version: 1, updatedAt: new Date(now).toISOString(), ...stageSnapshot }, null, 2)}\n`);
-      result.stageNotices = stageSnapshot.notices;
+      const fromCore = Array.isArray(result.stage?.notices) ? result.stage.notices : null;
+      const notices = fromCore ?? stageSnapshot.notices.map((n) => ({ ...n, reason: 'unknown' }));
+      appendStageDemotions(notices, now);
+      result.stageNotices = notices;
       result.stageCounts = stageSnapshot.counts;
     } catch (e) {
       result.stageNoticesError = String(e?.message ?? e);

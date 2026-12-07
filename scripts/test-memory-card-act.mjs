@@ -1,4 +1,4 @@
-﻿// 记忆卡手动操作：toast 文案不能阻断 reload；禁止再引用不存在的 item。
+// 记忆卡手动操作：toast 文案不能阻断 reload；禁止再引用不存在的 item。
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -33,9 +33,15 @@ assert.ok(cardSrc.includes('letGoMemoryRecord(card,'), 'let-go 必须走核心 l
 assert.ok(cardSrc.includes("action === 'inventory'"), 'act 通道必须支持 inventory（盘点）');
 assert.ok(cardSrc.includes('stageInventory(card,'), '盘点必须走核心 stageInventory');
 assert.ok(cardSrc.includes("code: 'MEMORY_NOT_FOUND'"), 'keep/let-go 找不到记录必须有 code');
-// 3b：维护完必须把掉层快照落盘（桥接是另一个进程，只认文件）
-assert.ok(cardSrc.includes('diffStageDemotions('), '维护里必须复算掉层差（核心 notices 没上传出返回值）');
-assert.ok(cardSrc.includes("'stage-demotions.json'"), '掉层快照必须落到 stage-demotions.json 给桥接读');
+// 3b：维护完必须把掉层事件落盘（桥接是另一个进程，只认文件）。2026-12-08 改为 jsonl append：
+// 被覆盖的快照只有「现在」，序列（第一波欠账 vs 第二天稳态）就丢了。
+assert.ok(cardSrc.includes('result.stage?.notices'), '维护必须优先吃 core 放出的 stage.notices（带 reason）');
+assert.ok(cardSrc.includes('diffStageDemotions('), '旧 core 兜底：拿不到 notices 时退回前后卡 diff');
+assert.ok(cardSrc.includes("'stage-demotions.jsonl'"), '掉层观测必须落 stage-demotions.jsonl 给桥接读');
+assert.ok(cardSrc.includes("reason: String(n?.reason ?? '')"), '每条事件必须带 reason（core 的掉层原因）');
+assert.ok(cardSrc.includes('fs.appendFileSync(file'), '必须 append 写入，不能每轮覆盖');
+const coreCardSrc = fs.readFileSync(path.resolve('core/memory-card.js'), 'utf8');
+assert.ok(coreCardSrc.includes('notices: stageStamp.notices ?? []'), 'core 必须把掉层明细放进维护返回值');
 const routerSrc = fs.readFileSync(path.resolve('plugins/coreecho/lib/index.js'), 'utf8');
 assert.ok(routerSrc.includes("'keep', 'let-go', 'inventory'"), 'HTTP 路由必须放行 keep/let-go/inventory');
 assert.ok(routerSrc.includes("if (action === 'inventory') { json(res, 200, result); return; }"), '盘点要原样返回清单，不塞整份快照');
@@ -43,7 +49,9 @@ const cogSrc = fs.readFileSync(path.resolve('src/bridge/cognition-line.js'), 'ut
 assert.ok(cogSrc.includes("parts.push(`一直记得："), '认知块必须能注入长期层盘点');
 assert.ok(cogSrc.includes("parts.push(`正在变模糊："), '认知块必须能注入掉层提示');
 const bridgeSrc = fs.readFileSync(path.resolve('src/bridge.js'), 'utf8');
-assert.ok(bridgeSrc.includes('function readStageDemotions()'), '桥接必须读 stage-demotions.json');
+assert.ok(bridgeSrc.includes('function readStageDemotions()'), '桥接必须读掉层观测文件');
+assert.ok(bridgeSrc.includes("'stage-demotions.jsonl'"), '桥接读的必须是 jsonl（append 出来的那份）');
+assert.ok(bridgeSrc.includes('stat.size - take'), 'jsonl 必须只读尾部（别把整份历史读进内存）');
 assert.ok(bridgeSrc.includes('stageInventory,'), '桥接必须把 stageInventory 注入 cognition-line');
 const harnessSrc = fs.readFileSync(path.resolve('scripts/audit-bridge-harness.mjs'), 'utf8');
 assert.ok(harnessSrc.includes('...memoryStage,'), 'harness 必须注入 memoryStage（否则 stageInventory ReferenceError）');
