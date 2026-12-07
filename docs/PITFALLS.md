@@ -4950,3 +4950,18 @@ node scripts/qq-image-mcp/server.mjs --onebot-selftest     # 选中 onebot_23005
 
 **怎么预防**：① 任何「mtime 最新 = 权威」的配置挑选都要先问「同一目录里会不会有别人的同名文件」；② 占位符（`[图片]`/`[卡片消息]`/`[转发消息]`）一出现就要怀疑「真实内容有没有进提示词」；③ 工具返回 401 时，先看**用的是谁的令牌**，别急着怀疑服务端。
 
+
+## #156 · 新模块用了独立 `?rev=`（card1 / v16）：全仓同值是不变式，漂了 §4c 就红（2026-12-07）
+
+**症状**：给 `src/bridge/card-summary.js` 写 import 时顺手加了 `?rev=20261207-card1`（以为「新模块一个新 rev」更干净）。PC 端检查时 `scripts/test-core-rev-sync.mjs` 报漂移：全仓 254 处是 `20261206-v14`，我这处是 `card1`；历史上 `bridge.js` 还出现过 `v16` / `v7-v1` 两处漂移。
+
+**根因**：`core/*.js`（以及 `src/` 里带 rev 的模块）在 DSH 宿主进程里靠 `?rev=` 这个**缓存破坏后缀**保持模块级状态单实例（`memory-card.js` 的卡缓存、`attend-gate` 的节流计数都挂在模块级）。rev 不同 = 同一文件被加载成两个模块实例 = 状态分裂（计数器各算各的、缓存互不可见），而这种坏法**不报错**，只会表现为「数字对不上」。
+
+**修法**（PC 端已定，`scripts/bump-rev.mjs` 是单一真源）：
+1. **加新 import 时直接用当前全仓值**（现在 `20261206-v14`），不要自己编新串；
+2. 改了 `core/` 之后：`node scripts/bump-rev.mjs <新值>` 一次全仓 bump（替代手改 70+ 处），再 `node scripts/test-core-rev-sync.mjs` 复核；
+3. 只重启桥接不够——记忆维护跑在 **DSH 宿主进程**（`plugins/coreecho/lib/index.js` 的 timer），改 core 要 `plugin_manager set_plugin include:coreecho` 关再开触发插件重载。
+
+**怎么验证**：`node scripts/test-core-rev-sync.mjs` → `✅ 核心引用一致性通过`；`bump-rev.mjs` 跑完会打印剩余 rev 分布（应只剩一个值）。
+
+**怎么预防**：① 写 import 前先 `Select-String -Pattern "\?rev=" | Group-Object` 看当前值，别凭印象；② `privacy.js` 是无 rev 例外（脚本只动带 rev 的说明符）；③ 任何「新模块想用自己的 rev」的念头都是错的——rev 是**仓库级**缓存键，不是模块级版本号。
