@@ -126,6 +126,30 @@ console.log('## 4b. 插件对 core/index.js 门面的引用必须挂 ?rev=（否
     `插件门面 / src shim / core 内部 rev 全仓同值（实际 ${all.size} 种：${[...all].join(' | ') || '无'}）`);
 }
 
+console.log('## 4c. src 内部 import 也必须与 core 同 rev（防 src 侧漂移）');
+{
+  // 2026-12-07：发现 bridge.js 里 `./attend-gate.js?rev=v16`、`./bridge/config-read.js?rev=v7-v1`
+  // 两处漂移——旧测试只查 core 内部 + 插件门面，漏了 src→src。这里补上：src/*.js 里所有
+  // `from './X.js?rev='`（src 内部，./ 前缀；../core、../plugins 跨层由 §2/§4b 管）取值必须与 core 同值。
+  const srcInternalRevs = new Set();
+  const drift = [];
+  for (const f of fs.readdirSync(SRC).filter((x) => x.endsWith('.js'))) {
+    const full = path.join(SRC, f);
+    const lines = fs.readFileSync(full, 'utf8').split('\n');
+    lines.forEach((line, index) => {
+      for (const m of line.matchAll(/from\s+'(\.\/[^']+\.js)(\?rev=([^&']*))?'/g)) {
+        const [, spec, , rev = ''] = m;
+        if (!rev) { drift.push(`${f}:${index + 1} → ${spec}`); continue; }
+        srcInternalRevs.add(rev);
+      }
+    });
+  }
+  const coreRev = [...internalRevs][0] ?? null;
+  const off = coreRev ? [...srcInternalRevs].filter((r) => r !== coreRev) : [...srcInternalRevs];
+  ok(drift.length === 0, `src 内部 import 全部带 rev ${drift.length ? `（${drift.length} 条：${drift.slice(0, 5).join('; ')}）` : ''}`);
+  ok(off.length === 0, `src 内部 rev 与 core 同值${off.length ? `（漂移：${off.join(' | ')}）` : ''}`);
+}
+
 console.log('## 5. 提醒：改 core/*.js 之后要 bump 全局 rev 并重载插件');
 {
   const rev = [...new Set(srcImports.map((i) => i.rev).filter(Boolean))][0] ?? '(无)';

@@ -13,6 +13,8 @@ import { liking, likingByLabel, targetOf } from './liking.js?rev=20261206-v14';
 import { leanWithStance, deriveStanceFromPersona, composeDynamicStance } from './stance.js?rev=20261206-v14';
 
 const clamp01 = (v) => (Number.isFinite(Number(v)) ? Math.min(1, Math.max(0, Number(v))) : 0);
+// [localpatch:valence-consistency] 净效价口径统一走 liking.js 的 valenceNet（全仓唯一真相源）。
+import { valenceNet } from './liking.js?rev=20261206-v14';
 
 // ══════════════════════════════════════════════════════════════════════════
 // 知识（世界模型）：三元组 (subj, rel, obj) + 传递推理。图是本地纯计算（可证伪），
@@ -344,8 +346,7 @@ export function cognize(query, purpose, memories, V_cur, target = null, opts = {
 
   // ④ 综合倾向（决策）：回想净效价 + 对象好感 —— 所有目的都输出，不只 decide。
   const recalledNet = picked.length
-    ? picked.reduce((s, m) => s + clamp01(Number(m?.eValencePos ?? m?.vp) || 0)
-        - clamp01(Number(m?.eValenceNeg ?? m?.vn) || 0), 0)
+    ? picked.reduce((s, m) => s + valenceNet(m), 0)
     : 0;
   if (picked.length) {
     // [localpatch:liking-net-relationship] relationship 用净好感 net（只取正），

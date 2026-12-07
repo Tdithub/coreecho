@@ -39,6 +39,25 @@ export const DEFAULT_LIKING_CONFIG = Object.freeze({
 });
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const clamp01 = (v, fb = 0) => (Number.isFinite(Number(v)) ? clamp(Number(v), 0, 1) : fb);
+
+// [localpatch:valence-consistency] 单条记忆的效价/权重/置信度口径（全仓唯一真相源）。
+//   之前 aggregateValence 与 applyLikingFeedback 各写一份（靠注释「改一处两边同步」），
+//   recall-purpose / mind-model 又各写一份 clamp——抽成这几个导出函数，全仓只此一处。
+//   口径：w = weight（非负）；conf = confidence（缺省/空 → 1）；vp/vn = 双效价（0..1）；c = w·conf。
+export function recordValences(rec) {
+  const w = Number(rec?.weight) || 0;
+  const conf = (rec?.confidence === undefined || rec?.confidence === null || rec?.confidence === '')
+    ? 1 : clamp01(Number(rec.confidence));
+  const vp = clamp01(Number(rec?.eValencePos ?? rec?.vp) || 0);
+  const vn = clamp01(Number(rec?.eValenceNeg ?? rec?.vn) || 0);
+  return { w, conf, vp, vn, c: w * conf };
+}
+export function valencePos(rec) { return recordValences(rec).vp; }
+export function valenceNeg(rec) { return recordValences(rec).vn; }
+export function valenceNet(rec) { const r = recordValences(rec); return r.vp - r.vn; }
+export function confidenceOf(rec) { return recordValences(rec).conf; }
+export function weightOf(rec) { return recordValences(rec).w; }
 
 export function normalizeLikingConfig(input) {
   const d = DEFAULT_LIKING_CONFIG;
