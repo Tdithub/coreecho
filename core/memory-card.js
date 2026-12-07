@@ -1427,6 +1427,9 @@ function normalizeRecord(item) {
     // [localpatch:memory-stage-keep] 主动保留记账：keepCount 整数、keepAt 数值，读盘不丢。
     keepCount: Math.max(0, Math.floor(Number(raw.keepCount) || 0)),
     keepAt: Number(raw.keepAt) > 0 ? Number(raw.keepAt) : 0,
+    // [localpatch:memory-stage-letgo] 主动遗忘记账：放手与保留成对，都可审计。
+    letGoCount: Math.max(0, Math.floor(Number(raw.letGoCount) || 0)),
+    letGoAt: Number(raw.letGoAt) > 0 ? Number(raw.letGoAt) : 0,
     // [localpatch:extinction] 上次「消退/重巩固」改 Vn 的时间（白名单漏了会在存盘往返被抹掉）。
     extinctionAt: raw.extinctionAt && Number.isFinite(Date.parse(raw.extinctionAt)) ? iso(Date.parse(raw.extinctionAt)) : '',
     // [localpatch:extinction-revival] 被「安全地、真正地」提起过几次（无意识层的出口计数）。
@@ -3906,6 +3909,44 @@ export function keepMemoryRecord(card, recordId, { boost = 1, now = Date.now() }
   const from = stageOf(rec);
   if (from === 'quantum') rec.stage = 'staging'; // 主动想起来 → 细节浮回感时
   return { kept: true, id, from, to: rec.stage, weight: wNow, keepCount: rec.keepCount };
+}
+
+/**
+ * [localpatch:memory-stage-letgo] 主动遗忘（放手，2026-12-07 补「放」侧）：
+ * 「这件事我想放下了」——意志对记忆的处置权，与 keep（保留）成对。
+ *
+ * 三档放下（mode）：
+ *   sink（默认）：W 压到沉没线以下 → 下一跳 refreshMemoryStages 判沉量子——
+ *                细节不想了、语义留着，「大概知道有这么回事」；
+ *   suppress：   forgetState='unconscious' → 走现有压抑通道（intrude 还能闯入召回——
+ *                「不去想但没真忘」，适合吵架、不愉快这类她不想翻但没义务销毁的）；
+ *   archive：    stage='archive' → 彻底归档，不再进任何检索（真忘）。
+ *
+ * 三档都记 letGoCount/letGoAt（她主动放过几次、什么时候，可审计）。
+ * 意义：放手不是删除——记录还在卡里，只是不再主动想起；这也是与「容量淘汰」的区别
+ * （淘汰是系统行为，放手是她的意志）。
+ * @returns {{ letGo: boolean, id, mode, from, to?, note }}
+ */
+export function letGoMemoryRecord(card, recordId, { mode = 'sink', now = Date.now(), sinkBelow } = {}) {
+  const id = recordId ?? null;
+  const rec = (card?.records || []).find((r) => r?.id === id) ?? null;
+  if (!rec) return { letGo: false, id, mode, from: '', note: 'not-found' };
+  const from = stageOf(rec);
+  rec.letGoCount = (Number(rec.letGoCount) || 0) + 1;
+  rec.letGoAt = now;
+  if (mode === 'archive') {
+    rec.stage = 'archive';
+    return { letGo: true, id, mode, from, to: 'archive', note: 'archived' };
+  }
+  if (mode === 'suppress') {
+    rec.forgetState = 'unconscious';
+    return { letGo: true, id, mode, from, to: rec.stage, note: 'suppressed' };
+  }
+  // sink：压到沉没线以下，下一跳自然沉量子。
+  const cfgStage = DEFAULT_STAGE_CONFIG;
+  const sinkW = Math.max(0, Number(sinkBelow ?? cfgStage.sinkW) - 0.5);
+  if ((Number(rec.weight) || 0) > sinkW) rec.weight = Math.round(sinkW * 1000) / 1000;
+  return { letGo: true, id, mode, from, to: rec.stage, note: 'will-sink' };
 }
 
 export function refreshForgetting(card, config = {}, now = Date.now()) {

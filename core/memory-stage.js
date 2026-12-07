@@ -193,7 +193,7 @@ export function settleCardStages(card, { now = Date.now(), cfg } = {}) {
 }
 
 /**
- * [localpatch:memory-stage-notice] 掉层提示快照：从 changed 提取轻量通知（不含 record 引用，
+ * [localpatch:memory-stage-keep] 掉层提示快照：从 changed 提取轻量通知（不含 record 引用，
  * 防大对象进 maintain 返回值）。掉出那一刻一次性产生（stage 已变，下一跳就是 hold，天然不刷屏）。
  * 消费端：bridge 把它注入认知块「你注意到这些事正在变模糊」→ 她可以主动 keepMemoryRecord 保留。
  */
@@ -213,4 +213,28 @@ export function demotionNotices(changed, { maxChars = 40, maxItems = 8 } = {}) {
     if (notices.length >= maxItems) break;
   }
   return notices;
+}
+
+/**
+ * [localpatch:memory-stage-inventory] 记忆盘点（她主动回想时看到的清单，2026-12-07 补「读」侧）：
+ * 按层列出记忆摘要——「我记得哪些事」。轻量快照（id / 摘要 / W / 上次想起 / keep 次数），
+ * 不含 record 引用。排序：W 降序（先看到最重要的事实）。
+ * bridge 消费：她主动回想 / 终端记忆流渲染 / 认知块「你一直记得的事」。
+ */
+export function stageInventory(card, { stage = 'long', maxItems = 20, maxChars = 40, now = Date.now() } = {}) {
+  const items = [];
+  const list = card?.records || [];
+  for (const rec of list) {
+    if (stageOf(rec) !== stage) continue;
+    items.push({
+      id: rec.id ?? null,
+      gist: String(rec.gist ?? rec.text ?? '').trim().slice(0, maxChars),
+      weight: Math.round(num(rec.weight, 0) * 100) / 100,
+      silenceDays: Math.round(silenceAgeDays(rec, now) * 10) / 10,
+      keepCount: Math.max(0, Math.floor(Number(rec.keepCount) || 0)),
+    });
+    if (items.length >= maxItems) break;
+  }
+  items.sort((a, b) => b.weight - a.weight);
+  return items;
 }

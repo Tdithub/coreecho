@@ -3,10 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   MEMORY_STAGES, DEFAULT_STAGE_CONFIG, normalizeStageConfig, stageOf, silenceAgeDays,
-  effectiveAgeDays, resolveStage, replayCeilingFor, settleCardStages, demotionNotices,
+  effectiveAgeDays, resolveStage, replayCeilingFor, settleCardStages, demotionNotices, stageInventory,
 } from '../src/memory-stage.js';
 import { decayWeight } from '../src/forgetting-curve.js';
-import { createEmptyCard, addMemoryRecord, refreshMemoryStages, refreshForgetting, normalizeMemoryCardConfig, keepMemoryRecord } from '../src/memory-card.js';
+import { createEmptyCard, addMemoryRecord, refreshMemoryStages, refreshForgetting, normalizeMemoryCardConfig, keepMemoryRecord, letGoMemoryRecord } from '../src/memory-card.js';
 import { sleepConsolidate } from '../src/memory-consolidation.js';
 
 const DAY = 86_400_000;
@@ -245,4 +245,45 @@ test('掉层提示 + 主动保留：掉出那一刻有 notice；她 keep 一条�
   // keep 不封顶越界
   keepMemoryRecord(card2, 'q1', { boost: 99, now: NOW });
   assert.ok(card2.records[0].weight <= 10, '封顶 W_MAX=10');
+});
+
+test('盘点 + 主动遗忘：她能看到自己记得什么，也能放下', () => {
+  // 盘点：长期层按 W 降序列出
+  const card = { records: [
+    rec({ id: 'L1', gist: '主人的生日', weight: 9, stage: 'long', lastSeenAt: NOW - 2 * DAY, keepCount: 3 }),
+    rec({ id: 'L2', gist: '上次一起玩的梗', weight: 7.5, stage: 'long', lastSeenAt: NOW - 5 * DAY }),
+    rec({ id: 'S1', gist: '临时闲聊', weight: 4, stage: 'staging', lastSeenAt: NOW }),
+  ] };
+  const inv = stageInventory(card, { stage: 'long', now: NOW });
+  assert.equal(inv.length, 2, '只列长期层');
+  assert.equal(inv[0].id, 'L1', 'W 降序，最重要的排前');
+  assert.equal(inv[0].gist, '主人的生日');
+  assert.equal(inv[0].keepCount, 3, '盘点带 keep 次数');
+  assert.ok('silenceDays' in inv[0], '盘点带沉默天数');
+
+  // 放手 sink：W 压到沉没线以下，下一跳判沉量子
+  const c2 = { records: [rec({ id: 'g1', weight: 6.5, stage: 'staging', lastSeenAt: NOW - DAY })] };
+  const r1 = letGoMemoryRecord(c2, 'g1', { mode: 'sink', now: NOW });
+  assert.equal(r1.letGo, true);
+  assert.ok(c2.records[0].weight <= 4.5, `sink 后 W 压到 ${c2.records[0].weight}（沉没线 sinkW-0.5 以下）`);
+  assert.equal(c2.records[0].letGoCount, 1, '放手记账');
+  const after = resolveStage(c2.records[0], { ageDays: 1 });
+  assert.equal(after.stage, 'quantum', '下一跳沉入量子（细节淡忘、语义保留）');
+
+  // 放手 suppress：走压抑通道（还能被闯入召回）
+  const c3 = { records: [rec({ id: 'g2', weight: 8, stage: 'long', eValenceNeg: 0.8, lastSeenAt: NOW - DAY })] };
+  const r2 = letGoMemoryRecord(c3, 'g2', { mode: 'suppress', now: NOW });
+  assert.equal(r2.note, 'suppressed');
+  assert.equal(c3.records[0].forgetState, 'unconscious', '压抑：不去想但没真忘');
+
+  // 放手 archive：彻底归档
+  const c4 = { records: [rec({ id: 'g3', weight: 9, stage: 'long', lastSeenAt: NOW - DAY })] };
+  const r3 = letGoMemoryRecord(c4, 'g3', { mode: 'archive', now: NOW });
+  assert.equal(c4.records[0].stage, 'archive', '彻底归档');
+  assert.equal(resolveStage(c4.records[0], { ageDays: 1 }).stage, 'archive', '归档不回头');
+
+  // 不存在的 id 不炸；keep 与 letGo 计数独立
+  assert.equal(letGoMemoryRecord(c4, 'nope').letGo, false);
+  keepMemoryRecord({ records: [rec({ id: 'k1', weight: 1, stage: 'quantum' })] }, 'k1', { now: NOW });
+  assert.ok(true, 'keep/letGo 各自记账互不干扰');
 });

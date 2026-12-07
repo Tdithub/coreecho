@@ -34,6 +34,19 @@ core 侧：src/outreach-cognition.js cognizeOutreach()
       ③ keep 的触发建议走终端（processTerminal 上下文），不要在维护器里自动 keep
 ```
 
+### 3c. 记忆自主权三操作：盘点 / 保留 / 放手（2026-12-07 二补）
+```text
+core 已备好三个纯函数，bridge 需要给「她」调用入口：
+  · stageInventory(card, { stage:'long' })——她主动回想时的盘点视图（id/摘要/W/沉默天数/keep次数），
+    可注入认知块「你一直记得的事」或记忆流渲染
+  · keepMemoryRecord(card, id, { boost })——保留（见 3b）
+  · letGoMemoryRecord(card, id, { mode })——主动遗忘三档：
+    sink（默认）压 W 沉量子 / suppress 走压抑通道（unconscious，intrude 还能闯入）/ archive 彻底归档
+    三档都记 letGoCount/letGoAt。放手不是删除——与容量淘汰（系统行为）的区别在于这是她的意志。
+接线建议：三个操作都从 processTerminal 的认知上下文触发（她说话表达意愿 → 意图识别 → 调用），
+不要在维护器里自动执行。
+```
+
 ### 3. 主动搭话反馈 → 好感 delta 记账
 ```text
 现状：applyPurposeOutcome 只记 sent/silent/failed + lastPurpose，grep noteOutreachFeedback 为空
