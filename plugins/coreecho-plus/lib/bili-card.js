@@ -18,8 +18,8 @@
 
 // 纯逻辑放在独立的 `share-mode.js`：插件宿主也要 import，
 // 换新文件路径才能在 DSH 不重启的情况下清掉 ESM 缓存（见 share-mode.js 顶部注释）。
-export { CARD_MODES, normalizeCardMode, buildBiliShareText } from '../../../src/share-mode.js?rev=20261207-v16';
-import { normalizeCardMode, buildBiliShareText } from '../../../src/share-mode.js?rev=20261207-v16';
+export { CARD_MODES, normalizeCardMode, buildBiliShareText } from '../../../src/share-mode.js?rev=20261207-v17';
+import { normalizeCardMode, buildBiliShareText } from '../../../src/share-mode.js?rev=20261207-v17';
 
 /** B站图床经常给 http://，QQ 客户端对混合内容不友好，统一升级成 https。 */
 export function httpsifyImage(url) {

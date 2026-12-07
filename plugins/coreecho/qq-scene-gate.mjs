@@ -20,7 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { decideSceneTool, normalizeSceneGateConfig, shadowSample } from '../../src/scene-tool-gate.js?rev=20261207-v16';
+import { decideSceneTool, normalizeSceneGateConfig, shadowSample } from '../../src/scene-tool-gate.js?rev=20261207-v17';
 
 export const name = 'qq-scene-gate';
 
@@ -88,13 +88,22 @@ function consoleToken(cfg) {
   return '';
 }
 
+/**
+ * 从统一配置里取场景闸配置。统一配置在 socialV2.tools 下；老位置 tools 也认。
+ * 抽成独立函数是为了能被测试钉住——读错层级时闸门会静默变回「关」，
+ * 线上表现为「采样文件一直是旧的」，极难发现（2026-12-07 实际踩过）。
+ */
+export function pickSceneGateConfig(file) {
+  return normalizeSceneGateConfig(file?.socialV2?.tools?.sceneGate ?? file?.tools?.sceneGate);
+}
+
 export function apply(ctx) {
   // 影子/真拦的开关每 60 秒重读一次，改配置不用重启 DSH。
   let cached = { at: 0, cfg: null };
   function current() {
     if (Date.now() - cached.at < 60_000 && cached.cfg) return cached.cfg;
     const file = readConfig();
-    cached = { at: Date.now(), cfg: { gate: normalizeSceneGateConfig(file?.tools?.sceneGate), file } };
+    cached = { at: Date.now(), cfg: { gate: pickSceneGateConfig(file), file } };
     return cached.cfg;
   }
 
@@ -168,8 +177,9 @@ export function apply(ctx) {
       isOwner: hit.owner === true,
       config: gate,
     });
-    if (result.allowed !== false) return;
+    // 每次都落样本（放行也记）：只看「被拦的」看不到放行侧的分布，矩阵没法调。
     appendSample(result);
+    if (result.allowed !== false) return;
     noteDropped(result);
     if (result.shadow === true) return;
     return {
