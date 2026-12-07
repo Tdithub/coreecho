@@ -25,6 +25,15 @@ core 侧：core/mind-model.js cognize 已对所有 purpose 输出 conclusion
 core 侧：src/outreach-cognition.js cognizeOutreach()
 ```
 
+### 3b. 掉层提示注入认知块 + keepMemoryRecord 调用入口（2026-12-07 补）
+```text
+现状：refreshMemoryStages 的 stamp.notices 已返回掉层提示快照（id/摘要/从哪层到哪层/W），
+      bridge 还没消费；keepMemoryRecord 在 core 备好但没调用入口
+要做：① maintain 结果里 notices 非空时，注入认知块「你注意到这些事正在变模糊」
+      ② 认知层/她本人决定保留时调 keepMemoryRecord(card, id)（W+1、浮回、记账）
+      ③ keep 的触发建议走终端（processTerminal 上下文），不要在维护器里自动 keep
+```
+
 ### 3. 主动搭话反馈 → 好感 delta 记账
 ```text
 现状：applyPurposeOutcome 只记 sent/silent/failed + lastPurpose，grep noteOutreachFeedback 为空
