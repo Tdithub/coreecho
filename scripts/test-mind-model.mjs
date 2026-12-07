@@ -280,3 +280,26 @@ test('relationship 用净好感：又爱又恨 ≠ 纯喜欢，好感还能反�
   const liked = cognize('想他', 'answer', cands, null, 'owner', { kappaLike: 0.5, likingCfg: { minStrength: 0 } });
   assert.equal(liked.recalled[0], '他请我吃饭', '好感反哺后，喜欢的人正面记忆排前');
 });
+
+test('决策覆盖全目的：answer/regulate/predict 也输出 lean + conclusion', () => {
+  const good = [
+    { id: 'g', gist: '他请我吃饭', tags: ['owner'], weight: 5, confidence: 0.9, eValencePos: 0.8, eValenceNeg: 0 },
+  ];
+  const bad = [
+    { id: 'b', gist: '他失约过', tags: ['owner'], weight: 5, confidence: 0.9, eValencePos: 0, eValenceNeg: 0.8 },
+  ];
+  // answer：正面记忆 → conclusion.direction 正面 + lean 有值
+  const ans = cognize('他怎么样', 'answer', good, null, 'owner');
+  assert.ok(['趋近', '回避'].includes(ans.lean), 'answer 也应输出 lean');
+  assert.equal(ans.conclusion.direction, '正面', 'answer 正面记忆 → 正面');
+  // regulate：负面记忆（共情）→ conclusion.direction 共情
+  const reg = cognize('我很难受', 'regulate', bad, null, 'owner');
+  assert.equal(reg.conclusion.direction, '共情', 'regulate 负面回想 → 共情');
+  // predict：正面 → 乐观
+  const pre = cognize('以后会怎样', 'predict', good, null, 'owner');
+  assert.equal(pre.conclusion.direction, '乐观', 'predict 正面回想 → 乐观');
+  // 无证据：所有目的都「证据不足」
+  const empty = cognize('在吗', 'answer', [], null, 'owner');
+  assert.equal(empty.lean, '证据不足');
+  assert.equal(empty.conclusion.direction, '证据不足');
+});

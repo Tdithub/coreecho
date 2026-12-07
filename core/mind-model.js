@@ -272,6 +272,21 @@ export function kgSnapshot(kg, target, relations = DEFAULT_RELATIONS) {
 // ══════════════════════════════════════════════════════════════════════════
 // 认知闭环 cognize：知识给上下文 → 意志按目的回想 → 情感反哺对象情绪 → 综合倾向。
 // ══════════════════════════════════════════════════════════════════════════
+
+// [localpatch:cognition-conclusion] 按目的把「趋近/回避」倾向翻译成一句话结论。
+// 下游（cognition-line）不再需要自己 switch purpose 去猜 lean 是什么意思。
+function conclusionFor(purpose, lean, recalledNet) {
+  if (lean === '证据不足') return { direction: '证据不足', reason: 'no-matching-memories' };
+  switch (purpose) {
+    case 'decide': return { direction: lean, reason: '综合倾向（情绪+好感+立场）' };
+    case 'answer': return { direction: recalledNet >= 0 ? '正面' : '负面', reason: '回想净效价' };
+    case 'regulate': return { direction: recalledNet >= 0 ? '安抚' : '共情', reason: '回想净效价' };
+    case 'predict': return { direction: recalledNet >= 0 ? '乐观' : '谨慎', reason: '回想净效价' };
+    case 'plan': return { direction: lean, reason: '综合倾向（情绪+好感+立场）' };
+    default: return { direction: lean, reason: '综合倾向' };
+  }
+}
+
 export function cognize(query, purpose, memories, V_cur, target = null, opts = {}) {
   const kg = opts.kg ?? null;
   const cfg = opts.cfg ?? DEFAULT_PURPOSE_CONFIG;
@@ -324,12 +339,12 @@ export function cognize(query, purpose, memories, V_cur, target = null, opts = {
   });
   out.recalled = picked.map((m) => (m?.gist ?? m?.text ?? m?.id ?? ''));
 
-  // ④ 综合倾向（决策）：回想净效价 + 对象好感
+  // ④ 综合倾向（决策）：回想净效价 + 对象好感 —— 所有目的都输出，不只 decide。
   const recalledNet = picked.length
     ? picked.reduce((s, m) => s + clamp01(Number(m?.eValencePos ?? m?.vp) || 0)
         - clamp01(Number(m?.eValenceNeg ?? m?.vn) || 0), 0)
     : 0;
-  if (purpose === 'decide' && picked.length) {
+  if (picked.length) {
     // [localpatch:liking-net-relationship] relationship 用净好感 net（只取正），
     // 不再用 max(vp,vn)——「又爱又恨」和「纯喜欢」在 loyalty 上待遇不该一样。
     const relationship = out.mood ? Math.max(0, Number(out.mood.net) || 0) : 0;
@@ -346,10 +361,13 @@ export function cognize(query, purpose, memories, V_cur, target = null, opts = {
       isOwner: opts.isOwner === true,
     }, stance);
     out.lean = out.decision.tendency;
-  } else if (purpose === 'decide') {
+  } else {
     out.lean = '证据不足';
     out.decision = { tendency: '证据不足', reason: 'no-matching-memories' };
   }
+  // [localpatch:cognition-conclusion] ⑤ 所有目的都带「按目的」的一句话结论，
+  // 让决策层（下游）拿 lean + conclusion 就能直接行为化，不再只对 decide 生效。
+  out.conclusion = conclusionFor(purpose, out.lean, recalledNet);
   // 情绪只形成暂时的主观印象，不写入事实知识图。
   if (target && picked.length) {
     out.impression = {
