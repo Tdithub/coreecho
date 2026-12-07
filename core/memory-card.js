@@ -994,6 +994,25 @@ function iso(now = Date.now()) {
   return new Date(now).toISOString();
 }
 
+// [localpatch:daily-activity] 当日报表：stats.activity 按天分桶，跨天清零。
+// 旧 stats.ingested / stats.forgotten 是「终身累加」，被历史回放/合并/导入灌水
+// （实测 6.2M vs 2708 条），判不了「当天」。activity 只记今天：日期一变先清零再 +1。
+// 「当前总量」不靠累加，靠 memoryCardStatus 从 card.records 现派生（永远准）。
+function bumpDailyActivity(card, key, amount, now) {
+  const stats = card.stats && typeof card.stats === 'object' ? card.stats : (card.stats = {});
+  const act = stats.activity && typeof stats.activity === 'object' && !Array.isArray(stats.activity)
+    ? stats.activity
+    : (stats.activity = {});
+  const date = todayKey(now);
+  if (act.date !== date) {
+    act.date = date;
+    act.ingested = 0;
+    act.forgotten = 0;
+  }
+  act[key] = (Number(act[key]) || 0) + (Number(amount) || 1);
+  return act;
+}
+
 function timeOf(value, fallback) {
   const t = typeof value === 'number' ? value : Date.parse(String(value ?? ''));
   return Number.isFinite(t) ? t : fallback;
@@ -1121,6 +1140,9 @@ export function createEmptyCard(now = Date.now()) {
       lastIngestAt: null,
       lastDecayAt: null,
       lastCompactionAt: null,
+      // [localpatch:daily-activity] 当日报表（跨天清零）：{ date, ingested, forgotten }。
+      // 旧 ingested/forgotten 是终身累加（被回放灌水，只保留字段兼容，不再增量写）。
+      activity: {},
     },
     records: [],
     // [localpatch:schema-layer] 图式层（§7）节点（卡级聚合，记录之外）。
@@ -3044,7 +3066,8 @@ export function addMemoryRecord(card, input, config = {}, now = Date.now()) {
     }
     if (hit > 0) record.interferedCount = hit;
   }
-  card.stats.ingested = (Number(card.stats.ingested) || 0) + 1;
+  // [localpatch:daily-activity] 当日报表 +1（跨天清零）；不再终身累加（那会被回放灌水）。
+  bumpDailyActivity(card, 'ingested', 1, now);
   card.updatedAt = iso(now);
   // 条数上限：先丢最不重要、最老的（pinned / 主人重要记忆不动）。
   if (card.records.length > cfg.maxRecords) {
@@ -3067,7 +3090,8 @@ export function addMemoryRecord(card, input, config = {}, now = Date.now()) {
     while (card.records.length > cfg.maxRecords && removable.length) {
       const victim = removable.shift();
       card.records = card.records.filter((item) => item.id !== victim.id);
-      card.stats.forgotten = (Number(card.stats.forgotten) || 0) + 1;
+      // [localpatch:daily-activity] 淘汰当日报表 +1（跨天清零）。
+      bumpDailyActivity(card, 'forgotten', 1, now);
     }
   }
   return { added: true, record };
@@ -5303,6 +5327,8 @@ export function memoryCardStatus(card, config = {}, now = Date.now()) {
   else if (percentRatio >= MEMORY_CAPACITY_THRESHOLDS[1]) level = 2;
   else if (percentRatio >= MEMORY_CAPACITY_THRESHOLDS[0]) level = 1;
   const counts = { total: card.records.length, vivid: 0, clear: 0, fuzzy: 0, trace: 0, owner: 0, bili: 0, qq: 0, anchors: 0, initial: 0, firstMet: 0 };
+  // [localpatch:daily-activity] 当前态派生：forgetState 分桶从记录现算（永远准，不靠累加）。
+  const forget = { active: 0, fading: 0, forgotten: 0, unconscious: 0 };
   for (const record of card.records) {
     if (counts[record.clarity] != null) counts[record.clarity] += 1;
     if (record.pinned) counts.anchors += 1;
@@ -5311,6 +5337,7 @@ export function memoryCardStatus(card, config = {}, now = Date.now()) {
     if (record.platform === 'qq') counts.qq += 1;
     if (record.isInitial) counts.initial += 1;
     if (record.firstMet) counts.firstMet += 1;
+    if (forget[record.forgetState] != null) forget[record.forgetState] += 1;
   }
   const status = {
     chars,
@@ -5325,6 +5352,9 @@ export function memoryCardStatus(card, config = {}, now = Date.now()) {
       ? ['正常', '接近警告值（80%）', '接近警告值（90%）', '超过警告值（100%）'][level]
       : ['正常', '接近满（80%）', '快满了（90%）', '已满（100%）'][level],
     counts,
+    // [localpatch:daily-activity] 当前态（派生）：forgetState 分桶 + 当日报表 activity。
+    forget,
+    activity: { ...(card.stats?.activity ?? {}) },
     promptChars: {
       qq: renderMemoryCard(card, { config: cfg, platform: 'qq', maxChars: cfg.injectMaxChars.qq, now, learn: false }).length,
       bili: renderMemoryCard(card, { config: cfg, platform: 'bili', maxChars: cfg.injectMaxChars.bili, now, learn: false }).length,

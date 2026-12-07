@@ -87,12 +87,13 @@ test('触顶：条数精确回到 maxRecords，且记的是「淘汰」不是「
   const cfg = normalizeMemoryCardConfig({ maxRecords: 100 });
   const records = Array.from({ length: 100 }, (_, i) => mkRecord({ importance: 30 + (i % 20) }));
   const card = cardWith(records);
-  const forgottenBefore = Number(card.stats.forgotten) || 0;
+  const forgottenBefore = Number(card.stats.activity?.forgotten) || 0;
   const evicted = pushOne(card, cfg);
 
   assert.equal(card.records.length, 100, '加一条、挤一条，条数必须回到上限');
   assert.equal(evicted.length, 1, '一次只淘汰一条');
-  assert.equal(Number(card.stats.forgotten), forgottenBefore + 1, 'stats.forgotten 记的是容量淘汰');
+  // [localpatch:daily-activity] 淘汰记在当日报表 activity.forgotten（跨天清零），不是终身累加。
+  assert.equal(Number(card.stats.activity?.forgotten), forgottenBefore + 1, 'activity.forgotten 记的是当天的容量淘汰');
   // 关键语义：淘汰是**删除**，不是标成 forgotten 留在卡里。
   assert.ok(!card.records.some((r) => r.id === evicted[0].id), '被淘汰的记录必须从卡里消失');
   assert.equal(evicted[0].forgetState, 'active', '被淘汰的是活记录，不是先被遗忘再删');

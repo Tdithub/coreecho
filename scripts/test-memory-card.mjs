@@ -970,6 +970,28 @@ test('memoryCardStatus 渲染缓存：卡没变时复用同一结果（不重复
   assert.equal(a.counts.total, 1);
 });
 
+test('当日报表 + 当前态派生：ingested 跨天清零，forget 分桶从记录现算', () => {
+  const card = createEmptyCard(NOW);
+  const base = { source: 'qq-owner', platform: 'qq', scope: 'qq', isOwner: true, isPrivate: true, direct: true, senderId: '10001', conversationKey: 'private:10001' };
+  addMemoryRecord(card, { ...base, text: '第一条' }, CFG, NOW);
+  addMemoryRecord(card, { ...base, text: '第二条' }, CFG, NOW);
+  // 当天 ingested=2（date 按本地日历，与 core 的 todayKey 一致）
+  const d0 = new Date(NOW);
+  const today0 = `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, '0')}-${String(d0.getDate()).padStart(2, '0')}`;
+  assert.equal(card.stats.activity.date, today0);
+  assert.equal(card.stats.activity.ingested, 2, '当天 ingested 应 = 2');
+  // 跨天：再入库应清零重记
+  addMemoryRecord(card, { ...base, text: '第三条' }, CFG, NOW + DAY_MS);
+  assert.equal(card.stats.activity.ingested, 1, '跨天 ingested 应清零重记为 1');
+  // 当前态派生：forget 分桶从记录现算
+  card.records[0].forgetState = 'forgotten';
+  card.records[1].forgetState = 'fading';
+  const st = memoryCardStatus(card, CFG, NOW + DAY_MS);
+  assert.equal(st.forget.forgotten, 1, '派生 forgotten 应 = 1');
+  assert.equal(st.forget.fading, 1, '派生 fading 应 = 1');
+  assert.equal(st.forget.active, 1, '派生 active 应 = 1');
+});
+
 test('主动抑制：用回避动机 Avo 而不是强度 I；joy 不抑制、fear 高抑制', () => {
   const card = createEmptyCard(NOW);
   addMemoryRecord(card, {
