@@ -110,6 +110,17 @@
 - 没验证到的：真机上「她看到掉层提示后主动 keep」没有端到端证据——**因为模型没有写卡工具**，
   入口只在面板/HTTP 上（见遗留）。也没有做 60 秒维护 + 桥接并跑的联调（要重启两个进程）。
 
+### 2026-12-08 02:59 提交与推送（手机侧批复后重拆）
+
+- 手机侧批复：门面 13 行 ✅、拆分 ✅（但顺序改为 **rev 先行**：否则 feat 提交点上全仓 rev 分裂、
+  `test-core-rev-sync` 会挂；门面变了不 bump 也会让宿主模块缓存不失效，`#156` 同款）、core 细审不需要（11 个纯 rev + 门面出口）。
+- 落地两条：`20bb238` chore(rev) 103 文件 +348/−348（相对 `af0c4ef` 除 rev 行外 0 行）；
+  `d26e921` feat(memory) 18 文件 +868/−129（`core/index.js` 恰好 11 行门面）。
+- 恒等式：`git diff d26e921 c0af0d7` = **空** → 推送的树就是那个跑过 300/313 审计的树。
+- 已 `git push origin main`（`af0c4ef..d26e921`，fast-forward），`origin/main == HEAD`，left-right `0 0`。
+- 行尾：`cases/README.md`、`test-purpose-engine.mjs` 与本文档转 LF；`salience-to-core.md` / `scene-gate-shadow-sampling.md`
+  内容与 blob 一致，无需提交；10 个 `.bat` 的 CRLF 由 `.gitattributes` 规定（`eol=crlf`），保持不动。
+
 ### 2026-12-08 01:58 真机生效记录（用户拍板「现在就重启生效」）
 
 - **桥接侧（已生效）**：`powershell -File scripts\stop-qq-bot.ps1` → 以 supervisor 同款方式

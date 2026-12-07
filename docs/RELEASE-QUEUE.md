@@ -19,11 +19,11 @@
 
 ## 批次 2026-12-07 22:50 · 记忆自主权接线（P0 认知链闭环 + keep/letGo/盘点 + 掉层提示）
 
-- 覆盖提交：`215bb9e` + 补测 `9fd171a` + 清单 `d53af92`（`main`，114+107 文件；本地无 `dev` 分支，只有 `main` / `origin/main` / `backup-local-1812`，
-  故直接落 `main`；清单已按 `d53af92` 重算，`--verify-ref HEAD` 问题 0 个）。改动文件：`core/index.js`、`plugins/coreecho/lib/{memory-card,index}.js`、
+- 覆盖提交：**`20bb238`（chore rev）+ `d26e921`（feat）**（`main`，已推 origin，fast-forward 自 `af0c4ef`；本地无 `dev` 分支，只有 `main` / `origin/main` / `backup-local-1812`，
+  故直接落 `main`）。**提交形态**（2026-12-08 02:53 按手机侧批复重拆）：rev bump 先行（`20bb238`，103 文件 +348/−348，纯机械），feat 后上（`d26e921`，18 文件 +868/−129，`core/index.js` 仅 11 行门面）；两个提交点各自全仓 rev 都是 `20261208-v2`，`d26e921` 的树与审计过的成品树逐字节相同，`--verify-ref HEAD` 问题 0 个。改动文件：`core/index.js`、`plugins/coreecho/lib/{memory-card,index}.js`、
   `src/bridge.js`、`src/bridge/cognition-line.js`、`src/{purpose-engine,outreach-cognition}.js`、
   `scripts/{audit-bridge-harness,test-cognition-line,test-memory-card-act,test-core-boundary,test-purpose-wiring,test-purpose-engine}.mjs`，
- 外加 `node scripts/bump-rev.mjs 20261208-v1`（103 文件 351 处 `?rev=`）。
+ 外加 `node scripts/bump-rev.mjs 20261208-v2`（346 处 `?rev=`，已单独成提交）。
 - 建议版本：**patch**（用户可见行为：认知块在「掉层/长期层有货」时多两小段；默认 shadow 仍不注入，
   要真注入得 `memoryCard.cognition.enabled=true & shadow=false`）。
 - case：[docs/cases/2026-12-07-memory-agency-wiring.md](cases/2026-12-07-memory-agency-wiring.md)
