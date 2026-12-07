@@ -130,9 +130,13 @@ export function resolveStage(record, { ageDays, now, cfg } = {}) {
   // 永久记忆（pinned/anchor/flashbulb/重要度高）恒 long，不走「没人想起」出口
   if (isPermanent(record)) return settle(from, 'long', 'permanent');
 
-  // 量子层：浮起（刚被想起 → 细节从场景文件回来）或继续衰到归档
+  // 量子层：浮起（刚被想起 → 细节从场景文件回来）或继续衰到归档。
+  //   [localpatch:letgo-override] 最近放手的豁免：她主动 letGo 后 floatDays 窗口内
+  //   不被「最近想起过」拉回——意志动作压过被动规则（刚放下又被浮起规则捞回是违背意愿的）。
   if (from === 'quantum') {
-    if (age <= c.floatDays) return settle(from, 'staging', 'refloated');
+    const letGoAt = Number(record?.letGoAt) || 0;
+    const recentLetGo = letGoAt > 0 && (now ?? Date.now()) - letGoAt < c.floatDays * 86_400_000;
+    if (!recentLetGo && age <= c.floatDays) return settle(from, 'staging', 'refloated');
     if (w < c.archiveMaxW) return settle(from, 'archive', 'w<archiveMaxW');
     return { stage: 'quantum', reason: 'hold', changed: false, from };
   }

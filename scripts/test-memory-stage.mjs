@@ -295,14 +295,24 @@ test('盘点 + 主动遗忘：她能看到自己记得什么，也能放下', ()
   assert.equal(inv[0].keepCount, 3, '盘点带 keep 次数');
   assert.ok('silenceDays' in inv[0], '盘点带沉默天数');
 
-  // 放手 sink：W 压到沉没线以下，下一跳判沉量子
+  // 放手 down（默认）：逐档降 + 压 W 到稳态区，下一跳不被推回
+  const c1 = { records: [rec({ id: 'd1', weight: 1.9, stage: 'long', promotedAt: NOW - 30 * DAY })] };
+  letGoMemoryRecord(c1, 'd1', { now: NOW });
+  assert.equal(c1.records[0].stage, 'staging', '长期 → 降一档到感时');
+  assert.ok(c1.records[0].weight <= 1.36, `W 压到 ${c1.records[0].weight}（掉出线以下）`);
+  assert.equal(resolveStage(c1.records[0], { ageDays: 1 }).stage, 'staging', '下一跳不被推回长期');
+
   const c2 = { records: [rec({ id: 'g1', weight: 1.2, stage: 'staging', lastSeenAt: NOW - DAY })] };
-  const r1 = letGoMemoryRecord(c2, 'g1', { mode: 'sink', now: NOW });
+  const r1 = letGoMemoryRecord(c2, 'g1', { now: NOW });
   assert.equal(r1.letGo, true);
-  assert.ok(c2.records[0].weight <= 0.3, `sink 后 W 压到 ${c2.records[0].weight}（沉没线 sinkW-0.5 以下）`);
+  assert.equal(c2.records[0].stage, 'quantum', '感时 → 降一档到量子');
+  assert.ok(c2.records[0].weight < 0.8 && c2.records[0].weight >= 0.4, `W 压到 ${c2.records[0].weight}（沉没线与归档线之间）`);
   assert.equal(c2.records[0].letGoCount, 1, '放手记账');
-  const after = resolveStage(c2.records[0], { ageDays: 1 });
-  assert.equal(after.stage, 'quantum', '下一跳沉入量子（细节淡忘、语义保留）');
+  assert.equal(resolveStage(c2.records[0], { ageDays: 1, now: NOW }).stage, 'quantum', '下一跳留量子稳态（不归档不浮起）');
+
+  const c5 = { records: [rec({ id: 'q2', weight: 0.6, stage: 'quantum' })] };
+  letGoMemoryRecord(c5, 'q2', { now: NOW });
+  assert.equal(c5.records[0].stage, 'archive', '量子 → 降一档到归档（第四档）');
 
   // 放手 suppress：走压抑通道（还能被闯入召回）
   const c3 = { records: [rec({ id: 'g2', weight: 1.9, stage: 'long', eValenceNeg: 0.8, lastSeenAt: NOW - DAY })] };

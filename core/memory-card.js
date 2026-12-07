@@ -3941,23 +3941,25 @@ export function keepMemoryRecord(card, recordId, { boost = 1, now = Date.now() }
  * [localpatch:memory-stage-letgo] 主动遗忘（放手，2026-12-07 补「放」侧）：
  * 「这件事我想放下了」——意志对记忆的处置权，与 keep（保留）成对。
  *
- * 三档放下（mode）：
- *   sink（默认）：W 压到沉没线以下 → 下一跳 refreshMemoryStages 判沉量子——
- *                细节不想了、语义留着，「大概知道有这么回事」；
+ * 处理档（mode）——2026-12-07 用户定稿「直接下降一档」：
+ *   down（默认）：顺着层降一档（long→staging→quantum→archive），同时把 W 压到
+ *                该档稳态区——不压 W 的话下一跳规则又会把它推回去（ping-pong 同款）。
+ *                每处理一次降一档；想彻底放下就多处理几次，与记忆自然流动同方向；
  *   suppress：   forgetState='unconscious' → 走现有压抑通道（intrude 还能闯入召回——
  *                「不去想但没真忘」，适合吵架、不愉快这类她不想翻但没义务销毁的）；
- *   archive：    stage='archive' → 彻底归档，不再进任何检索（真忘）。
+ *   archive：    stage='archive' → 彻底归档快捷方式，不再进任何检索（真忘）。
  *
- * 三档都记 letGoCount/letGoAt（她主动放过几次、什么时候，可审计）。
+ * 各档都记 letGoCount/letGoAt（她主动放过几次、什么时候，可审计）。
  * 意义：放手不是删除——记录还在卡里，只是不再主动想起；这也是与「容量淘汰」的区别
  * （淘汰是系统行为，放手是她的意志）。
  * @returns {{ letGo: boolean, id, mode, from, to?, note }}
  */
-export function letGoMemoryRecord(card, recordId, { mode = 'sink', now = Date.now(), sinkBelow } = {}) {
+export function letGoMemoryRecord(card, recordId, { mode = 'down', now = Date.now() } = {}) {
   const id = recordId ?? null;
   const rec = (card?.records || []).find((r) => r?.id === id) ?? null;
   if (!rec) return { letGo: false, id, mode, from: '', note: 'not-found' };
   const from = stageOf(rec);
+  const sc = DEFAULT_STAGE_CONFIG;
   rec.letGoCount = (Number(rec.letGoCount) || 0) + 1;
   rec.letGoAt = now;
   if (mode === 'archive') {
@@ -3968,11 +3970,24 @@ export function letGoMemoryRecord(card, recordId, { mode = 'sink', now = Date.no
     rec.forgetState = 'unconscious';
     return { letGo: true, id, mode, from, to: rec.stage, note: 'suppressed' };
   }
-  // sink：压到沉没线以下，下一跳自然沉量子。
-  const cfgStage = DEFAULT_STAGE_CONFIG;
-  const sinkW = Math.max(0, Number(sinkBelow ?? cfgStage.sinkW) - 0.5);
-  if ((Number(rec.weight) || 0) > sinkW) rec.weight = Math.round(sinkW * 1000) / 1000;
-  return { letGo: true, id, mode, from, to: rec.stage, note: 'will-sink' };
+  // down：降一档 + 压 W 到该档稳态区（下一跳不会被规则推回）。
+  const press = (limit) => {
+    const w = Number(rec.weight) || 0;
+    if (w > limit) rec.weight = Math.round(limit * 1000) / 1000;
+  };
+  if (from === 'long') {
+    // long → staging：压到掉出线以下（1.36×0.95≈1.29），留在感时稳态区
+    press(sc.longMinW * sc.hysteresis * 0.95);
+    rec.stage = 'staging';
+  } else if (from === 'staging') {
+    // staging → quantum：压到沉没线以下但归档线以上（0.8−0.1=0.7），沉入量子稳态区
+    press(Math.max(sc.archiveMaxW + 0.1, sc.sinkW - 0.1));
+    rec.stage = 'quantum';
+  } else {
+    // quantum → archive：第四档就是归档
+    rec.stage = 'archive';
+  }
+  return { letGo: true, id, mode, from, to: rec.stage, note: 'down-one' };
 }
 
 export function refreshForgetting(card, config = {}, now = Date.now()) {
