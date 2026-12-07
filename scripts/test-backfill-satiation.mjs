@@ -103,3 +103,32 @@ check('统计口径：filled + skipped 加起来等于总数', () => {
 });
 
 console.log(`\n[test-backfill-satiation] ${passed}/${passed} 通过`);
+
+check('days 口径：同一天的多条只算一天 → 打折更轻（因子 >= 条数口径）', () => {
+  const base = Date.parse('2026-12-07T00:00:00Z');
+  const mk = (id, h) => ({ id, eLabel: '中性', weight: 1, createdAt: new Date(base - h * 3600 * 1000).toISOString() });
+  const cardCount = { records: [mk('a', 1), mk('b', 2), mk('c', 3), mk('d', 26)] };
+  const cardDays = { records: [mk('a', 1), mk('b', 2), mk('c', 3), mk('d', 26)] };
+  const s1 = backfillSatiation(cardCount, { eta: 0.5, mode: 'count', sameWindowH: 24 });
+  const s2 = backfillSatiation(cardDays, { eta: 0.5, mode: 'days', sameWindowDays: 30 });
+  assert.equal(s1.filled, 4);
+  assert.equal(s2.filled, 4);
+  const byCount = cardCount.records[2].satiationScale;   // 3h 前那条：条数口径见过 2 条
+  const byDays = cardDays.records[2].satiationScale;     // 按天口径：同一天只算 1 天
+  assert.ok(byDays >= byCount, '按天 ' + byDays + ' 应 >= 按条数 ' + byCount);
+  assert.equal(s2.mode, 'days', '统计里要带回口径，便于核对');
+});
+
+check('--reset：口径切换时已有的值也能重算', () => {
+  const base = Date.parse('2026-12-07T00:00:00Z');
+  const mk = (id, h) => ({ id, eLabel: '中性', weight: 1, satiationScale: 0.4, createdAt: new Date(base - h * 3600 * 1000).toISOString() });
+  const keep = { records: [mk('a', 1), mk('b', 2)] };
+  const k = backfillSatiation(keep, { eta: 0.5, mode: 'days', sameWindowDays: 30 });
+  assert.equal(k.filled, 0, '默认不覆盖已有值');
+  assert.equal(k.skippedExisting, 2);
+  const reset = { records: [mk('a', 1), mk('b', 2)] };
+  const r = backfillSatiation(reset, { eta: 0.5, mode: 'days', sameWindowDays: 30, reset: true });
+  assert.equal(r.filled, 2, '--reset 时全量重算');
+});
+
+console.log(`\n[test-backfill-satiation] ${passed}/${passed} 通过`);

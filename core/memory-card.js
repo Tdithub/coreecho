@@ -37,7 +37,7 @@ import { classifyKnowledgeSource, sourceConfidence, applyConfidenceBoost, DEFAUL
 // [localpatch:v19-alignment] reinforceAssoc = §5.2 共检索 Hebbian 强化；textSimilarity = 倒摄干扰/前摄拥挤要的相似度。
 import { DEFAULT_ASSOC_CONFIG, normalizeAssocConfig, normalizeAssocList, buildAssoc, decayAssoc, spreadActivation, reinforceAssoc, textSimilarity } from './associative-network.js?rev=20261206-v14';
 import { DEFAULT_SCHEMA_CONFIG, normalizeSchemaConfig, normalizeSchemaList, refreshSchemas, renderSchemaBlock, filterSchemasByVisible } from './schema.js?rev=20261206-v14';
-import { DEFAULT_SATIATION, DEFAULT_PEAK_END, DEFAULT_SPACING, normalizeSatiation, normalizePeakEnd, normalizeSpacing, satiationFactor, peakEndBoost, spacingBoost, W_MAX } from './weight-effects.js?rev=20261206-v14';
+import { DEFAULT_SATIATION, DEFAULT_PEAK_END, DEFAULT_SPACING, normalizeSatiation, normalizePeakEnd, normalizeSpacing, satiationFactor, peakEndBoost, spacingBoost, W_MAX, distinctLabelDays } from './weight-effects.js?rev=20261206-v14';
 // [localpatch:liking-feedback] 好感维度反哺（大纲 §16 v6 通路①④⑤）。
 import { DEFAULT_LIKING_CONFIG, normalizeLikingConfig, likingIndex, netOf, retrievalFactor, suppressionScale, weightDelta, recalledValence } from './liking.js?rev=20261206-v14';
 // [localpatch:forgetting-curve] W 连续值驱动的遗忘（设计文档 §4.5/§6）：2026-12-01 用户拍板接管，默认开；只接管 weight 与淡化状态
@@ -1694,19 +1694,9 @@ export function computeWeight0(scored, cfg = {}) {
   return Math.round(Math.min(W_MAX, Math.max(0, raw)) * 1000) / 1000;
 }
 
-/** [localpatch:novelty-split] 新颖度打折：weight × satiationScale。无 satiationScale → 原样。
- *  只给「检索排序」用（retrievalScore）；不再乘进存储的 weight（重要度）——否则 tier/遗忘被新颖度拖垮。 */
-export function applySatiationScale(weight, record) {
-  const scale = Number(record?.satiationScale) || 1;
-  const w = Math.min(W_MAX, Math.max(0, Number(weight) || 0) * scale);
-  return Math.round(w * 1000) / 1000;
-}
-
-/** [localpatch:novelty-split] 检索排序分 = 重要度(weight) × 新颖度(satiationScale)。
- *  tier / 遗忘 / 注入继续看 weight；只有「取哪些、排第几」用这个分。 */
-export function retrievalScore(record) {
-  return applySatiationScale(Number(record?.weight) || 0, record);
-}
+/** [localpatch:novelty-split] 新颖度打折与检索排序分的实现在 core/weight-effects.js（唯一实现），
+ *  这里只做再导出，保持 `core/memory-card.js` 的旧导入路径不变。 */
+export { applySatiationScale, retrievalScore } from './weight-effects.js?rev=20261206-v14';
 
 /** [localpatch:effect-layers] 加性效果层：峰终（重历抬权）+ 检索回冲（spacing/recharge 的持久化 boost）。
  *  三个重算点都必须走这里，否则 peakEnd / 检索回冲 会被 computeWeight0 覆盖抹掉（与 satiation 同款坑）。 */
@@ -3012,10 +3002,22 @@ export function addMemoryRecord(card, input, config = {}, now = Date.now()) {
   // [localpatch:weight-effects] 情绪饱和：近期同 label 越多，新来的越见怪不怪（乘 e^(−η·n_same)）。
   if (cfg.emotionWeight?.satiation?.enabled === true && (Number(record.weight) || 0) > 0 && record.eLabel) {
     const sat = cfg.emotionWeight.satiation;
-    const windowMs = sat.sameWindowH * 3600 * 1000;
-    const nSame = card.records.filter((r) => r.id !== record.id
-      && r.eLabel === record.eLabel
-      && (now - timeOf(r.createdAt, 0)) <= windowMs).length;
+    // [localpatch:novelty-days] 两种口径：'days' 数「窗口内同标签出现过几天」（一天来 50 条只算 1），
+    // 'count' 数条数（旧口径）。按条数在真实语料里必然落 0.4 地板（中性占 79%、n 中位 97），没有区分度。
+    let nSame;
+    if (sat.mode === 'days') {
+      nSame = distinctLabelDays(card.records, {
+        label: record.eLabel,
+        at: now,
+        windowDays: sat.sameWindowDays,
+        excludeId: record.id,
+      });
+    } else {
+      const windowMs = sat.sameWindowH * 3600 * 1000;
+      nSame = card.records.filter((r) => r.id !== record.id
+        && r.eLabel === record.eLabel
+        && (now - timeOf(r.createdAt, 0)) <= windowMs).length;
+    }
     const factor = satiationFactor(nSame, sat.eta);
     // [localpatch:novelty-split] 存成「新颖度」字段：只检索排序时乘（retrievalScore），
     // 不乘进 weight（重要度）——否则 tier/遗忘被新颖度拖垮（真实语料 satiation 压到地板）。

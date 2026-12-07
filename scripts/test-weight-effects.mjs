@@ -7,6 +7,7 @@ import {
   satiationFactor, SATIATION_FLOOR, peakEndBoost, spacingBoost,
   PRIMACY_K, PRIMACY_BONUS, KAPPA_CTX,
   primacyBoost, recencyBoost, diversityPenalty,
+  distinctLabelDays, satiationShareOf, applySatiationScale, retrievalScore,
 } from '../src/weight-effects.js';
 
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
@@ -17,9 +18,9 @@ test('版本号与权重上界', () => {
 });
 
 test('normalizeSatiation 默认关 + 非对象输入', () => {
-  assert.deepEqual(normalizeSatiation({}), { enabled: false, eta: 0.5, sameWindowH: 24 });
-  assert.deepEqual(normalizeSatiation(null), { enabled: false, eta: 0.5, sameWindowH: 24 });
-  assert.deepEqual(normalizeSatiation('x'), { enabled: false, eta: 0.5, sameWindowH: 24 });
+  assert.deepEqual(normalizeSatiation({}), { enabled: false, eta: 0.5, sameWindowH: 24, mode: 'count', sameWindowDays: 14 });
+  assert.deepEqual(normalizeSatiation(null), { enabled: false, eta: 0.5, sameWindowH: 24, mode: 'count', sameWindowDays: 14 });
+  assert.deepEqual(normalizeSatiation('x'), { enabled: false, eta: 0.5, sameWindowH: 24, mode: 'count', sameWindowDays: 14 });
 });
 
 test('normalizeSatiation 越界钳制', () => {
@@ -168,4 +169,47 @@ test('diversityPenalty：负天数按 0 处理，div 可覆盖且坏值回默认
   assert.ok(near(diversityPenalty(Number.NaN), 0.3), 'NaN 夹到 0');
   assert.ok(near(diversityPenalty(0, { div: 0.9 }), 0.9), 'div 可覆盖');
   assert.ok(near(diversityPenalty(0, { div: 'x' }), 0.3), '坏 div 回默认');
+});
+
+// ── [2026-12-07] 新颖度口径：按天计数 + 唯一实现（satiationShareOf / retrievalScore 收口到 weight-effects） ──
+
+test('distinctLabelDays：同一天来多条只算一天，窗口外的和别的标签不算', () => {
+  const DAY = 24 * 3600 * 1000;
+  const base = Date.parse('2026-12-01T12:00:00Z');
+  const at = (d, label = '中性', id = 'x' + d) => ({ id, eLabel: label, createdAt: new Date(base - d * DAY).toISOString() });
+  const records = [
+    at(0.1), at(0.2), at(0.3),          // 同一天三条 → 1 天
+    at(1.0), at(1.4),                   // 前一天两条 → 1 天
+    at(3.2),                            // 三天前一条 → 1 天
+    at(2.0, '正面'),                    // 标签不同 → 不算
+    at(20),                             // 窗口外（14 天）→ 不算
+    at(0.1, '中性', 'self'),            // 自己 → 排除
+  ];
+  const n = distinctLabelDays(records, { label: '中性', at: base, windowDays: 14, excludeId: 'self' });
+  assert.equal(n, 3, '0/1/3 天各一次 → 3');
+  assert.equal(distinctLabelDays([], { label: '中性', at: base }), 0, '空表 0 天');
+  assert.equal(distinctLabelDays(records, { label: '不存在', at: base }), 0, '没这标签 0 天');
+});
+
+test('normalizeSatiation：mode 只认 days，坏值回落 count；窗口天数夹在 1..90', () => {
+  assert.equal(normalizeSatiation({ mode: 'days' }).mode, 'days');
+  assert.equal(normalizeSatiation({ mode: '按天' }).mode, 'count', '中文/未知一律 count');
+  assert.equal(normalizeSatiation({}).mode, 'count', '缺省 count（向后兼容）');
+  assert.equal(normalizeSatiation({ sameWindowDays: 0 }).sameWindowDays, 1, '下限 1');
+  assert.equal(normalizeSatiation({ sameWindowDays: 999 }).sameWindowDays, 90, '上限 90');
+  assert.equal(normalizeSatiation({ sameWindowDays: 'x' }).sameWindowDays, DEFAULT_SATIATION.sameWindowDays);
+});
+
+test('satiationShareOf / applySatiationScale / retrievalScore：同一份实现，只影响检索分', () => {
+  assert.equal(satiationShareOf({ satiationScale: 0.55 }), 0.55);
+  assert.equal(satiationShareOf({}), 1, '没这字段按 1');
+  assert.equal(satiationShareOf({ satiationScale: 'x' }), 1, '坏值按 1');
+  assert.equal(satiationShareOf({ satiationScale: -1 }), 1, '负数按不打折（0 会把该条排序里彻底排除）');
+  assert.equal(satiationShareOf({ satiationScale: 0 }), 1, '0 也按不打折');
+  assert.equal(satiationShareOf({ satiationScale: 3 }), 1, '上限 1');
+
+  assert.equal(applySatiationScale(0.8, { satiationScale: 0.5 }), 0.4);
+  assert.equal(applySatiationScale(0.8, {}), 0.8, '无字段不打折');
+  assert.equal(retrievalScore({ weight: 0.8, satiationScale: 0.5 }), 0.4);
+  assert.equal(retrievalScore({ weight: 0.8 }), 0.8);
 });

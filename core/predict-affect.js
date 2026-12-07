@@ -17,6 +17,9 @@
  */
 
 import { netOf, haloAdjust, approachWithLiking } from './liking.js?rev=20261206-v14';
+// [localpatch:novelty-split] 候选排序的新颖度折扣只该有一处实现（core/weight-effects.js 的 retrievalScore），
+// 这里不再手写 weight×satiationScale —— 2026-12-07 之前两份实现，一份是死的（retrievalScore 零调用）。
+import { satiationShareOf } from './weight-effects.js?rev=20261206-v14';
 
 // v3：[localpatch:core-evidence-gate] 结果多 affectMass（带情绪分量的权重占比），
 //     且 decide() 不再把「没有证据」当成「趋近」。形状变了就 +1（见 docs/cases 版本号老规矩）。
@@ -236,11 +239,12 @@ export function predictAffect(cue, records, cfgInput = {}, opts = {}) {
   const hasCue = String(cue ?? '').trim().length > 0;
   const scored = list.map((rec) => ({ rec, rel: hasCue ? cueRelevance(cue, rec, cfg) : 1 }));
   // 有 cue 时先按相关度×权重排序，再过滤掉完全不相关的（rel=0）；无 cue 时纯按权重。
-  // [localpatch:novelty-split] 排序叠加新颖度 satiationScale（同标签重复内容往后排），
-  // 但聚合仍用 livedWeight（重要度×置信）——新颖度只影响「取哪些」，不影响「贡献多大」。
+  // [localpatch:novelty-split] 排序 = livedWeight（重要度×置信）× 新颖度折扣 × 相关度。
+  // 新颖度折扣只走 core/weight-effects.js 的 satiationShareOf（唯一实现，别处不再手写乘法）；
+  // 聚合仍用 livedWeight —— 新颖度只影响「取哪些」，不影响「贡献多大」。
   scored.sort((a, b) => {
-    const wa = livedWeight(a.rec) * (Number(a.rec.satiationScale) || 1) * (a.rel || 0);
-    const wb = livedWeight(b.rec) * (Number(b.rec.satiationScale) || 1) * (b.rel || 0);
+    const wa = livedWeight(a.rec) * satiationShareOf(a.rec) * (a.rel || 0);
+    const wb = livedWeight(b.rec) * satiationShareOf(b.rec) * (b.rel || 0);
     if (wb !== wa) return wb - wa;
     return (Number(b.rec.weight) || 0) - (Number(a.rec.weight) || 0);
   });

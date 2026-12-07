@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env node
+#!/usr/bin/env node
 // [localpatch:novelty-split-backfill] 给「新颖度拆分」上线前的老记录补 satiationScale。
 //
 // 背景：`core/memory-card.js:2991-3001` 只在**新记录落卡时**算 emotionWeight.satiation，
@@ -24,7 +24,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { loadMemoryCard, resolveMemoryCardPaths } from '../core/memory-card.js';
-import { satiationFactor, SATIATION_FLOOR } from '../core/weight-effects.js';
+import { satiationFactor, SATIATION_FLOOR, distinctLabelDays } from '../core/weight-effects.js';
 
 const HOME = os.homedir();
 const RUNTIME = process.env.COREECHO_RUNTIME || path.join(HOME, '.dsh', 'coreecho');
@@ -32,10 +32,11 @@ const CHARS_DIR = path.join(RUNTIME, 'characters');
 const BACKUP_DIR = path.join(HOME, '.dsh', '_backups');
 
 function parseArgs(argv) {
-  const out = { apply: false, json: false, char: '', help: false };
+  const out = { apply: false, json: false, char: '', help: false, reset: false };
   for (let i = 2; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === '--apply') out.apply = true;
+    else if (a === '--reset') out.reset = true;
     else if (a === '--json') out.json = true;
     else if (a === '--char') out.char = String(argv[i + 1] ?? '').trim(), (i += 1);
     else if (a === '--help' || a === '-h') out.help = true;
@@ -71,7 +72,10 @@ const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : null);
 export function backfillSatiation(card, sat = {}) {
   const eta = Number.isFinite(Number(sat.eta)) ? Number(sat.eta) : 0.5;
   const windowH = Number.isFinite(Number(sat.sameWindowH)) ? Number(sat.sameWindowH) : 24;
+  const mode = String(sat.mode ?? '').trim() === 'days' ? 'days' : 'count';
+  const windowDays = Number.isFinite(Number(sat.sameWindowDays)) ? Number(sat.sameWindowDays) : 14;
   const windowMs = windowH * 3600 * 1000;
+  const reset = sat.reset === true;
   const records = Array.isArray(card?.records) ? card.records.slice() : [];
   const order = records
     .map((r, idx) => ({ r, idx, t: timeOf(r?.createdAt, 0) }))
@@ -86,16 +90,23 @@ export function backfillSatiation(card, sat = {}) {
   let max = null;
 
   for (const { r, t } of order) {
-    if (num(r?.satiationScale) !== null) { skippedExisting += 1; continue; }
+    if (!reset && num(r?.satiationScale) !== null) { skippedExisting += 1; continue; }
+    if (num(r?.satiationScale) !== null) skippedExisting += 1;
     if (!r?.eLabel) { skippedNoLabel += 1; continue; }
     if (!((Number(r?.weight) || 0) > 0)) { skippedNoWeight += 1; continue; }
-    let nSame = 0;
-    for (const { r: other, t: ot } of order) {
-      if (other === r) continue;
-      if (ot > t) break;                      // 只看比它早的（同一时刻算「早」）
-      if (ot < t - windowMs) continue;        // 窗口外的不算
-      if (other.eLabel !== r.eLabel) continue;
-      nSame += 1;
+    let nSame;
+    if (mode === 'days') {
+      // [localpatch:novelty-days] 按「窗口内同标签出现过几天」回填（一天来几十条只算 1 天）。
+      nSame = distinctLabelDays(records, { label: r.eLabel, at: t, windowDays, excludeId: r.id });
+    } else {
+      nSame = 0;
+      for (const { r: other, t: ot } of order) {
+        if (other === r) continue;
+        if (ot > t) break;                      // 只看比它早的（同一时刻算「早」）
+        if (ot < t - windowMs) continue;        // 窗口外的不算
+        if (other.eLabel !== r.eLabel) continue;
+        nSame += 1;
+      }
     }
     const factor = satiationFactor(nSame, eta, SATIATION_FLOOR);
     r.satiationScale = factor;
@@ -113,6 +124,9 @@ export function backfillSatiation(card, sat = {}) {
     total: records.length,
     eta,
     windowH,
+    mode,
+    windowDays,
+    reset,
     avg: filled ? sum / filled : null,
     min,
     max,
@@ -122,7 +136,7 @@ export function backfillSatiation(card, sat = {}) {
 function main() {
   const args = parseArgs(process.argv);
   if (args.help) {
-    console.log('用法：node scripts/backfill-satiation.mjs [--apply] [--char <id>] [--json]');
+    console.log('用法：node scripts/backfill-satiation.mjs [--apply] [--reset] [--char <id>] [--json]');
     return 0;
   }
   const charDir = pickCharDir(args.char);
@@ -130,11 +144,12 @@ function main() {
   const card = loadMemoryCard(paths);
   const config = {};
   try {
-    const raw = JSON.parse(fs.readFileSync(path.join(RUNTIME, 'config.json'), 'utf8'));
+    const text = fs.readFileSync(path.join(RUNTIME, 'config.json'), 'utf8').replace(/^\uFEFF/, '');
+    const raw = JSON.parse(text);
     Object.assign(config, raw?.memoryCard?.emotionWeight?.satiation ?? {});
   } catch { /* 配置读不到就用默认 eta=0.5 / 24h */ }
 
-  const stat = backfillSatiation(card, config);
+  const stat = backfillSatiation(card, { ...config, reset: args.reset === true });
   const result = {
     ok: true,
     applied: false,
@@ -170,7 +185,7 @@ function main() {
     const pct = (n) => `${((n / Math.max(1, result.total)) * 100).toFixed(1)}%`;
     console.log(`记忆卡：${paths.json}`);
     console.log(`记录总数 ${result.total}｜补写 ${result.filled}（${pct(result.filled)}）｜已有 ${result.skippedExisting}｜无情绪标签 ${result.skippedNoLabel}｜weight≤0 ${result.skippedNoWeight}`);
-    if (result.filled) console.log(`satiationScale：min ${result.min.toFixed(3)} / avg ${result.avg.toFixed(3)} / max ${result.max.toFixed(3)}（eta=${result.eta}，窗口 ${result.windowH}h，地板 ${SATIATION_FLOOR}）`);
+    if (result.filled) console.log(`satiationScale：min ${result.min.toFixed(3)} / avg ${result.avg.toFixed(3)} / max ${result.max.toFixed(3)}（口径 ${result.mode}，eta=${result.eta}，${result.mode === 'days' ? `窗口 ${result.windowDays} 天` : `窗口 ${result.windowH}h`}，地板 ${SATIATION_FLOOR}${result.reset ? '，--reset 全量重算' : ''}）`);
     console.log(result.applied ? `已写盘（备份：${result.backupPath}）` : 'dry-run：未写盘（要写就加 --apply）');
   }
   return result.ok ? 0 : 1;
