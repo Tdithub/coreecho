@@ -145,6 +145,8 @@ let wakeRhythmDeprecationWarned = false;
 let stickerLoggedAt = 0;
 // [localpatch:cognition-observable] 认知块观测的模块级节流（同样不写进持久化状态）。
 let cognitionLoggedAt = 0;
+// [localpatch:core-observable] CORE 决策块「进没进提示词」的观测（10 分钟一行，为空也记）。
+let coreLineLoggedAt = 0;
 // [localpatch:config-bom] 统一配置读取失败的节流（失败必须可见，但不许刷屏）。
 let configReadFailAt = 0;
 import { parseConfigText } from './bridge/config-read.js?rev=20261207-v1';
@@ -13187,6 +13189,15 @@ const askWaiters = new Map(); // key -> { qq, at }
     //   [localpatch:core-semantic-recall] 第五参是调用方（投递侧）预先 await 出来的语义相关度表；
     //   本函数是同步的，向量调用不能在这里做——没传就退回纯字面匹配。
     const coreLine = corePromptLine(key, lastMsgRouteText, st, semanticScores, coreSender);
+    // [localpatch:core-observable] 以前只有 core-shadow 的 fire 行能证明「算了」，
+    //   但「块到底进没进 prompt」只能靠读代码猜。这里落节流日志，verify/人工都能判。
+    try {
+      const cNow = Date.now();
+      if (cNow - coreLineLoggedAt > 10 * 60 * 1000) {
+        coreLineLoggedAt = cNow;
+        log(`[core] 决策块 chars=${String(coreLine ?? '').length}${coreLine ? '' : '（本轮未注入）'} key=${key}`);
+      }
+    } catch {}
     // [localpatch:bridge-cognition-line] 默认 shadow：算了写观测、不进提示词。enabled 才注入。
     const cognitionLine = cognitionPromptLine(key, lastMsgRouteText, coreSender);
     // [localpatch:memory-hybrid] hybrid = 卡（截到 1500 字）+ 向量召回

@@ -159,6 +159,26 @@ const SWITCHES = [
     missing: '需要一次落在静音时段内的定时唤醒（改 from/to 后重启桥接才生效）',
   },
   {
+    id: 'memoryCard.core.enabled',
+    label: '核心决策脑·心里的倾向进提示词',
+    value: deepGet(unified, 'memoryCard.core.enabled'),
+    expectOn: true,
+    // [2026-12-07] 点火查出来：以前没人钉「块有没有真进 prompt」。
+    //   现在有两路证据：core-shadow 的 mode:'fire' 行（真算过），以及桥接日志 [core] 决策块 chars=…
+    evidence: () => {
+      const shadow = shadowEvidence(CORE_SHADOW, { requireKey: (r) => r.mode === 'fire' });
+      if (shadow.count > 0) return shadow;
+      return logEvidence(/[core] 决策块 chars=/);
+    },
+    missing: '需要一次真的唤醒（块只在这时候拼进提示词）',
+    fail: () => {
+      const core = deepGet(unified, 'memoryCard.core') || {};
+      if (core.enabled === true && core.shadow === true) return 'enabled=true 但 shadow=true → 只算不进 prompt';
+      if (core.enabled === true && core.predict?.enabled !== true) return '预测关着 → 只有倾向没有证据，多数时候是空块';
+      return null;
+    },
+  },
+  {
     id: 'socialV2.wake.localFilterEnabled',
     label: '本地判断（影子）·该不该醒',
     value: deepGet(repoCfg, 'socialV2.wake.localFilterEnabled'),

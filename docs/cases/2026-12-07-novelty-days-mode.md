@@ -119,3 +119,27 @@ Top50: 留在榜上 30/50，换入 20 条
 **身份记忆被"新鲜但次要"的挤掉**——这正是拆分存在的理由（`weight` 只算重要度，新颖度只做检索打折）。所以分区排序保持 `byImportance`，不做改动。
 
 > 这条也顺手解释了 `#` 号设计里那句「否则 tier/遗忘被新颖度拖垮」：一旦把折扣乘进 `weight`（或乘进任何"谁更重要"的排序），重要度与新鲜度就混成一个数，95 分和 81 分的差别可以被一次"今天没怎么出现这种情绪"抹平。
+
+## 9. 点火核查（2026-12-07 10:30）——结论：**早就在点火**，缺的是「可观测」
+
+用户说「点火」，我先只读查了一遍，避免"点一次火"点成重复施工。
+
+**实况**：`memoryCard.core = { enabled:true, affect:true, predict:{enabled:true,topK:3,minSimilarity:0.15}, venueGate:{enabled:true}, schema:{enabled:true}, liking:{enabled:true}, telemetry:true }`，**没有 shadow 字段** → `src/bridge/core-line.js:107-110` 的 `fire = cfg.enabled === true && !shadow` 成立，`:195-233` 落 `mode:'fire'` 影子后照常 `return corePromptBlock(...)`。
+
+**三路证据**：
+
+1. 代码：`src/bridge.js:13189 const coreLine = corePromptLine(...)` → `:13212` 进 `base` 拼接（`+ affectLine + coreLine + cognitionLine + digestPromptLine()`），`:13236` 元数据 `coreChars`。
+2. 数据：`~/.dsh/coreecho/core-shadow.jsonl` 924 行里有 **47 行 `mode:'fire'`**（12-06T05:49Z → 12-07T02:00Z），决策 `观望 21 / 回避 15 / 趋近 11`。
+3. 探针：harness 里带对象配置 + 一张有记录的卡 → `wake.includes('【心里的倾向】') === true`。
+
+**顺手补的三道观测**（这才是「接测试」的实质）：
+
+| 补丁 | 位置 | 作用 |
+| --- | --- | --- |
+| e2e 断言 | `scripts/test-core-wiring.mjs` | 原来只断言"不炸"，现在断言块**必须**出现在 prompt 里 + 带「不是必须照做」边界 |
+| 节流日志 | `src/bridge.js:13212` 后 | `[core] 决策块 chars=N`，10 分钟一行，空块也记 |
+| verify 条目 | `scripts/verify-switches.mjs` | `memoryCard.core.enabled`：影子里有 fire 行就算 PASS |
+
+**探针踩到的坑**（记下防复发）：`queryCore` 传平铺布尔（`predict:true`）会被 `sub()` 当 `{enabled:true}` 处理，**丢掉 topK/minSimilarity** → 零证据 → 块里只有诚实措辞。要测"有没有真证据"，必须传对象配置。
+
+**当前开关总览**：PASS 5 / WAIT 3 / NO-PROBE 0 / OFF 1 / FAIL 0。

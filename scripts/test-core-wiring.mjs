@@ -163,10 +163,13 @@ assert.ok(!off.includes('【心里的倾向】'), '默认关：唤醒提示不�
 const onEmpty = await wakeWithCore({ enabled: true });
 assert.ok(!onEmpty.includes('【心里的倾向】'), '只开总开关、子引擎全关时不应凭空注入决策块');
 
-// 开了 predict → 需要记忆卡里真有可读记录才会出倾向；此环境没有记忆卡，故只断言「不炸 + meta 有 coreChars」
-// （真实决策内容由 corePromptBlock 单测覆盖，这里只验证接线链路通、不回归）
+// 开了总开关 → CORE 块必须**真的进了唤醒提示词**（2026-12-07 补：以前只断言「不炸」，
+//   于是「块没接进去」这种事故测不出来——线上点火后 core-shadow 一直有 fire 行，
+//   但没人钉住它到底有没有进 prompt）。零证据时块里是「没浮上来旧事」的诚实措辞，同样算进了。
 const on = await wakeWithCore({ enabled: true, predict: true, liking: true, venueGate: true });
 assert.ok(on.length > 0, '开启配置后唤醒提示仍能正常生成');
+assert.ok(on.includes('【心里的倾向】'), '开总开关后 CORE 块必须出现在唤醒提示词里');
+assert.ok(on.includes('不是必须照做'), 'CORE 块要带「判断用不是命令」的边界声明');
 assert.ok(!on.includes('undefined'), '接线不得把 undefined 拼进提示词');
 
 // ── 4. shadow 模式：只记不注入 ─────────────────────────────────────────────
