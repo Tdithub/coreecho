@@ -4965,3 +4965,18 @@ node scripts/qq-image-mcp/server.mjs --onebot-selftest     # 选中 onebot_23005
 **怎么验证**：`node scripts/test-core-rev-sync.mjs` → `✅ 核心引用一致性通过`；`bump-rev.mjs` 跑完会打印剩余 rev 分布（应只剩一个值）。
 
 **怎么预防**：① 写 import 前先 `Select-String -Pattern "\?rev=" | Group-Object` 看当前值，别凭印象；② `privacy.js` 是无 rev 例外（脚本只动带 rev 的说明符）；③ 任何「新模块想用自己的 rev」的念头都是错的——rev 是**仓库级**缓存键，不是模块级版本号。
+
+## #157 · `bump-rev` 漏了 `core/index.js` 的 `const REV`：CORE_REV 与 import 差一节，边界测试红（2026-12-07）
+
+**症状**：`node scripts/bump-rev.mjs 20261207-v15` 报「102 个文件、342 处」全绿，`test-core-rev-sync` 也通过，但全量审计 `296/310`、`FAILED test-core-boundary.mjs: exit 1`，报
+`AssertionError: CORE_REV 必须与 import 用的 rev 同值  actual: '20261206-v14'  expected: '20261207-v15'`。
+
+**根因**：`core/index.js:20` 的 `const REV = '20261206-v14'` 是**门面常量**，不是 import 说明符；`bump-rev.mjs` 的正则是 `/\?rev=[A-Za-z0-9._-]*(?=')/g`，只命中 `?rev=` 后缀，抓不到这个常量。于是「import 用的 rev」全变 v15、`CORE_REV` 还停在 v14 → 门面自报的 rev 与实际加载的模块实例对不上。
+
+**修法**：
+1. `bump-rev.mjs` 在 print 之后追加一段：把 `core/index.js` 里的 `const REV = '<旧值>'` 改成新值（找不到就 warn 提示人工核对），第 4 步已包含；
+2. `scripts/test-core-boundary.mjs` 顶部 `const REV = '20261206-v14'` 是**硬编码**，改成从 `src/memory-card.js` 的 `?rev=` 读当前值（bump 后自动跟随），否则每次 bump 都会误报一次「模块分裂」。
+
+**怎么验证**：`node scripts/bump-rev.mjs <当前值>` → 应打印 `✅ 同步 CORE_REV 常量：core/index.js → <值>`；`node scripts/test-core-boundary.mjs` → `8 节全过（… rev <值>）`；全量审计 0 `FAILED`。
+
+**怎么预防**：① 凡是「真源常量 + 一堆说明符」的成对结构，bump 工具必须两边都改，并让测试读当前值而不是写死；② 硬编码 rev 的测试**本身就是漂移源**——它会在下次 bump 时假红，把真问题埋在噪音里。
