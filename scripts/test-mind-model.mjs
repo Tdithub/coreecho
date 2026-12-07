@@ -255,3 +255,28 @@ test('负面回想只产生主观印象，不改写知识图', () => {
   assert.equal(out.learned, undefined);
   assert.deepEqual(kg.triples, [], '情绪不应被写成客观知识');
 });
+
+test('relationship 用净好感：又爱又恨 ≠ 纯喜欢，好感还能反哺回想', () => {
+  // 又爱又恨：vp=0.8 vn=0.7 → net 接近 0，不该被 loyalty 当成「亲近」
+  const mixed = [
+    { id: 'm1', gist: '他帮过我', tags: ['owner'], weight: 5, confidence: 0.9, eValencePos: 0.8, eValenceNeg: 0.7, eLabel: 'mixed', eIntensity: 0.8 },
+  ];
+  const pure = [
+    { id: 'm2', gist: '他对我很好', tags: ['owner'], weight: 5, confidence: 0.9, eValencePos: 0.8, eValenceNeg: 0.0, eLabel: 'joy', eIntensity: 0.8 },
+  ];
+  const loyal = { values: { loyalty: 1 } };
+  const mixedOut = cognize('要不要继续来往', 'decide', mixed, null, 'owner', { stance: loyal });
+  const pureOut = cognize('要不要继续来往', 'decide', pure, null, 'owner', { stance: loyal });
+  // 又爱又恨的 relationship（净好感）应显著小于纯喜欢的
+  const mixedRel = mixedOut.decision?.signals?.relationship ?? 0;
+  const pureRel = pureOut.decision?.signals?.relationship ?? 0;
+  assert.ok(pureRel > mixedRel, `纯喜欢 relationship(${pureRel}) 应大于又爱又恨(${mixedRel})`);
+
+  // 好感反哺回想：喜欢时正面记忆排前（κ>0 开启）
+  const cands = [
+    { id: 'good', gist: '他请我吃饭', tags: ['owner'], weight: 5, confidence: 0.8, eValencePos: 0.9, eValenceNeg: 0 },
+    { id: 'bad', gist: '他失约过', tags: ['owner'], weight: 5, confidence: 0.8, eValencePos: 0, eValenceNeg: 0.9 },
+  ];
+  const liked = cognize('想他', 'answer', cands, null, 'owner', { kappaLike: 0.5, likingCfg: { minStrength: 0 } });
+  assert.equal(liked.recalled[0], '他请我吃饭', '好感反哺后，喜欢的人正面记忆排前');
+});

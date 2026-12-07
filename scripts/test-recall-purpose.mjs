@@ -126,3 +126,19 @@ test('中立立场保持原目的权重；价值观调制目的偏置', () => {
   const lowHarmony = recallFor('regulate', cands, DEFAULT_PURPOSE_CONFIG, { stance: { values: { loyalty: 0, harmony: 0 } }, lambda: 0.5 });
   assert.equal(lowHarmony[0].id, 'risk', '低关系/和气权重时，不特别偏好正面关系记忆');
 });
+
+test('好感反哺回想：喜欢的人多想他的好，讨厌的人多想他的坏，κ=0 默认不生效', () => {
+  const cands = [
+    { id: 'pos', score: 1.0, eValencePos: 0.9, eValenceNeg: 0.0 },
+    { id: 'neg', score: 1.0, eValencePos: 0.0, eValenceNeg: 0.9 },
+  ];
+  // κ=0（默认）：好感项为 0，排序不变（按 score 相同则稳定顺序）
+  const off = recallFor('answer', cands, DEFAULT_PURPOSE_CONFIG, { likingNet: 0.8, kappaLike: 0 });
+  assert.equal(off[0].id, 'pos', 'κ=0 好感不参与，保持原序');
+  // 喜欢（net>0）：正面记忆排前
+  const like = recallFor('answer', cands, DEFAULT_PURPOSE_CONFIG, { likingNet: 0.8, kappaLike: 0.5 });
+  assert.equal(like[0].id, 'pos', '喜欢的人，正面记忆被优先想起');
+  // 讨厌（net<0）：负面记忆排前
+  const dislike = recallFor('answer', cands, DEFAULT_PURPOSE_CONFIG, { likingNet: -0.8, kappaLike: 0.5 });
+  assert.equal(dislike[0].id, 'neg', '讨厌的人，负面记忆被优先想起');
+});

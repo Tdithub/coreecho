@@ -12,6 +12,7 @@
 import { modulatePurposeConfig } from './stance.js?rev=20261206-v14';
 
 const clamp01 = (v) => (Number.isFinite(Number(v)) ? Math.min(1, Math.max(0, Number(v))) : 0);
+const clamp11 = (v) => (Number.isFinite(Number(v)) ? Math.min(1, Math.max(-1, Number(v))) : 0);
 
 export const RECALL_PURPOSES = Object.freeze(['answer', 'decide', 'predict', 'regulate', 'plan']);
 
@@ -101,6 +102,9 @@ export function purposeBias(purpose, rec, cfg = DEFAULT_PURPOSE_CONFIG) {
  * @param {Array} candidates 候选数组（可带 score 字段作基础分）
  * @param {object} cfg 目的权重表
  * @param {object} opts { lambda=0.5, scoreKey='score', stance? }；传 stance 则按角色价值观调制目的权重
+ *   [localpatch:liking-feedback-recall] 还可传 { likingNet, kappaLike }：
+ *   好感反哺回想（combined += κ·net·valence）——对喜欢的人自动多想他的好、对讨厌的人多想他的坏。
+ *   默认 κ=0 时该项恒为 0，行为与旧版完全一致（向后兼容）。
  * @returns {Array} 重排后的候选（不修改入参数组，不修改元素）
  */
 export function recallFor(purpose, candidates, cfg = DEFAULT_PURPOSE_CONFIG, opts = {}) {
@@ -108,11 +112,19 @@ export function recallFor(purpose, candidates, cfg = DEFAULT_PURPOSE_CONFIG, opt
   const lambda = Number.isFinite(Number(opts.lambda)) ? Number(opts.lambda) : 0.5;
   const scoreKey = typeof opts.scoreKey === 'string' ? opts.scoreKey : 'score';
   const effectiveCfg = opts.stance ? modulatePurposeConfig(cfg, opts.stance) : cfg;
+  // [localpatch:liking-feedback-recall] 好感反哺回想项：
+  //   · net 是对回想对象的好感（-1 讨厌 ~ +1 喜欢）；valence 是这条记忆的净效价（正效价−负效价）。
+  //   · κ·net·valence：喜欢(net>0)时正面记忆加分、负面减分；讨厌(net<0)时反之。
+  //   · κ=0（默认）该项为 0，不影响排序——只有显式传 kappaLike>0 才启用。
+  const likingNet = clamp11(opts.likingNet);
+  const kappaLike = Number.isFinite(Number(opts.kappaLike)) ? Math.max(0, Number(opts.kappaLike)) : 0;
+  const valOf = (rec) => clamp11((Number(rec?.eValencePos ?? rec?.vp ?? 0) || 0) - (Number(rec?.eValenceNeg ?? rec?.vn ?? 0) || 0));
   return (Array.isArray(candidates) ? candidates : [])
     .map((rec) => {
       const base = Number(rec?.[scoreKey]) || 0;   // 基础分（宿主已算好）
       const bias = purposeBias(p, rec, effectiveCfg);
-      return { rec, combined: base + lambda * bias };
+      const likingBias = kappaLike * likingNet * valOf(rec);
+      return { rec, combined: base + lambda * bias + likingBias };
     })
     .sort((a, b) => b.combined - a.combined)
     .map((x) => x.rec);

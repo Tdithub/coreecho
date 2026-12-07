@@ -304,18 +304,25 @@ export function cognize(query, purpose, memories, V_cur, target = null, opts = {
     out.knowledge = { 是一种: ancestors, 可以: can };
   }
 
-  // ② 意志：按目的回想
-  const pool = Array.isArray(memories) ? memories : [];
-  const candidates = target ? pool.filter((m) => targetOf(m) === target) : pool;
-  const picked = recallFor(purpose, candidates, cfg, { stance, lambda: opts.lambda, scoreKey: opts.scoreKey });
-  out.recalled = picked.map((m) => (m?.gist ?? m?.text ?? m?.id ?? ''));
-
-  // ③ 情感：对象情绪统一走 liking.js（派生、可审计，唯一真相源）
+  // ② 情感：先算对 target 的好感（回想会吃它——喜欢的人自动多想他的好）。
+  //    把情感提到意志之前，因为「先有感受，感受再引导回忆」才符合认知闭环。
   if (target) {
     const lk = liking(target, memories, opts.likingCfg);
     const byLabel = likingByLabel(target, memories, opts.likingCfg);
     out.mood = { vp: lk.Lp, vn: lk.Ln, net: lk.net, dims: byLabel.dims, dominant: byLabel.dominant };
   }
+
+  // ③ 意志：按目的回想（叠加好感偏置 κ·net·valence，κ 默认 0 = 向后兼容）。
+  const pool = Array.isArray(memories) ? memories : [];
+  const candidates = target ? pool.filter((m) => targetOf(m) === target) : pool;
+  const picked = recallFor(purpose, candidates, cfg, {
+    stance,
+    lambda: opts.lambda,
+    scoreKey: opts.scoreKey,
+    likingNet: out.mood ? out.mood.net : 0,
+    kappaLike: opts.kappaLike ?? 0,
+  });
+  out.recalled = picked.map((m) => (m?.gist ?? m?.text ?? m?.id ?? ''));
 
   // ④ 综合倾向（决策）：回想净效价 + 对象好感
   const recalledNet = picked.length
@@ -323,7 +330,9 @@ export function cognize(query, purpose, memories, V_cur, target = null, opts = {
         - clamp01(Number(m?.eValenceNeg ?? m?.vn) || 0), 0)
     : 0;
   if (purpose === 'decide' && picked.length) {
-    const relationship = out.mood ? Math.max(out.mood.vp, out.mood.vn) : 0;
+    // [localpatch:liking-net-relationship] relationship 用净好感 net（只取正），
+    // 不再用 max(vp,vn)——「又爱又恨」和「纯喜欢」在 loyalty 上待遇不该一样。
+    const relationship = out.mood ? Math.max(0, Number(out.mood.net) || 0) : 0;
     const benefit = Math.max(0, Number(opts.benefit) || 0);
     const care = Math.max(0, Number(opts.care) || 0);
     const creative = Math.max(0, Number(opts.creative) || 0);
