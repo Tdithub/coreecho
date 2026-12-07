@@ -1,0 +1,93 @@
+# Bridge 侧待办清单（开发侧整理，2026-12-07）
+
+> 来源：框架审视 + 本轮 core 层改造的接线需求。每条都核过代码位置（标注「现状」）。
+> 分工：以下都在 bridge / cognition-line / purpose 结算（PC 端文件），core 层已把函数备好。
+> 优先级：P0 = 闭环真正跑起来必需；P1 = 一致性/可维护性；P2 = 可选。
+
+## P0 · 接线（core 已备好函数，只差调用）
+
+### 1. cognition-line 消费 `out.conclusion`
+```text
+现状：src/bridge/cognition-line.js 里 grep conclusion 为空；cognitionPromptBlock 只读
+      lean / recalled / mood / knowledge
+要做：把 out.conclusion.{direction, reason} 渲染进认知引导块（或用它驱动话术）
+      → 不用再自己按 purpose switch 解读 lean
+core 侧：core/mind-model.js cognize 已对所有 purpose 输出 conclusion
+```
+
+### 2. 主动搭话走认知决策链（proactive）
+```text
+现状：src/bridge.js purposeTick（~10581）selectPurpose → buildPurposePrompt → send，直连
+      grep cognizeOutreach 为空
+要做：selectPurpose 之后插一步
+        const r = cognizeOutreach(selection.candidate, memories, 'owner', { V_cur, stance, kappaLike })
+        用 r.direction / r.lean 决定话术方向，再 buildPurposePrompt
+core 侧：src/outreach-cognition.js cognizeOutreach()
+```
+
+### 3. 主动搭话反馈 → 好感 delta 记账
+```text
+现状：applyPurposeOutcome 只记 sent/silent/failed + lastPurpose，grep noteOutreachFeedback 为空
+要做：主人回应入库后
+        const fb = noteOutreachFeedback(r.cognition, feedbackRecord, likingCfg)
+        把 fb.{before, after, delta, contribution} 写进 decision-trace / bridge-log
+core 侧：src/outreach-cognition.js noteOutreachFeedback() + core/liking.js applyLikingFeedback()
+```
+
+## P1 · 一致性
+
+### 4. `liking.enabled` 灰度点火
+```text
+现状：core/liking.js DEFAULT enabled=false；GRAYSCALE-CHECKLIST 第二批「❌ 未开」
+      queryCore 的检索偏置（retrievalFactor）因此关闭；cognize 里的 liking 不受此开关影响
+      → 同一套好感，cognize 能感受到、检索不按它偏置，行为分裂
+要做：按灰度流程开 memoryCard.liking.enabled，观察 1 天「命中提升就留」
+```
+
+### 5. V_cur 心境持久化统一
+```text
+现状：mood.json 由 bridge.js / plugins/coreecho/lib 各自读写；core 的 reactivate 只读不落盘
+      → QQ / B站 / 桌宠 各自记各自的心境，可能不一致
+要做：定一个归宿主（建议 bridge 单写），其他平台只读；或 core 提供默认持久化由宿主覆盖
+关联：本轮 core 已把 mood 接进 leanWithStance（MOOD_WEIGHT=0.3），心境现在真的影响决策
+```
+
+### 6. 新 import 的 rev 必须全仓同值
+```text
+现状：本轮发现 3 处漂移（attend-gate v16 / config-read v7-v1 / card-summary card1），已归一到 v14
+      test-core-rev-sync 新增 §4c 抓 src→src 漂移，PC 端再推独立 rev 会报红
+要做：加新 import 直接写 ?rev=20261206-v14；改 core 后用 node scripts/bump-rev.mjs <新值> 全仓 bump
+```
+
+## P2 · 可维护性
+
+### 7. bridge.js 拆分（16221 行 / 447 个顶层 function）
+```text
+现状：HTTP 服务 + QQ + B站 + 目的 + 语音 + 记忆 + 特权审计都在一个文件
+      src/bridge/ 已拆出 6 个（card-summary / cognition-line / config-read / core-line / llm-line / review-line）
+建议：按职能继续拆，优先 目的机制（purposeTick 及周边 ~400 行）→ src/bridge/purpose-runtime.js
+      拆完 grep purposeFileMtime / purposeOwnerId / purposeConversations 等入口验证
+```
+
+### 8. 「purpose」一词两义，注释里分开
+```text
+现状：purpose-engine 的 purpose = 主动搭话「想做」；recall-purpose 的 purpose = 回想目的
+      （answer/decide/predict/regulate/plan）。两者靠 outreachPurpose 架桥
+建议：注释/文档统一用「想做」和「回想目的」两个词，不再混用一个 purpose
+```
+
+### 9. 审计剩余环境失败（4 条，待逐个判定）
+```text
+已处理 7 条（exit 77 跳过）。仍 exit 1 的：
+  · test-cua-service / test-cua：ERR_DLOPEN_FAILED（原生模块，proot 装不上）
+  · test-mcp-servers-stdio：MCP "Connection closed"
+  · test-plus-bundle：plugins/coreecho-plus 的构建测试
+  · test-embedding-runtime-log：7 passed 2 failed（需看是哪 2 条）
+要做：逐个判定是环境还是真回归；是环境就加 requireModule/requireLive 守卫
+```
+
+## 关联文档
+```text
+docs/cases/2026-12-07-cognition-purpose-loop.md      认知闭环 + 目的机制接线说明
+docs/cases/2026-12-07-partner-boundary-pending.md   「主人→伙伴」待办（与伙伴边界一起做）
+```
