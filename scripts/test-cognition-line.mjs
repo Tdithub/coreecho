@@ -1,4 +1,4 @@
-// 独立单测：src/bridge/cognition-line.js（依赖注入工厂，设计稿 v40 三支柱接线）
+﻿// 独立单测：src/bridge/cognition-line.js（依赖注入工厂，设计稿 v40 三支柱接线）
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -108,6 +108,45 @@ test('cognitionPromptBlock：空结果不造句，超长截断', () => {
   assert.ok(text.length <= 40);
 });
 
+test('[cognition-conclusion] 注入块消费 out.conclusion：方向 + 原因进提示词，不再自己猜 lean', () => {
+  const text = cognitionPromptBlock({
+    purpose: 'answer',
+    recalled: ['上次一起吃饭'],
+    mood: { dominant: '开心' },
+    lean: '趋近',
+    conclusion: { direction: '正面', reason: '回想净效价' },
+  });
+  assert.match(text, /结论：正面（回想净效价）/);
+  // 结论与 lean 不是同一件事 → lean 作为补充保留（answer 目的下 lean 是趋近/回避）
+  assert.match(text, /倾向：趋近/);
+});
+
+test('[cognition-conclusion] 结论方向与 lean 相同（证据不足）→ 不重复念两遍', () => {
+  const text = cognitionPromptBlock({
+    purpose: 'decide',
+    recalled: [],
+    lean: '证据不足',
+    conclusion: { direction: '证据不足', reason: 'no-matching-memories' },
+  });
+  assert.equal((text.match(/证据不足/g) || []).length, 1);
+  assert.ok(!/倾向：/.test(text));
+});
+
+test('[cognition-conclusion] 旧调用方（没有 conclusion）→ 退回只念 lean，行为不变', () => {
+  const text = cognitionPromptBlock({ purpose: 'decide', recalled: ['a'], lean: '回避' });
+  assert.match(text, /倾向：回避/);
+  assert.ok(!/结论：/.test(text));
+});
+
+test('[cognition-conclusion] 影子记录带 conclusion 快照', () => {
+  const { deps } = makeDeps({
+    cognize: () => ({ recalled: ['x'], lean: '趋近', conclusion: { direction: '正面', reason: '回想净效价' } }),
+  });
+  createCognitionLine(deps).cognitionPromptLine('private:10001', '你还记得吗', { userId: '10001', isOwner: true });
+  const line = JSON.parse(fs.readFileSync(path.join(deps.coreDir, 'cognition-shadow.jsonl'), 'utf8').trim().split('\n').pop());
+  assert.deepEqual(line.conclusion, { direction: '正面', reason: '回想净效价' });
+});
+
 test('[kg-persist] 注入 kgFromCard → 图进 cognize，影子记录里 knowledge 非空', () => {
   const fakeKg = { relations: { isA: '是一种', can: '可以', trait: '有属性' }, triples: [['小明', '是一种', '朋友']] };
   const { deps, calls } = makeDeps({ kgFromCard: () => fakeKg });
@@ -155,4 +194,54 @@ test('[persona-stance] personaStanceText 抛错/返回空 → personaText 退成
   const { deps, calls } = makeDeps({ personaStanceText: () => { throw new Error('no persona'); } });
   createCognitionLine(deps).cognitionPromptLine('private:5', 'hi', null);
   assert.equal(calls.cognize[0].opts.personaText, '');
+});
+
+// ── [localpatch:memory-stage-keep] 3b：分层状态注入认知块 ─────────────────────
+test('[stage] 长期层 + 掉层提示都进认知块（有内容才出现）', () => {
+  const { deps, setSettings } = makeDeps({
+    stageInventory: (card, opt) => (opt.stage === 'long' ? [{ gist: '一起吃饭' }, { gist: '她说过怕黑' }] : []),
+    readStageDemotions: () => ({ notices: [{ gist: '楼下的猫', to: 'quantum' }] }),
+  });
+  setSettings({ memoryCard: { cognition: { shadow: false, enabled: true, maxChars: 400 }, stage: { aware: true } } });
+  const out = createCognitionLine(deps).cognitionPromptLine('private:10001', '在吗', null);
+  assert.ok(out.includes('一直记得：一起吃饭；她说过怕黑'), out);
+  assert.ok(out.includes('正在变模糊：楼下的猫'), out);
+});
+
+test('[stage] 没有长期记忆也没有掉层 → 一个字都不加（旧行为）', () => {
+  const { deps, setSettings } = makeDeps({
+    stageInventory: () => [],
+    readStageDemotions: () => null,
+  });
+  setSettings({ memoryCard: { cognition: { shadow: false, enabled: true, maxChars: 400 } } });
+  const out = createCognitionLine(deps).cognitionPromptLine('private:10001', '在吗', null);
+  assert.ok(!out.includes('一直记得：'), out);
+  assert.ok(!out.includes('正在变模糊：'), out);
+});
+
+test('[stage] 分层关着（依赖没注入 / aware:false）时不报错、不注入', () => {
+  // 依赖没注入（旧构造方式）
+  const plain = makeDeps();
+  plain.setSettings({ memoryCard: { cognition: { shadow: false, enabled: true } } });
+  const a = createCognitionLine(plain.deps).cognitionPromptLine('private:10001', '在吗', null);
+  assert.ok(!a.includes('一直记得：'), a);
+  // 显式关掉
+  const off = makeDeps({
+    stageInventory: () => [{ gist: '一起吃饭' }],
+    readStageDemotions: () => ({ notices: [{ gist: '楼下的猫' }] }),
+  });
+  off.setSettings({ memoryCard: { cognition: { shadow: false, enabled: true }, stage: { aware: false } } });
+  const b = createCognitionLine(off.deps).cognitionPromptLine('private:10001', '在吗', null);
+  assert.ok(!b.includes('一直记得：'), b);
+  assert.ok(!b.includes('正在变模糊：'), b);
+});
+
+test('[stage] 影子记录带上分层快照（事后校准）', () => {
+  const { deps } = makeDeps({
+    stageInventory: () => [{ gist: '一起吃饭' }],
+    readStageDemotions: () => ({ notices: [] }),
+  });
+  createCognitionLine(deps).cognitionPromptLine('private:10001', '在吗', null);
+  const line = JSON.parse(fs.readFileSync(path.join(deps.coreDir, 'cognition-shadow.jsonl'), 'utf8').trim());
+  assert.deepEqual(line.stage, { long: ['一起吃饭'], fading: [] });
 });

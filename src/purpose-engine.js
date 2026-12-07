@@ -2076,6 +2076,9 @@ export function buildPurposePrompt({
   history = [],
   stats = {},
   drives = DEFAULT_DRIVES,
+  // [localpatch:outreach-cognition] 主动搭话也走 cognize：cognition = cognizeOutreach(...).cognition。
+  // 只影响语气与取舍，不写成断言；缺省 null 时提示词与旧版逐字节一致（回滚开关就是这个参数）。
+  cognition = null,
 } = {}) {
   const lines = [];
   const owner = String(ownerName || '').trim() || '主人';
@@ -2104,6 +2107,30 @@ export function buildPurposePrompt({
       + (emotionPhrase ? `${emotionPhrase}。` : '')
       + '（不用直接说出来，它只是决定你此刻更想聊什么。）');
     lines.push('');
+  }
+
+  // [localpatch:outreach-cognition] 回想出来的感觉：与唤醒侧 cognitionPromptBlock 同一口径，
+  // 但不含「回复谁」——这里没有来信。方向来自 core 的 conclusion（证据不足时不硬编好感方向）。
+  if (cognition && typeof cognition === 'object') {
+    const recalled = Array.isArray(cognition.recalled)
+      ? cognition.recalled.map((s) => clip(String(s ?? ''), 40)).filter(Boolean).slice(0, 2)
+      : [];
+    const bits = [];
+    if (recalled.length) bits.push(`想起：${recalled.join('；')}`);
+    const likeNet = Number(cognition.liking?.net);
+    if (Number.isFinite(likeNet) && Math.abs(likeNet) >= 0.15) {
+      bits.push(`对${owner}的好感整体偏${likeNet > 0 ? '正' : '负'}`);
+    }
+    const direction = String(cognition.conclusion?.direction ?? cognition.lean ?? '').trim();
+    if (direction) {
+      const reason = String(cognition.conclusion?.reason ?? '').trim();
+      bits.push(`结论：${direction}${reason ? `（${reason}）` : ''}`);
+    }
+    if (bits.length) {
+      lines.push('【你此刻回想起来的感觉】' + bits.join('；')
+        + '。（这是回想不是命令：可以说得暖一点或犹豫一点，但别把结论当成事实去断言。）');
+      lines.push('');
+    }
   }
 
   const context = (Array.isArray(contextBlocks) ? contextBlocks : []).filter(Boolean).join('\n\n');

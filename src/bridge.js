@@ -1,4 +1,4 @@
-// QQ ↔ DeepSeek Harness 桥接主程序。
+﻿// QQ ↔ DeepSeek Harness 桥接主程序。
 //
 // 链路：
 //   QQ 消息 → SnowLuma (OneBot v11 WS) → 本进程 → DSH Web API session.prompt
@@ -64,6 +64,9 @@ import {
   markPurposeDelivered, markPurposeSkip, minePurposeSeeds, normalizePurposeConfig,
   normalizePurposeState, parsePurposeMemo, planNextFire, selectPurpose, summarizePurposeState,
 } from './purpose-engine.js?rev=20261208-v2';
+// [localpatch:outreach-cognition] 主动搭话的认知链：selectPurpose 选出的「想做」→ cognize，
+// 主人回应 → 好感 delta。两个函数都在 src/outreach-cognition.js（core 旁路的薄封装）。
+import { cognizeOutreach, noteOutreachFeedback } from './outreach-cognition.js?rev=20261208-v2';
 import { resolvePriceTable, isPeakAt } from './model-prices.js?rev=20261208-v2';
 import { catalogChoices, findCatalogModel, pickCatalogFallback } from './model-options.js?rev=20261208-v2';
 import { createOutbox } from './outbox.js?rev=20261208-v2';
@@ -94,8 +97,10 @@ import { buildPersonaIdentity, personaNameFromCard } from './persona-identity.js
 import { createBiliMemory } from '../plugins/coreecho-plus/lib/bili-memory.js?rev=20261208-v2';
 import {
   DEFAULT_MEMORY_CARD_CONFIG, appendMemoryInboxEvent, looksNoteworthyMessage, resolveMemoryCardPaths, recallFullMemory,
-  normalizeMemoryCardConfig, selectVisibleRecords,
+  normalizeMemoryCardConfig, selectVisibleRecords, ruleEmotion,
 } from './memory-card.js?rev=20261208-v2';
+// [localpatch:memory-stage-keep] 3b：认知块里的分层状态（长期层盘点）。纯函数，只读卡。
+import { stageInventory } from './memory-stage.js?rev=20261208-v2';
 // [localpatch:inbox-salience] 入站显著性：让记忆 inbox 带上 salience，选择性编码才有输入。
 // [localpatch:inbox-salience 已撤回 2026-12-07] 原先这里 import perceive 给 inbox 算显著性，
 // 改由核心 core/memory-card.js 的 salienceOfInbox 自算（桥接通道没有情绪，算出来是残缺量）。
@@ -2238,8 +2243,13 @@ async function main() {
     PURPOSE_FILE = path.join(STATE_DIR, 'purpose-outreach.json');
     fs.mkdirSync(STATE_DIR, { recursive: true });
   }
-  let purposeState = normalizePurposeState(readJsonSafe(PURPOSE_FILE, null));
-  // 上次进程在回合中途退出：不知道她到底发没发出去。别立刻补发（会变成连发），
+  // [localpatch:purpose-two-senses] 「purpose」在这个仓库有两个意思，读代码/看日志时不要混：
+  //   ① 主动搭话目的（从这里起）：她想不想主动找主人说点什么 —— selectPurpose 选、purposeState 记、
+  //      purposeTick 推进，状态落 state/purpose.json 并按会话键隔离。与「这句话是什么意图」无关。
+  //   ② 认知目的（cognize 的 purpose 形参）：这一句该按哪种心理动作去回想 ——
+  //      answer / regulate / decide …（core/mind-model.js 的枚举，inferPurpose 推出来）。
+  // 两套枚举在日志里都写作「[目的]」，所以这里显式区分：状态机那套叫「主动搭话目的」。
+  let purposeState = normalizePurposeState(readJsonSafe(PURPOSE_FILE, null));  // 上次进程在回合中途退出：不知道她到底发没发出去。别立刻补发（会变成连发），
   // 记成 interrupted，等一个初始延迟后再来一次。
   if (purposeState.lastOutcome === 'pending') {
     purposeState.lastOutcome = 'interrupted';
@@ -10465,6 +10475,32 @@ async function describeImageForModel(buffer, mimeType) {
     }
 
     if (!preview) maybeRollSessionV2(key, { forceRoll: true });
+    // [localpatch:outreach-cognition] 想做 → 回想目的 → 认知。只读（记忆卡 + 心境 + 人格立场），
+    // 失败一律 null：认知挂了也不能耽误这条主动搭话（与唤醒侧 cognition-line 同一套口径）。
+    const outreachCognition = (() => {
+      try {
+        const card = readMemoryCardForRecall();
+        const records = card && Array.isArray(card.records) ? card.records : [];
+        const mood = currentMoodValence();
+        const intent = [
+          Math.max(0, Number(mood?.Vcp ?? mood?.V) || 0),
+          Math.max(0, Number(mood?.Vcn ?? -(Number(mood?.V) || 0)) || 0),
+        ];
+        let stancePack = null;
+        try { stancePack = readCurrentCharacterStance(); } catch { stancePack = null; }
+        return cognizeOutreach(selection.purpose, records, 'owner', {
+          V_cur: intent,
+          stance: stancePack?.stance,
+          channel: 'qq-private',
+          isOwner: true,
+        });
+      } catch (error) {
+        log(`[目的] 回想失败，这轮按旧路径发：${error?.message ?? error}`);
+        try { appendBridgeLog(`[目的] 回想失败（不阻塞发送）：${String(error?.message ?? error)}\n`); } catch {}
+        return null;
+      }
+    })();
+
     const token = currentMode === 'reserved2' ? String(st.agentToken || '') : '';
     const prompt = buildPurposePrompt({
       now,
@@ -10481,6 +10517,7 @@ async function describeImageForModel(buffer, mimeType) {
       history: purposeState.history,
       stats: packet.stats,
       drives,
+      cognition: outreachCognition?.cognition ?? null,
     });
 
     if (preview) {
@@ -10510,9 +10547,16 @@ async function describeImageForModel(buffer, mimeType) {
       planned: selection.purpose,
       sentTexts: [],
       timer: null,
+      // [localpatch:outreach-cognition] 留着这轮的认知快照，等主人回应时算好感 delta。
+      cognition: outreachCognition?.cognition ?? null,
     };
     markPurposeDelivered(purposeState, { now, planned: selection.purpose });
     purposeState.nextFireAt = 0; // 等回合回执再排下一枪
+    // 跨进程/跨重启都要留住：主人在原地回一句话，也得能接上这轮的好感增量。
+    // 单独一个文件，不塞进 purposeState —— normalizePurposeState 是白名单，未知字段会被抹掉。
+    savePendingOutreach(purposeRun.cognition
+      ? { at: now, runId, key, planned: selection.purpose, cognition: purposeRun.cognition, weight: 1 }
+      : null);
     savePurposeState();
     try {
       st.wakeTimes = Array.isArray(st.wakeTimes) ? st.wakeTimes : [];
@@ -11412,6 +11456,23 @@ async function describeImageForModel(buffer, mimeType) {
       if (recallCardCache.key === sig) return recallCardCache.card;
       const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
       recallCardCache = { key: sig, card: parsed };
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+  // [localpatch:memory-stage-keep] 3b：读插件落盘的掉层快照（stage-demotions.json）。
+  // 记忆卡的唯一写者是插件进程，桥接只读；按 mtime+size 缓存，避免每题都解析。
+  // 读不到 / 格式坏一律返回 null（认知块少一段，绝不影响唤醒）。
+  let stageDemotionsCache = { key: '', data: null };
+  function readStageDemotions() {
+    try {
+      const file = path.join(MEMORY_CARD_PATHS.dir, 'stage-demotions.json');
+      const stat = fs.statSync(file);
+      const sig = `${stat.mtimeMs}:${stat.size}`;
+      if (stageDemotionsCache.key === sig) return stageDemotionsCache.data;
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+      stageDemotionsCache = { key: sig, data: parsed };
       return parsed;
     } catch {
       return null;
@@ -13031,6 +13092,11 @@ const askWaiters = new Map(); // key -> { qq, at }
     personaStanceText: () => {
       try { return personaStanceSection(readPersonaLayerText('full') || ''); } catch { return ''; }
     },
+    // [localpatch:memory-stage-keep] 3b：分层状态的两个只读依赖——
+    // stageInventory 是核心纯函数（卡片已在内存里，不需要额外 I/O）；
+    // readStageDemotions 读插件写的快照文件（跨进程只认文件）。
+    stageInventory,
+    readStageDemotions,
   });
   // [localpatch:bridge-llm-line] 设计稿 P0-3：persona-review / context-continuity / 知识图抽取
   // 都需要「一次纯文本补全」，以前桥接只有视觉调用，于是三处各自停摆。这里按同一条范式
@@ -14408,6 +14474,55 @@ const askWaiters = new Map(); // key -> { qq, at }
     return String(groupMetaCache.get(m[1])?.name || fishGroupNames.get(m[1]) || '').trim();
   }
 
+  // [localpatch:outreach-cognition] 主动搭话 → 主人回应 → 好感 delta。
+  // 口径与记忆入库同源：用 core 的 ruleEmotion 出 Vpos/Vneg（不另造一套情绪判定），
+  // noteOutreachFeedback 只在聚合层投票，算完只落审计日志，不改任何记忆记录 → 不会污染卡。
+  const PURPOSE_FEEDBACK_FILE = path.join(STATE_DIR, 'purpose-feedback.json');
+  function loadPendingOutreach() {
+    try { return readJsonSafe(PURPOSE_FEEDBACK_FILE, null); } catch { return null; }
+  }
+  function savePendingOutreach(pending) {
+    try {
+      if (pending) atomicWriteJson(PURPOSE_FEEDBACK_FILE, pending);
+      else fs.rmSync(PURPOSE_FEEDBACK_FILE, { force: true });
+    } catch (error) {
+      log(`[目的] 写 ${PURPOSE_FEEDBACK_FILE} 失败：${error?.message ?? error}`);
+    }
+  }
+  function settleOutreachFeedback(replyText) {
+    const pending = loadPendingOutreach();
+    if (!pending || !pending.cognition) return null;
+    try {
+      const emo = ruleEmotion(String(replyText ?? ''), { isOwner: true, direct: true });
+      if (!emo) return null;
+      const likingCfg = (() => {
+        try { return readUnifiedMemorySettings()?.memoryCard?.liking ?? {}; } catch { return {}; }
+      })();
+      const out = noteOutreachFeedback(pending.cognition, {
+        eValencePos: emo.Vpos,
+        eValenceNeg: emo.Vneg,
+        eLabel: emo.label,
+        weight: Number(pending.weight) || 1,
+        confidence: 1,
+        ageDays: 0,
+      }, likingCfg);
+      // 一次搭话只认第一句回应：留久了会把后面无关的话也算成反馈。
+      savePendingOutreach(null);
+      try {
+        appendBridgeLog(`[目的] 好感反馈 ${JSON.stringify({
+          runId: pending.runId, planned: pending.planned, before: out.before, after: out.after,
+          delta: out.delta, voted: out.contribution?.voted, skipped: out.contribution?.skipped,
+        })}\n`);
+      } catch {}
+      log(`[目的] 主人回应了上一轮搭话：好感 ${out.before} → ${out.after}（Δ${out.delta}`
+        + `${out.contribution?.skipped ? `，${out.contribution.skipped} 不计票` : ''}）`);
+      return out;
+    } catch (error) {
+      log(`[目的] 好感反馈算不出来（不影响主链路）：${error?.message ?? error}`);
+      return null;
+    }
+  }
+
   function recordMemoryInboxEvent({ key: conversationKey, kind, event, plainContent, textContent, isOwner, quoteTargetIsSelf }) {
     try {
       const text = redactSensitiveText(String(plainContent || textContent || '').trim());
@@ -14434,6 +14549,8 @@ const askWaiters = new Map(); // key -> { qq, at }
         conversationKey,
         text,
       });
+      // [localpatch:outreach-cognition] 主人的第一句回应就是上一轮主动搭话的反馈。
+      if (isOwner && kind === 'private') settleOutreachFeedback(text);
     } catch {}
   }
 

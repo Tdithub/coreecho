@@ -1,4 +1,4 @@
-// 记忆卡手动操作：toast 文案不能阻断 reload；禁止再引用不存在的 item。
+﻿// 记忆卡手动操作：toast 文案不能阻断 reload；禁止再引用不存在的 item。
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,3 +22,28 @@ assert.ok(cardSrc.includes('filter((item) => item.id !== id)'), 'forget 必须�
 assert.ok(cardSrc.includes('MEMORY_NOT_FOUND'), 'forget/pin 失败必须有 code');
 assert.ok(cardSrc.includes('refreshInitialState(card)'), '删除初次相遇后必须重算接管');
 console.log('✅ 记忆卡手动操作通过');
+
+// ── [localpatch:memory-stage-keep] 3b/3c：记忆自主权入口（keep / let-go / 盘点）────────
+// 行为级断言在 core 单测（keepMemoryRecord/letGoMemoryRecord/stageInventory），这里只钉接线：
+// 少了任一处，面板/HTTP 就会静默退回「未知 action」，她的意志动作发不出去。
+assert.ok(cardSrc.includes("action === 'keep'"), 'act 通道必须支持 keep（主动保留）');
+assert.ok(cardSrc.includes('keepMemoryRecord(card,'), 'keep 必须走核心 keepMemoryRecord，不许插件自己算 W');
+assert.ok(cardSrc.includes("action === 'let-go'"), 'act 通道必须支持 let-go（主动放手）');
+assert.ok(cardSrc.includes('letGoMemoryRecord(card,'), 'let-go 必须走核心 letGoMemoryRecord');
+assert.ok(cardSrc.includes("action === 'inventory'"), 'act 通道必须支持 inventory（盘点）');
+assert.ok(cardSrc.includes('stageInventory(card,'), '盘点必须走核心 stageInventory');
+assert.ok(cardSrc.includes("code: 'MEMORY_NOT_FOUND'"), 'keep/let-go 找不到记录必须有 code');
+// 3b：维护完必须把掉层快照落盘（桥接是另一个进程，只认文件）
+assert.ok(cardSrc.includes('diffStageDemotions('), '维护里必须复算掉层差（核心 notices 没上传出返回值）');
+assert.ok(cardSrc.includes("'stage-demotions.json'"), '掉层快照必须落到 stage-demotions.json 给桥接读');
+const routerSrc = fs.readFileSync(path.resolve('plugins/coreecho/lib/index.js'), 'utf8');
+assert.ok(routerSrc.includes("'keep', 'let-go', 'inventory'"), 'HTTP 路由必须放行 keep/let-go/inventory');
+assert.ok(routerSrc.includes("if (action === 'inventory') { json(res, 200, result); return; }"), '盘点要原样返回清单，不塞整份快照');
+const cogSrc = fs.readFileSync(path.resolve('src/bridge/cognition-line.js'), 'utf8');
+assert.ok(cogSrc.includes("parts.push(`一直记得："), '认知块必须能注入长期层盘点');
+assert.ok(cogSrc.includes("parts.push(`正在变模糊："), '认知块必须能注入掉层提示');
+const bridgeSrc = fs.readFileSync(path.resolve('src/bridge.js'), 'utf8');
+assert.ok(bridgeSrc.includes('function readStageDemotions()'), '桥接必须读 stage-demotions.json');
+assert.ok(bridgeSrc.includes('stageInventory,'), '桥接必须把 stageInventory 注入 cognition-line');
+const harnessSrc = fs.readFileSync(path.resolve('scripts/audit-bridge-harness.mjs'), 'utf8');
+assert.ok(harnessSrc.includes('...memoryStage,'), 'harness 必须注入 memoryStage（否则 stageInventory ReferenceError）');

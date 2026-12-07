@@ -1,4 +1,4 @@
-# 发布待办队列（编辑会话 → 发布会话）
+﻿# 发布待办队列（编辑会话 → 发布会话）
 
 > 用途：编辑会话每完成一批改动，在这里追加**一个带时间戳的批次**：覆盖到哪个提交、
 > 改了哪些文件/功能、case 路径、建议版本、可直接复制的交接块。
@@ -16,6 +16,37 @@
 ---
 
 ## 待发布
+
+## 批次 2026-12-07 22:50 · 记忆自主权接线（P0 认知链闭环 + keep/letGo/盘点 + 掉层提示）
+
+- 覆盖提交：`215bb9e` + 补测 `9fd171a` + 清单 `d53af92`（`main`，114+107 文件；本地无 `dev` 分支，只有 `main` / `origin/main` / `backup-local-1812`，
+  故直接落 `main`；清单已按 `d53af92` 重算，`--verify-ref HEAD` 问题 0 个）。改动文件：`core/index.js`、`plugins/coreecho/lib/{memory-card,index}.js`、
+  `src/bridge.js`、`src/bridge/cognition-line.js`、`src/{purpose-engine,outreach-cognition}.js`、
+  `scripts/{audit-bridge-harness,test-cognition-line,test-memory-card-act,test-core-boundary,test-purpose-wiring,test-purpose-engine}.mjs`，
+ 外加 `node scripts/bump-rev.mjs 20261208-v1`（103 文件 351 处 `?rev=`）。
+- 建议版本：**patch**（用户可见行为：认知块在「掉层/长期层有货」时多两小段；默认 shadow 仍不注入，
+  要真注入得 `memoryCard.cognition.enabled=true & shadow=false`）。
+- case：[docs/cases/2026-12-07-memory-agency-wiring.md](cases/2026-12-07-memory-agency-wiring.md)
+- 改了什么：
+  1. **P0-1 认知结论**：`cognitionPromptBlock` 消费 `out.conclusion`（方向 + 原因），与 `lean` 同向不重复；
+     影子记录加 `conclusion`。
+  2. **P0-2 主动搭话走 cognize**：`runPurposeOnce` 里在 `maybeRollSessionV2` 之后跑 `cognizeOutreach`，
+     `buildPurposePrompt(…, cognition)` 新增【你此刻回想起来的感觉】段（缺省时与旧版逐字节一致 = 回滚开关）；失败只记日志不阻塞发送。
+  3. **P0-3 搭话反馈**：`state/purpose-feedback.json` 存本轮认知快照；主人回应时 `settleOutreachFeedback(text)`
+     用 `ruleEmotion` 与记忆入库同口径算 `noteOutreachFeedback` 的 delta，写 bridge-log（不写卡）。
+  4. **3b 掉层提示**：插件维护后用 `diffStageDemotions(before, result.card)` 复算掉层，落 `<卡目录>/stage-demotions.json`；
+     桥接 `readStageDemotions()` 读 → 认知块「正在变模糊：…」；另有「一直记得：…」（`stageInventory` 长期层 top3）。
+  5. **3c 自主权入口**：`applyMemoryCardAction` 新增 `keep` / `let-go` / `inventory`（核心 `keepMemoryRecord` /
+     `letGoMemoryRecord` / `stageInventory`，经 `core/index.js` 门面）；HTTP action 白名单放行，盘点直出清单。
+  6. **门面/rev**：`core/index.js` 新增 `memory-stage` 段与三个 memory-card 导出；rev `20261207-v17 → 20261208-v1 → v2`。
+  7. **掉层提示补功能断言**：`diffStageDemotions` 的 `break` 会截断 `counts`（层数统计与提示条数对不上）→ 改 `continue`；
+     导出两个纯函数；新增 `scripts/test-memory-stage-demotions.mjs`（6 组真实调用）并挂进 `test-audit.mjs`。
+  7. **P2-8**：`src/bridge.js:2246` 上方注释区分「主动搭话目的」与「认知目的」两套枚举。
+- 生效步骤（缺一不可）：`plugin_manager set_plugin coreecho`（关再开）→ 重启桥接。只重启桥接不会加载新插件代码。
+- 验证：`npm run test:audit` **300/313 passed，0 failed / exit 0**（13 条按环境/`COREECHO_LIVE` 跳过）；
+  `test-cognition-line` 20/20、`test-memory-card-act` ✅、`test-core-boundary` 8 节全过、`test-core-rev-sync` ✅。
+- 未做 / 需用户点头：`liking.enabled` 灰度点火（改真配置）；她的对话内「留住/放下」工具（模型侧无写卡工具）；
+  `src/bridge.js`（16.3k 行）拆分。
 
 ## 批次 2026-12-06 11:5x · 核心点火验证：零证据不再判「趋近」
 

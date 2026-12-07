@@ -217,7 +217,18 @@ export {
   normalizeMemoryCardConfig, normalizeCard, readAllFullRecords, recallFullMemory, refreshInitialState,
   renderFullMemoryCard, renderMemoryCard, saveFullMemoryCard, saveMemoryCardOutputs, shouldNotifyOwner,
   collectEmotionJudgeQueue, refineEmotionWeights, refreshAffectWeights, reconsolidateFromHistory,
+  // [localpatch:memory-stage-keep] 记忆自主权三操作（keep / letGo / 盘点）与分层结算：
+  // 插件侧要在 act 通道与维护里用它们，必须从门面出去（直连 src/memory-*.js 会被
+  // test-core-rev-sync 判为跨层裸 import）。
+  keepMemoryRecord, letGoMemoryRecord, refreshMemoryStages,
 } from './memory-card.js?rev=20261208-v2';
+
+// memory-stage（机制）：分层状态机。纯函数，写回由 memory-card 的 refreshMemoryStages 做。
+export {
+  resolveStage, silenceAgeDays, effectiveAgeDays, silenceLimitDays, settleCardStages,
+  demotionNotices, stageInventory, stageOf, replayCeilingFor, normalizeStageConfig,
+  DEFAULT_STAGE_CONFIG, MEMORY_STAGES,
+} from './memory-stage.js?rev=20261208-v2';
 
 // vector-memory（机制）
 export {

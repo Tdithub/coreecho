@@ -58,7 +58,9 @@ const REV = (() => {
 // Stage B1 扁平咬合面：6 个被 plugins/coreecho/lib 真实引用的核心模块，收成扁平导出。
 // 这份清单就是门面的「按真实调用面」快照——插件 lib 只 import core/index.js，靠这些具名咬合。
 const FLAT_EXPORTS = {
-  'memory-card': ['DEFAULT_MEMORY_CARD_CONFIG', 'addManualMemory', 'appendMemoryInboxEvent', 'archiveDecayedToFull', 'clearFirstMeeting', 'compactMemoryCard', 'createEmptyCard', 'designateFirstMeeting', 'fullMemoryCardStatus', 'loadMemoryCard', 'maintainMemoryCard', 'markOwnerNotified', 'memoryCardStatus', 'mergeMemories', 'normalizeMemoryCardConfig', 'normalizeCard', 'readAllFullRecords', 'recallFullMemory', 'refreshInitialState', 'renderFullMemoryCard', 'renderMemoryCard', 'saveFullMemoryCard', 'saveMemoryCardOutputs', 'shouldNotifyOwner', 'collectEmotionJudgeQueue', 'refineEmotionWeights', 'refreshAffectWeights', 'reconsolidateFromHistory'],
+  'memory-card': ['DEFAULT_MEMORY_CARD_CONFIG', 'addManualMemory', 'appendMemoryInboxEvent', 'archiveDecayedToFull', 'clearFirstMeeting', 'compactMemoryCard', 'createEmptyCard', 'designateFirstMeeting', 'fullMemoryCardStatus', 'loadMemoryCard', 'maintainMemoryCard', 'markOwnerNotified', 'memoryCardStatus', 'mergeMemories', 'normalizeMemoryCardConfig', 'normalizeCard', 'readAllFullRecords', 'recallFullMemory', 'refreshInitialState', 'renderFullMemoryCard', 'renderMemoryCard', 'saveFullMemoryCard', 'saveMemoryCardOutputs', 'shouldNotifyOwner', 'collectEmotionJudgeQueue', 'refineEmotionWeights', 'refreshAffectWeights', 'reconsolidateFromHistory',
+    // [localpatch:memory-stage-keep] 自主权三操作 + 分层结算（插件 act 通道 / 维护要用）
+    'keepMemoryRecord', 'letGoMemoryRecord', 'refreshMemoryStages'],
   'vector-memory': ['DEFAULT_VECTOR_MEMORY_CONFIG', 'appendVectorRecords', 'effectiveVectorMemoryConfig', 'embedTexts', 'loadVectorRecords', 'mergeVectorRecords', 'missingForIndex', 'normalizeVectorMemoryConfig', 'rankVectorMemories', 'readVectorIndex', 'readVectorIndexMeta', 'recordTextHash', 'recordsFromBiliEntries', 'recordsFromInboxLines', 'resolveEmbeddingService', 'resolveVectorMemoryPaths', 'renderVectorRecallBlock', 'vectorIndexPaths', 'writeVectorIndex'],
   // [localpatch:emotion-reactivation] v24 回想闭环第④步：三个常量 + 两个纯函数（唤起源 → 拽心境）
   'mood-valence': [
@@ -67,6 +69,13 @@ const FLAT_EXPORTS = {
     'MOOD_VALENCE_VERSION', 'emptyMoodValence', 'normalizeMoodValence', 'cardMoodValence', 'applyMoodValence',
   ],
   'liking': ['likingIndex', 'netOf', 'normalizeLikingConfig'],
+  // [localpatch:memory-stage-keep] 记忆自主权：插件 act 通道要 keep/letGo/盘点，
+  // 维护要 refreshMemoryStages；分层状态机的纯函数与常量一并通过门面（插件不许直连 src/）。
+  'memory-stage': [
+    'resolveStage', 'silenceAgeDays', 'effectiveAgeDays', 'silenceLimitDays', 'settleCardStages',
+    'demotionNotices', 'stageInventory', 'stageOf', 'replayCeilingFor', 'normalizeStageConfig',
+    'DEFAULT_STAGE_CONFIG', 'MEMORY_STAGES',
+  ],
   'inbox-lock': ['inboxGenerations', 'inboxLockPath', 'withLock'],
   'safe-text': ['sliceHead', 'wellFormed'],
 };

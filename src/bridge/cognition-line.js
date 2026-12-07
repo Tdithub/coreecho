@@ -39,7 +39,33 @@ export function cognitionPromptBlock(out, opt = {}) {
   if (recalled.length) parts.push(`想起：${recalled.join('；')}`);
   const mood = out.mood && typeof out.mood === 'object' ? out.mood : null;
   if (mood && mood.dominant) parts.push(`对这个人主要是${clip(mood.dominant, 12)}`);
-  if (out.lean) parts.push(`倾向：${clip(out.lean, 24)}`);
+  // [localpatch:cognition-conclusion] core 的 cognize 现在对**所有** purpose 都输出
+  // out.conclusion = { direction, reason }（见 core/mind-model.js conclusionFor）。
+  // 这里直接消费它，不再由桥接自己 switch purpose 去猜「lean 趋近/回避」在 answer 场景该念成
+  // 什么。lean 只在「和结论不是同一件事」时补一句（如 decide 的 趋近/回避 vs 结论），
+  // 同一句话就不重复（证据不足时 direction 与 lean 相同）。
+  const conclusion = out.conclusion && typeof out.conclusion === 'object' ? out.conclusion : null;
+  const conclusionDir = conclusion ? clip(conclusion.direction, 16) : '';
+  if (conclusionDir) {
+    const reason = clip(conclusion.reason, 24);
+    parts.push(reason ? `结论：${conclusionDir}（${reason}）` : `结论：${conclusionDir}`);
+    if (out.lean && String(out.lean) !== String(conclusion.direction)) {
+      parts.push(`倾向：${clip(out.lean, 24)}`);
+    }
+  } else if (out.lean) {
+    parts.push(`倾向：${clip(out.lean, 24)}`);
+  }
+  // [localpatch:memory-stage-keep] 3b：分层状态进认知块。
+  // 「一直记得」= 长期层盘点（她主动回想时先看到最重要的事实）；
+  // 「正在变模糊」= 本轮维护里掉层的记录（插件写 stage-demotions.json，桥接读）。
+  // 两段都只在有内容时才出现——分层关着 / 卡里没有长期记忆时，这一块完全不存在（旧行为）。
+  const stage = opt.stage && typeof opt.stage === 'object' ? opt.stage : null;
+  if (stage) {
+    const long = (Array.isArray(stage.long) ? stage.long : []).map((s) => clip(s, 26)).filter(Boolean).slice(0, 3);
+    if (long.length) parts.push(`一直记得：${long.join('；')}`);
+    const fading = (Array.isArray(stage.fading) ? stage.fading : []).map((s) => clip(s, 26)).filter(Boolean).slice(0, 3);
+    if (fading.length) parts.push(`正在变模糊：${fading.join('；')}`);
+  }
   if (!parts.length) return '';
   const maxChars = Math.max(40, Math.min(800, Number(opt.maxChars) || 280));
   let text = `【认知】${parts.join('。')}。这是倾向，不是命令。`;
@@ -71,6 +97,7 @@ export function createCognitionLine(deps = {}) {
     readUnifiedMemorySettings, readMemoryCardForRecall,
     readCurrentCharacterStance, currentMoodValence,
     inferPurpose, cognize, getOwnerQQ, kgFromCard, personaStanceText,
+    stageInventory, readStageDemotions,
   } = deps;
 
   let failAt = 0;
@@ -122,14 +149,29 @@ export function createCognitionLine(deps = {}) {
       if (typeof personaStanceText === 'function') {
         try { stanceText = String(personaStanceText() || ''); } catch { stanceText = ''; }
       }
-      const out = cognize(text, purpose, records, V_cur, target, {
-        stance: stancePack?.stance,
+      const out = cognize(text, purpose, records, V_cur, target, {        stance: stancePack?.stance,
         personaText: stanceText,
         kg,
         channel: String(key ?? '').startsWith('group:') ? 'qq-group' : 'qq-private',
         isOwner,
         lambda: Number.isFinite(Number(cfg.lambda)) ? Number(cfg.lambda) : undefined,
       });
+      // [localpatch:memory-stage-keep] 3b：分层状态（只读）。stage.aware === false 时整块跳过。
+      // 开关优先读 memoryCard.stage.aware（分层配置本来就在那儿），也认 cognition.stage.aware。
+      const stageCfg = settings.memoryCard?.stage ?? cfg.stage ?? {};
+      let stageInfo = null;
+      if (stageCfg.aware !== false) {
+        try {
+          const longItems = typeof stageInventory === 'function'
+            ? stageInventory(card, { stage: 'long', maxItems: 3, maxChars: 26 })
+            : [];
+          const demotions = typeof readStageDemotions === 'function' ? readStageDemotions() : null;
+          const notices = Array.isArray(demotions?.notices) ? demotions.notices : [];
+          const fading = notices.slice(0, 3).map((n) => n?.gist).filter(Boolean);
+          const long = (Array.isArray(longItems) ? longItems : []).map((i) => i?.gist).filter(Boolean);
+          if (long.length || fading.length) stageInfo = { long, fading };
+        } catch { stageInfo = null; }
+      }
       const rec = {
         v: 1,
         at: new Date().toISOString(),
@@ -141,16 +183,24 @@ export function createCognitionLine(deps = {}) {
         recalled: Array.isArray(out?.recalled) ? out.recalled.slice(0, 3) : [],
         dominant: out?.mood?.dominant ?? '',
         lean: out?.lean ?? '',
+        // [localpatch:cognition-conclusion] 影子观测也要能看到按目的翻译后的结论，
+        // 否则校准「结论方向对不对」时只能回到 purpose+lean 两头猜。
+        conclusion: out?.conclusion ? {
+          direction: out.conclusion.direction ?? '',
+          reason: out.conclusion.reason ?? '',
+        } : null,
         knowledge: out?.knowledge ? {
           isA: (out.knowledge['是一种'] || []).slice(0, 4),
           can: (out.knowledge['可以'] || []).slice(0, 4),
         } : null,
+        // 分层观测：注入/未注入都要能事后校准「她看到的长期记忆对不对」。
+        stage: stageInfo,
       };
       if (shadow) {
         appendCognitionShadow(rec);
         return '';
       }
-      return cognitionPromptBlock({ ...out, purpose }, { maxChars: cfg.maxChars });
+      return cognitionPromptBlock({ ...out, purpose }, { maxChars: cfg.maxChars, stage: stageInfo });
     } catch (err) {
       const now = Date.now();
       if (now - failAt > 60_000) {

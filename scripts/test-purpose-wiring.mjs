@@ -1,6 +1,10 @@
 // 目的机制接线：真实 bridge.js 的配置/预览/投递/发送回执/回合回执（VM 夹具，不连真 QQ）。
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { bridgeHarness } from './audit-bridge-harness.mjs';
+
+const ROOT = process.cwd();
 
 let failures = 0;
 async function test(name, run, options) {
@@ -133,6 +137,30 @@ await test('关掉总开关：非强制不投递；模式不对也不投递', as
   const r2 = await h.runPurpose({});
   assert.equal(r2.ok, false);
   assert.equal(r2.reason, 'mode');
+});
+
+await test('主动搭话走 cognize：真投递后落 state/purpose-feedback.json（等主人回应的认知快照）', async (h) => {
+  seedOwner(h);
+  const r = await h.runPurpose({ force: true });
+  assert.equal(r.ok, true);
+  assert.equal(r.delivered, true);
+  const pendingFile = path.join(h.temp, 'state', 'purpose-feedback.json');
+  assert.equal(fs.existsSync(pendingFile), true, '投递后必须留下本轮认知快照，否则反馈无处可挂');
+  const pending = JSON.parse(fs.readFileSync(pendingFile, 'utf8'));
+  assert.equal(pending.key, 'private:123');
+  assert.ok(pending.runId, '快照要带 runId 才能追溯');
+  assert.ok(pending.cognition && typeof pending.cognition === 'object', 'cognizeOutreach 必须真的跑过（harness 注入缺了这里就是 null）');
+  assert.ok(String(pending.cognition.lean ?? '').length > 0, '认知结果至少有 lean');
+  assert.equal(typeof pending.cognition.conclusion, 'object', 'conclusion 必须随快照留存');
+});
+
+await test('反馈入口接在主人回应上：源码里必须真的调 settleOutreachFeedback', async (h) => {
+  const src = fs.readFileSync(path.join(ROOT, 'src/bridge.js'), 'utf8');
+  assert.match(src, /if \(isOwner && kind === 'private'\) settleOutreachFeedback\(text\);/,
+    '主人私聊回应 → 算好感 delta 的那一行不能丢');
+  assert.match(src, /noteOutreachFeedback\(pending\.cognition,/, '必须把认知快照喂给 noteOutreachFeedback');
+  assert.match(src, /import \{ cognizeOutreach, noteOutreachFeedback \} from '\.\/outreach-cognition\.js\?rev=/,
+    'import 必须带 rev（VM harness 靠它剥 import，裸写会被 rev-sync 判 drift）');
 });
 
 console.log(`\n${failures ? 'FAILED' : 'OK'}（purpose wiring）`);

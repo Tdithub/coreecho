@@ -569,3 +569,44 @@ test('outreachPurpose：想做(need/action) → 回想目的（proactive）', ()
   // 未知 → 默认 answer
   assert.equal(outreachPurpose('', ''), 'answer', '未知 → 回答');
 });
+
+
+// [localpatch:outreach-cognition] 主动搭话提示词里的「回想」块：有认知才出现，缺省与旧版逐字节一致。
+test('buildPurposePrompt：cognition 注入「你此刻回想起来的感觉」，缺省不出现', () => {
+  const base = {
+    now: Date.parse('2026-12-07T21:00:00+08:00'),
+    selected: { text: '想问问你今天累不累', need: 'care', action: 'care' },
+    materials: [], candidates: [], pending: [], history: [], stats: {}, drives: {},
+  };
+  const plain = buildPurposePrompt(base);
+  assert.ok(!plain.includes('你此刻回想起来的感觉'), '没有 cognition 时不能凭空造句');
+
+  const withCog = buildPurposePrompt({
+    ...base,
+    cognition: {
+      recalled: ['上次你说面试有点紧张', '你爱吃辣'],
+      liking: { net: 0.42 },
+      lean: '趋近',
+      conclusion: { direction: '正面', reason: '回想净效价' },
+    },
+  });
+  assert.ok(withCog.includes('【你此刻回想起来的感觉】'));
+  assert.ok(withCog.includes('想起：上次你说面试有点紧张'), '最多两条回想，按原样进提示词');
+  assert.ok(withCog.includes('好感整体偏正'), 'liking.net 过阈值才表态');
+  assert.ok(withCog.includes('结论：正面（回想净效价）'));
+  assert.ok(!/倾向：/.test(withCog), '主动侧不重复念两声 lean');
+});
+
+test('buildPurposePrompt：弱好感不表态；证据不足时不硬编方向', () => {
+  const text = buildPurposePrompt({
+    now: Date.parse('2026-12-07T21:00:00+08:00'),
+    selected: { text: '随便聊两句', need: 'connect', action: 'share' },
+    materials: [], candidates: [], pending: [], history: [], stats: {}, drives: {},
+    cognition: { recalled: [], liking: { net: 0.05 }, lean: '证据不足', conclusion: { direction: '证据不足', reason: 'no-matching-memories' } },
+  });
+  assert.ok(!text.includes('好感整体'), 'net 低于 0.15 不表态');
+  assert.ok(text.includes('结论：证据不足'), '结论照实说');
+});
+
+// 追加的用例在 555 行之后，重设一次退出码，别让后加的失败被吞掉。
+process.exitCode = fail ? 1 : 0;

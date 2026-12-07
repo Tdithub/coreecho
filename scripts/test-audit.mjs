@@ -205,6 +205,8 @@ const tests = [
   'test-intent-detect.mjs',
   // [localpatch:memory-stage] 记忆分层状态机：感时→长期→归档 + 90 天模拟。
   'test-memory-stage.mjs',
+  // 2026-12-07：掉层提示的功能断言（diffStageDemotions/stageCountsOf 真实调用，不是源码字符串）
+  'test-memory-stage-demotions.mjs',
   // [localpatch:outreach-cognition] 主动搭话认知决策链（想做→回想目的→认知→决策→反馈记账）。
   'test-outreach-cognition.mjs',
   // [localpatch:device-state] 载体在线状态：工具→载体映射 + 离线载体工具闸掉。

@@ -75,6 +75,9 @@ import * as socialV2SessionRoutesMod from '../plugins/coreecho-plus/lib/routes-s
 import * as socialRoutesMod from '../plugins/coreecho-plus/lib/routes-social.js'; // [core-extraction:P7b-2]
 import * as historyCatchup from '../src/history-catchup.js';
 import * as purposeEngine from '../src/purpose-engine.js';
+import * as outreachCognition from '../src/outreach-cognition.js';
+// [localpatch:memory-stage-keep] bridge 认知块要 stageInventory（核心纯函数），同样走注入。
+import * as memoryStage from '../src/memory-stage.js';
 import * as sessionRollover from '../src/session-rollover.js';
 import * as wakeBatch from '../src/wake-batch.js';
 import * as wakeFilter from '../src/wake-filter.js';
@@ -340,6 +343,11 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
     // harness 删掉 import 后必须注入，否则 obsTap / parseImageDimensions 直接 ReferenceError。
     ...opsLog, ...visionGuard, ...visionProviders, // [localpatch:vision-follows-model] findProfileDir/loadProviders/planDescribeCandidates
     ...purposeEngine,
+    // [localpatch:outreach-cognition] bridge 顶层还 import 了 cognizeOutreach/noteOutreachFeedback，
+    // 同样必须注入：漏了就是 purposeTick/主动搭话路径 ReferenceError。
+    ...outreachCognition,
+    // [localpatch:memory-stage-keep] 认知块的分层状态依赖 stageInventory（bridge 顶层 import）。
+    ...memoryStage,
     ...conversationClosure,
     ...sessionRollover,
     ...wakeBatch,

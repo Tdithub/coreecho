@@ -35,6 +35,10 @@ import { diaryImpulse, diaryPromptHint } from '../../../src/diary.js?rev=2026120
 import { emergencyState } from '../../../src/emergency-switch.js?rev=20261208-v2';
 import { recentDegradations } from '../../../src/degradation-log.js?rev=20261208-v2';
 import { orchestrateMemory, securityRecordFilter, tierRecordFilter } from '../../../src/memory-orchestration.js?rev=20261208-v2';
+// [localpatch:memory-stage-keep] 记忆自主权（keep / letGo）与分层盘点：一律走 core/index.js 门面
+// （直连 src/memory-*.js 会被 test-core-rev-sync 判为跨层裸 import）。
+import { keepMemoryRecord, letGoMemoryRecord } from '../../../core/index.js?rev=20261208-v2';
+import { stageInventory, stageOf } from '../../../core/index.js?rev=20261208-v2';
 import { createCoreRuntime } from '../../../runtime/index.js';
 import { DSH_HOME } from './paths.js';
 
@@ -537,6 +541,47 @@ function appendForgettingShadow(would, now) {
 }
 
 /**
+ * [localpatch:memory-stage-keep] 维护前后 stage 差 → 掉层提示（与 core 的 demotionNotices 等价）。
+ *
+ * 为什么要在这里复算一遍，而不是直接用 core 的 notices：
+ *   refreshMemoryStages 内部确实产出了 notices，但 maintainMemoryCard 没把它放进返回值——
+ *   要拿现成的就得改 core/memory-card.js，而改 core/*.js 必须全仓 bump `?rev=`（模块实例分裂守卫）。
+ *   插件手上有维护前（before）和维护后（result.card）两张卡，按同 id 比 stage 是等价的，
+ *   而且**只读**：不写卡、不参与结算，跟核心口径一致（只有往下掉才提示，一条 40 字，最多 8 条）。
+ */
+export function diffStageDemotions(beforeCard, afterCard, { maxItems = 8, maxChars = 40 } = {}) {
+  const prev = new Map();
+  for (const rec of beforeCard?.records || []) prev.set(rec?.id, stageOf(rec));
+  const notices = [];
+  const counts = { staging: 0, long: 0, quantum: 0, archive: 0 };
+  for (const rec of afterCard?.records || []) {
+    const to = stageOf(rec);
+    if (counts[to] != null) counts[to] += 1;
+    const from = prev.get(rec?.id);
+    if (!from || from === to || to === 'long') continue; // 晋升不是提示对象
+    if (notices.length >= maxItems) continue; // 计数走完全部记录，只是不再收提示（别用 break，否则 counts 被截断）
+    notices.push({
+      id: rec?.id ?? null,
+      gist: String(rec?.gist ?? rec?.text ?? '').trim().slice(0, maxChars),
+      from,
+      to,
+      weight: Math.round((Number(rec?.weight) || 0) * 100) / 100,
+    });
+  }
+  return { notices, counts };
+}
+
+/** 按层数一遍（只读；盘点接口用，跟 diffStageDemotions 的 counts 同口径）。 */
+export function stageCountsOf(card) {
+  const counts = { staging: 0, long: 0, quantum: 0, archive: 0 };
+  for (const rec of card?.records || []) {
+    const stage = stageOf(rec);
+    if (counts[stage] != null) counts[stage] += 1;
+  }
+  return counts;
+}
+
+/**
  * [localpatch:self-model] 伙伴「自我」shadow 观测：一天一行，只记聚合 + 摘要，不记正文。
  * 边界同 forgetting-shadow：① 只写结构摘要（世界观/价值观/状态），不写记忆正文；② 1MB 滚动 .1；
  * ③ 写失败只记日志不抛（观察档不影响维护主流程）。
@@ -707,6 +752,18 @@ export function runMemoryCardMaintenance({ forceDecay = false, config = memoryCa
     if (tick.errors?.affect) result.affectError = tick.errors.affect;
     if (tick.errors?.save) result.saveError = tick.errors.save;
     promptCache = new Map();
+    // [localpatch:memory-stage-keep] 掉层提示（3b 的「读」侧）：写一份给桥接进程看的快照。
+    //   桥接是另一个进程、只认文件，所以必须先落盘再注入认知块；写失败不能挂掉维护主流程，
+    //   但要把错误挂在结果上（失败必须可见，不许静默）。
+    try {
+      const stageSnapshot = diffStageDemotions(before, result.card);
+      writeTextAtomic(path.join(pathsNow().dir, 'stage-demotions.json'),
+        `${JSON.stringify({ version: 1, updatedAt: new Date(now).toISOString(), ...stageSnapshot }, null, 2)}\n`);
+      result.stageNotices = stageSnapshot.notices;
+      result.stageCounts = stageSnapshot.counts;
+    } catch (e) {
+      result.stageNoticesError = String(e?.message ?? e);
+    }
     // [localpatch:forgetting-shadow] 观察档一行/天：只记聚合数字与 3 条样例（id/权重，无正文）。
     // 这行是**宿主审计**（写进插件的数据目录），不属于核心，所以留在插件侧。
     try {
@@ -897,6 +954,35 @@ export function applyMemoryCardAction(action, payload = {}, { config = memoryCar
       if (!result.ok) return result;
       outcome = { merged: result.merged, removed: result.removed, eventId: result.event?.id };
       changed = true;
+    } else if (action === 'keep') {
+      // [localpatch:memory-stage-keep] 主动保留：W += boost、沉默钟归零、keepCount+1，量子层浮回感时。
+      const result = keepMemoryRecord(card, String(payload.id ?? ''), { boost: Number(payload.boost) || 1, now });
+      if (!result.kept) {
+        return { ok: false, code: 'MEMORY_NOT_FOUND', error: '记忆不存在', hint: '刷新记忆卡后重试；已被自动清理的记录留不住' };
+      }
+      outcome = { kept: result };
+      changed = true;
+    } else if (action === 'let-go') {
+      // [localpatch:memory-stage-letgo] 主动放手：down（默认，降一档+压 W）/ suppress（压抑）/ archive（真忘）。
+      const result = letGoMemoryRecord(card, String(payload.id ?? ''), { mode: String(payload.mode ?? 'down'), now });
+      if (!result.letGo) {
+        return { ok: false, code: 'MEMORY_NOT_FOUND', error: '记忆不存在', hint: '刷新记忆卡后重试；它可能已经被自动清理了' };
+      }
+      outcome = { letGo: result };
+      changed = true;
+    } else if (action === 'inventory') {
+      // [localpatch:memory-stage-inventory] 盘点（只读）：按层列摘要，不写卡、不进 changed。
+      return {
+        ok: true,
+        stage: String(payload.stage ?? 'long'),
+        items: stageInventory(card, {
+          stage: String(payload.stage ?? 'long'),
+          maxItems: Math.max(1, Math.min(50, Number(payload.maxItems) || 20)),
+          maxChars: Math.max(8, Math.min(120, Number(payload.maxChars) || 40)),
+          now,
+        }),
+        counts: stageCountsOf(card),
+      };
     } else if (action === 'clear-first-meet') {
       const result = clearFirstMeeting(card);
       if (!result.ok) return result;
