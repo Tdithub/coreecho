@@ -60,3 +60,23 @@ node state\agents\_backup_20261205\restart-bridge.mjs         # pid 34576 -> 390
 - 认知块「为什么全空」还没定论：`cognitionPromptBlock()` 需要 `purpose/knowledge/recalled` 之一非空，棚子里 `purpose.enabled=true`，但 `purpose` 是否真的产出了假设、是否传到 `cognitionPromptLine` 还没查（新日志会给第一批证据）。
 - 记忆卡容量仍是 `112.9%`（`warnChars 200000`，8.3MB），本批没有处理压缩/归档。
 - `stats.ingested / stats.forgotten` 仍是历史回放累计值（6,216,540 / 6,213,772），不能用来判断当天进/出量。
+
+## 8. 事故：我自己把统一配置写进了 BOM，桥接静默退回默认值
+
+处置过程中我用 PowerShell 的 `$js | ConvertTo-Json -Depth 30 | Set-Content $c -Encoding UTF8` 改配置（`ConvertFrom-Json` 对缺键赋值抛异常，我改走 node，但那条管道已经跑过）。PowerShell 5.1 的 `-Encoding UTF8` **会写 BOM**，而 `src/bridge.js` 的 `readUnifiedMemorySettings()` 用的是裸 `JSON.parse(fs.readFileSync(file, 'utf8'))`：
+
+- `JSON.parse('\uFEFF{…}')` → `Unexpected token '﻿'`；
+- 那个 `catch` 以前是**裸 catch 直接返回全默认值** → `cognition` 回到 `shadow:true`（认知块永远为空）、`selectiveEncoding` 回到 `enabled:false`、`forgetting.visibility` 回到 `off`、检索采样/重激活也一起回落。
+
+症状表现为「代码改了但没生效」：`[cognition] 认知块 chars=0` 与同一秒写入的 `cognition-shadow.jsonl` 同时存在（说明进程里跑的是默认值）。`~/.dsh/_backups/` 里 8 份配置备份全是 `BOM false`，可以确认 BOM 是我这条命令写进去的。
+
+修法：
+1. 新增 `src/bridge/config-read.js` 的 `parseConfigText(text, { file })`：剥 BOM、失败抛「配置不是合法 JSON」并带文件名；
+2. `readUnifiedMemorySettings()` 改用它，并把 `catch` 从「静默返回默认值」改成「返回默认值 + 每小时一条 `[config] 统一配置读取失败…`」——失败必须可见（§1.7）；
+3. `scripts/audit-bridge-harness.mjs` 显式注入 `parseConfigText`（bridge 顶层 import 在 VM 里会被剥掉，不注入就是全默认值兜底，连测都测不出）；
+4. `scripts/test-config-read.mjs` 钉住「BOM 能解析 / 非法 JSON 抛带文件名的错 / 空串不静默」；
+5. 把 `~/.dsh/coreecho/config.json` 去 BOM 写回（`state/agents/_backup_20261207/strip-bom.cjs`），确认 `visibility=on / cognition.shadow=false / selectiveEncoding theta 0.4` 都在。
+
+验证：`[cognition] 认知块 chars=57`（08:37，private/bootstrap）与 `chars=75`（08:47，group/atMention）先后出现，`[config]` 失败日志 0 条。
+
+**预防**：① 改 `~/.dsh` 下的 JSON 一律用 node 脚本，不用 PowerShell 的 `-Encoding UTF8`（要写就用 `[IO.File]::WriteAllText` + `UTF8Encoding($false)`）；② 任何 `catch { return 默认值 }` 都要配一条节流日志，否则「配置没读到」会伪装成「配置没用」。

@@ -80,6 +80,7 @@ import * as wakeBatch from '../src/wake-batch.js';
 import * as wakeFilter from '../src/wake-filter.js';
 // [localpatch:wake-rhythm] 节律判据已上移到 core（2026-12-06），harness 删掉 import 后必须注入。
 import * as wakeRhythm from '../core/wake-rhythm.js';
+import { parseConfigText } from '../src/bridge/config-read.js';
 import * as conversationClosure from '../src/conversation-closure.js';
 import { fetchVideoInfo } from '../plugins/coreecho-plus/lib/bili-api.js';
 import * as stateAcl from '../src/state-acl.mjs';
@@ -344,6 +345,9 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
     ...wakeBatch,
     ...wakeFilter,
     ...wakeRhythm,
+    // [localpatch:config-bom] bridge 顶层 import 在 VM 里被剥掉，统一配置的解析入口要显式注入，
+    // 否则 readUnifiedMemorySettings() 会一直走 catch → 全默认值（BOM 事故同款症状）。
+    parseConfigText,
     // 角色系统在 fixture 里等价于「没有角色」：当前角色 null，记忆卡指向 temp/dsh/coreecho/memory。
     // 不能直接用真实 character-store 的 DSH_HOME（它在主进程 import 时已固定）。
     readCurrentCharacter: () => null,

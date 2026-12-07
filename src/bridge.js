@@ -145,6 +145,9 @@ let wakeRhythmDeprecationWarned = false;
 let stickerLoggedAt = 0;
 // [localpatch:cognition-observable] 认知块观测的模块级节流（同样不写进持久化状态）。
 let cognitionLoggedAt = 0;
+// [localpatch:config-bom] 统一配置读取失败的节流（失败必须可见，但不许刷屏）。
+let configReadFailAt = 0;
+import { parseConfigText } from './bridge/config-read.js?rev=20261207-v1';
 import { decideWake } from './wake-decision.js?rev=20261206-v14';
 import { buildLocalComplete } from './local-models.js?rev=20261206-v14';
 import {
@@ -11515,7 +11518,9 @@ async function describeImageForModel(buffer, mimeType) {
       const stat = fs.statSync(file);
       const key = `${stat.mtimeMs}:${stat.size}`;
       if (unifiedMemoryCache.key === key) return unifiedMemoryCache;
-      const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+      // [localpatch:config-bom] 统一配置可能带 BOM（PowerShell 5.1 的 -Encoding UTF8 会写 BOM），
+      // 原文交给 parseConfigText 剥掉；解析失败**必须留下痕迹**，不能像以前那样静默用默认值。
+      const raw = parseConfigText(fs.readFileSync(file, 'utf8'), { file });
       // [localpatch:memory-hybrid] 三选一：vector（只召回）/ narrative（只卡）/ hybrid（卡 + 召回）
       const rawMode = String(raw?.memory?.mode || '').toLowerCase();
       const mode = rawMode === 'vector' ? 'vector' : rawMode === 'hybrid' ? 'hybrid' : 'narrative';
@@ -11530,7 +11535,13 @@ async function describeImageForModel(buffer, mimeType) {
         wakeRhythm: normalizeAttendGate(rhythmSrc),
       };
       return unifiedMemoryCache;
-    } catch {
+    } catch (error) {
+      // 失败必须可见：以前这里裸 catch 直接返回默认值，BOM/语法错会让「改了配置没反应」永不可查。
+      const now = Date.now();
+      if (now - configReadFailAt > 60 * 60 * 1000) {
+        configReadFailAt = now;
+        try { log(`[config] 统一配置读取失败（本轮用默认值兜底；查 BOM/语法/权限）：${String(error?.message || error)}`); } catch {}
+      }
       return { mode: 'narrative', vectorMemory: normalizeVectorMemoryConfig({}), memoryCard: normalizeMemoryCardConfig({}), wakeRhythm: normalizeAttendGate({}) };
     }
   }
