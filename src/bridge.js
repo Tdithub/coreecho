@@ -143,6 +143,8 @@ let attendDeprecationWarned = false;
 let wakeRhythmDeprecationWarned = false;
 // [localpatch:observation] 表情提示行观测的模块级节流（不写进 socialV2 状态，避免污染持久化）。
 let stickerLoggedAt = 0;
+// [localpatch:cognition-observable] 认知块观测的模块级节流（同样不写进持久化状态）。
+let cognitionLoggedAt = 0;
 import { decideWake } from './wake-decision.js?rev=20261206-v14';
 import { buildLocalComplete } from './local-models.js?rev=20261206-v14';
 import {
@@ -13239,6 +13241,16 @@ const askWaiters = new Map(); // key -> { qq, at }
       preSleep: preSleepLine.length,
       base: base.length,
     };
+    // [localpatch:cognition-observable] 认知块「出没出」得能看见：10 分钟一行，为空也记。
+    // 之前只在 lastWakePromptMeta 里留了 cognitionChars，但不落日志 →
+    // 「cognition 开了却没出块」只能靠猜（prompt 文件是记忆卡渲染，不是唤醒提示词）。
+    {
+      const cNow = Date.now();
+      if (cNow - cognitionLoggedAt > 10 * 60 * 1000) {
+        cognitionLoggedAt = cNow;
+        try { log(`[cognition] 认知块 chars=${cognitionLine.length}${cognitionLine ? '' : '（本轮未出块）'} key=${key} reason=${reason}`); } catch {}
+      }
+    }
     if (reason === 'bootstrap') {
       return `${base}【引导唤醒】你已接入 QQ 会话 ${key}。\n当前是二代仿真模式：你的文本输出不会自动发送到 QQ，所有发言必须通过工具完成。\n请先调用 qq_get_prompt 查看角色、推荐值、可用工具和状态；有待回应的消息先按首回复节奏处理，最后才用 qq_set_wake_config 设置你希望如何被唤醒。`;
     }
