@@ -8,7 +8,7 @@ import {
   formatMaterialLine, inQuietHours, isDuplicateText, markPurposeDelivered, markPurposeSkip,
   minePurposeSeeds, needAffinity, normalizePurposeConfig, normalizePurposeState, parseClock,
   parsePurposeMemo, planNextFire, quietEndAfter, resolvePendingPurpose, selectPurpose,
-  summarizePurposeState, textSimilarity,
+  summarizePurposeState, textSimilarity, outreachPurpose,
 } from '../src/purpose-engine.js';
 
 let pass = 0;
@@ -553,3 +553,19 @@ test('人格卡 → 动机先验：载入人格+记忆卡就能形成起始目�
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exitCode = fail ? 1 : 0;
+
+test('outreachPurpose：想做(need/action) → 回想目的（proactive）', () => {
+  assert.equal(outreachPurpose('play', 'invite'), 'plan', '邀请 → 计划');
+  assert.equal(outreachPurpose('connect', 'confide'), 'regulate', '倾诉 → 调节');
+  assert.equal(outreachPurpose('learn', 'ask'), 'answer', '索取 → 回答');
+  assert.equal(outreachPurpose('learn', 'curiosity'), 'answer', '好奇 → 回答');
+  // need 兜底（无明确 action）
+  assert.equal(outreachPurpose('care', ''), 'regulate', '关心 → 调节');
+  assert.equal(outreachPurpose('connect', ''), 'regulate', '陪伴 → 调节');
+  assert.equal(outreachPurpose('install', ''), 'plan', '装 → 计划');
+  assert.equal(outreachPurpose('consume', ''), 'plan', '体验 → 计划');
+  assert.equal(outreachPurpose('identity', ''), 'answer', '自我 → 回答');
+  assert.equal(outreachPurpose('share', ''), 'answer', '分享 → 回答');
+  // 未知 → 默认 answer
+  assert.equal(outreachPurpose('', ''), 'answer', '未知 → 回答');
+});

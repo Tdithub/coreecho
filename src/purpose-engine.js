@@ -816,6 +816,23 @@ export const DEFAULT_DRIVES = Object.freeze({
   share: 0.20, identity: 0.14, create: 0.05, consume: 0.05,
 });
 
+// [localpatch:outreach-cognition] 想做 → 回想目的：让 purpose-engine 选出的「想做」也能喂给 cognize。
+// 与 intent-detect 的 INTENT_TO_PURPOSE 是同一维度（proactive vs reactive）：
+//   · reactive：用户消息意图 → purpose（命令→plan / 询问→answer / 倾诉→regulate）
+//   · proactive：她的「想做」→ purpose（邀请/想做→plan / 倾诉/关心→regulate / 索取/好奇→answer）
+// 两者最终都落 cognize(purpose, ...) 的决策链，合成一套完整目的机制。
+// action 优先（「她打算做什么」最直接决定认知目的），need 兜底。
+export function outreachPurpose(need = '', action = '') {
+  const a = String(action ?? '').toLowerCase();
+  const n = String(need ?? '').toLowerCase();
+  if (a === 'invite') return 'plan';                                  // 邀请 → 计划一起做
+  if (a === 'confide') return 'regulate';                             // 倾诉 → 调节/共情
+  if (a === 'ask' || a === 'curiosity' || a === 'follow') return 'answer'; // 索取/好奇/追问 → 回答
+  if (n === 'care' || n === 'connect') return 'regulate';             // 关心/陪伴 → 调节
+  if (n === 'play' || n === 'install' || n === 'create' || n === 'consume') return 'plan'; // 想做/体验 → 计划
+  return 'answer'; // learn / identity / share / 默认 → 回答
+}
+
 const NEED_WORDS = Object.freeze({
   play: ['游戏', '玩', '联机', '开黑', '副本', '抽卡', '主机', 'steam', 'switch', '手游', '桌游', '比赛', '攻略', '怎么玩', 'mod', '皮肤'],
   learn: ['教程', '原理', '解析', '知识', '课程', '论文', '科普', '技巧', '拆解', '学会', '怎么做到', '为什么'],
