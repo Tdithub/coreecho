@@ -217,6 +217,7 @@ const tests = [
   // [localpatch:selective-encoding] §13 选择性编码：importance < theta 不编码（默认关）。
   'test-selective-encoding.mjs',
     'test-config-read.mjs',
+  'test-card-summary.mjs',
   'test-backfill-satiation.mjs',
   // [localpatch:memory-outer] 记忆外层联动（场景层/人物档案/三维编码/信息安全/检索分层/三层存储）。
   'test-scene.mjs', 'test-person-archive.mjs', 'test-encode-modulation.mjs', 'test-security-gate.mjs', 'test-privacy-gate.mjs', 'test-retrieval-layers.mjs', 'test-memory-tier.mjs',

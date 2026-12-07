@@ -6,6 +6,7 @@
 //
 // 用法：node src/bridge.js （先编辑 ../config.json）
 import fs from 'node:fs';
+import { cardSummary } from './bridge/card-summary.js?rev=20261207-card1'; // [localpatch:card-summary] 卡片段别再只渲染成「[卡片消息]」五个字
 import { recordDegradation } from './degradation-log.js?rev=20261206-v14'; // [localpatch:degradation-log] 静默降级可观测 + 安全总闸的事件来源
 import { tap as obsTap, recent as obsRecent, summary as obsSummary } from './ops-log.js?rev=20261206-v14'; // [localpatch:obs-inrepo] 仓库内模块，不再用仓库外的绝对路径 import
 import { parseImageDimensions, checkImageSendable, createProviderCooldown } from './vision-guard.js?rev=20261206-v14'; // [localpatch:vision-guard] 看图前先看图能不能送、这家还能不能叫
@@ -2069,7 +2070,13 @@ async function segmentsToText(segments, options = {}) {
         out.push(replyText || '[引用消息]');
         break;
       }
-      case 'json': out.push('[卡片消息]'); break;
+      case 'json': {
+        // 卡片（小程序/分享卡/新闻卡）：把标题、描述、链接渲染进提示词。
+        // 只给「[卡片消息]」时，AI 只能按上下文脑补 —— 2026-12-07 群里「先发话、后读卡」就是这么发生的。
+        const summary = cardSummary(d);
+        out.push(summary || '[卡片消息]');
+        break;
+      }
       // markdown：SnowLuma 1.14.9 的线上段落是 `{type:'markdown',data:{content}}`。
       // 上游 1.14.17+（commit 1934e4e7「include text alongside received markdown」）
       // 起还会带上 `data.text`。两个形状都读，这样将来升级 SnowLuma 运行时不会退化成

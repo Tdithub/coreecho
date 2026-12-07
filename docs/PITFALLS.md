@@ -4922,3 +4922,31 @@ SyntaxError: Unexpected identifier '的记录会给出'
 **怎么验证**：0.5 秒粒度采样 host `TotalProcessorTime` 240 秒，相邻满核起点间隔 58–62 秒；最小化 25 秒对比恢复 20 秒，CPU 应看到 1.0 → ~0.13 → ~0.98。
 
 **怎么预防**：① 「卡」先量 host CPU 波形，再怀疑插件；② 用「窗口可见性」当自变量做一次对照，能一眼分开 UI 驱动与后台任务；③ 大会话当成一种资源上限来管，别等卡了才想起来。
+
+## #155 · 卡片段只渲染 `[卡片消息]` + 读卡令牌选错账号 → 她照脑补先发话、事后补救（2026-12-07）
+
+**症状**：群里有人发了一张小程序分享卡，她在没读到卡片内容的情况下先发两条吐槽（「卡片甩过来一个字不带」），10 秒后才去调 `qq_open_card`，而那个工具回 `OneBot get_msg 失败：HTTP 401 retcode=1401 unauthorized`，只能再补一句「这卡片我这边拆不开」。用户观感：「把心里话发出来了，没在脑子过一遍」。
+
+**根因（两处，缺一不可）**：
+
+1. `src/bridge.js` 的段落渲染对 `type:'json'` 只会 `out.push('[卡片消息]')`，而卡片真实内容就在 `segment.data.data` 的 JSON 里（`prompt` + `meta.detail_1.{title,desc,qqdocurl}`）——信息在消息里，但**没进提示词**，模型只能按上下文脑补。
+2. `scripts/qq-image-mcp/server.mjs` 的 `resolveOneBot()` 按 **mtime 最新** 挑 `SnowLuma2/config/onebot_<uin>.json`。本机同时存在两个账号配置：`onebot_2021116102.json`（2026-11-23，token 43 位，别的账号残留）比在用的 `onebot_230058168.json`（token 64 位）更新 → 用残留账号的令牌调在用的 OneBot，一切鉴权接口 401/1401。
+
+**修法**：
+
+- 新增 `src/bridge/card-summary.js`：解析嵌套 JSON → `[卡片消息：<描述>（<来源>）<链接>]`，**取不到返回 null** 让调用方退回占位符（宁可少信息，不许编）。
+- `resolveOneBot` → `oneBotCandidates()`：**令牌与 SurfCore `snowluma.accessToken` 一致者排第一**，其余按 mtime 兜底；`oneBotAction()` 遇 401/1401 自动换下一个候选重试（其它错误码不重试，别把网络故障当令牌问题）。
+- 预设 `qq-chat-v2` 第 12 条后加流程约束：按摘要理解 → 摘要不全先 `qq_open_card` → 读不到就说拆不开，**不许先发两句再补救**。
+
+**怎么验证**：
+
+```bash
+node scripts/test-card-summary.mjs                        # 6/6
+node --check src/bridge.js                                # 0
+node scripts/qq-image-mcp/server.mjs --onebot-selftest     # 选中 onebot_230058168.json
+```
+
+只读实测：旧令牌 `get_login_info` → 401 retcode 1401；SurfCore 令牌 → 200 retcode 0 nick=蓝色小鲸鱼；`get_group_msg_history` 同样 200。
+
+**怎么预防**：① 任何「mtime 最新 = 权威」的配置挑选都要先问「同一目录里会不会有别人的同名文件」；② 占位符（`[图片]`/`[卡片消息]`/`[转发消息]`）一出现就要怀疑「真实内容有没有进提示词」；③ 工具返回 401 时，先看**用的是谁的令牌**，别急着怀疑服务端。
+
