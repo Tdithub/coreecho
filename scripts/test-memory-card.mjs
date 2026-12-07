@@ -1,4 +1,4 @@
-// 记忆卡（src/memory-card.js）的离线单测。
+﻿// 记忆卡（src/memory-card.js）的离线单测。
 // 覆盖：重要度评分 / 主人锚点 / QQ inbox / B站摄取 / 清晰度衰减 / 压缩 / 容量告警 / 隐私边界。
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -1980,4 +1980,46 @@ test('§13e 闸门挡下的条数必须从维护结果里出来（否则卡片�
   // 闸门关着时不报
   const off = maintainMemoryCard({ paths, config: normalizeMemoryCardConfig({}), inboxLines: [quiet], biliEntries: [], now: NOW + 60_000 });
   assert.equal(off.skippedLowSalience, 0);
+});
+
+
+test('§13f 新颖度打折必须参与检索排序（retrievalScore 曾零调用 → satiationScale 白存）', () => {
+  // 两条同权重、只有 satiationScale 不同的记录：打折值更高（更不腻）的那条必须排在「现在浮上来的」前面。
+  const CFG_LAYERED = normalizeMemoryCardConfig({ retrieval: { layered: true, retrieveTopK: 10 } });
+  const makeCard = (satA, satB) => {
+    const card = createEmptyCard(NOW);
+    addMemoryRecord(card, {
+      source: 'qq-owner', text: '旧事甲：上周一起去看了海', isOwner: true, isPrivate: true, direct: true,
+      createdAt: NOW - 2 * DAY_MS, lastSeenAt: NOW - 2 * DAY_MS, score: 1,
+    }, CFG, NOW);
+    addMemoryRecord(card, {
+      source: 'qq-owner', text: '旧事乙：昨天又提了一次出海', isOwner: true, isPrivate: true, direct: true,
+      createdAt: NOW - 1 * DAY_MS, lastSeenAt: NOW - 1 * DAY_MS, score: 1,
+    }, CFG, NOW);
+    const byText = (needle) => card.records.find((r) => String(r.text).includes(needle));
+    for (const [needle, sat] of [['旧事甲', satA], ['旧事乙', satB]]) {
+      const rec = byText(needle);
+      rec.weight = 0.6; // 同权重：排序差异只能来自新颖度
+      rec.satiationScale = sat;
+      rec.clarity = 'clear';
+      rec.pinned = false;
+      rec.forgetState = 'active';
+    }
+    return card;
+  };
+  // 只看「现在浮上来的」那一节：其它节按时间序渲染，会掩盖检索排序的差异。
+  const layerOf = (text) => {
+    const at = text.indexOf('现在浮上来的');
+    assert.ok(at >= 0, '必须有「现在浮上来的」这一节');
+    return text.slice(at);
+  };
+  const order = (satA, satB) => {
+    const layer = layerOf(renderMemoryCard(makeCard(satA, satB), { config: CFG_LAYERED, platform: 'qq', maxChars: 4000, now: NOW }));
+    const a = layer.indexOf('旧事甲');
+    const b = layer.indexOf('旧事乙');
+    assert.ok(a >= 0 && b >= 0, `两条都要进检索层（甲=${a} 乙=${b}）`);
+    return a < b ? 'A' : 'B';
+  };
+  assert.equal(order(1, 0.4), 'A', '甲不打折、乙打四折 → 甲在前');
+  assert.equal(order(0.4, 1), 'B', '反过来也一样（差异确实来自 satiationScale，不是文本或时间）');
 });

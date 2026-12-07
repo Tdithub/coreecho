@@ -16,9 +16,9 @@ import path from 'node:path';
 import { BACKUP_DIR, QQ_CONFIG, QQ_STATE_DIR, STATE_DIR, maskPath } from './paths.js';
 import {
   activeMemoryPaths, activePlatformStateDir,
-} from '../../../src/character-persona.js?rev=20261206-v14';
+} from '../../../src/character-persona.js?rev=20261207-v15';
 // [localpatch:self-model] 伙伴「自我」shadow：tick 里算一份（只算不注入），落观测行看「她对自己的认知」。
-import { buildSelfModel } from '../../../src/self-model.js?rev=20261206-v14';
+import { buildSelfModel } from '../../../src/self-model.js?rev=20261207-v15';
 import { backupFile, listBackups, readJson, readUnified, writeJsonAtomic, writeTextAtomic } from './store.js';
 import {
   DEFAULT_MEMORY_CARD_CONFIG, addManualMemory, archiveDecayedToFull, clearFirstMeeting,
@@ -26,15 +26,15 @@ import {
   markOwnerNotified, memoryCardStatus, mergeMemories, normalizeMemoryCardConfig,
   readAllFullRecords, recallFullMemory, refreshInitialState, renderFullMemoryCard, renderMemoryCard,
   saveFullMemoryCard, saveMemoryCardOutputs, shouldNotifyOwner,
-} from '../../../core/index.js?rev=20261206-v14';
-import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.js?rev=20261206-v14';
-import { readMoodValence } from '../../../core/index.js?rev=20261206-v14';
-import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261206-v14';
-import { mineUserEntries } from '../../../src/user-model-miner.js?rev=20261206-v14';
-import { diaryImpulse, diaryPromptHint } from '../../../src/diary.js?rev=20261206-v14';
-import { emergencyState } from '../../../src/emergency-switch.js?rev=20261206-v14';
-import { recentDegradations } from '../../../src/degradation-log.js?rev=20261206-v14';
-import { orchestrateMemory, securityRecordFilter, tierRecordFilter } from '../../../src/memory-orchestration.js?rev=20261206-v14';
+} from '../../../core/index.js?rev=20261207-v15';
+import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.js?rev=20261207-v15';
+import { readMoodValence } from '../../../core/index.js?rev=20261207-v15';
+import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261207-v15';
+import { mineUserEntries } from '../../../src/user-model-miner.js?rev=20261207-v15';
+import { diaryImpulse, diaryPromptHint } from '../../../src/diary.js?rev=20261207-v15';
+import { emergencyState } from '../../../src/emergency-switch.js?rev=20261207-v15';
+import { recentDegradations } from '../../../src/degradation-log.js?rev=20261207-v15';
+import { orchestrateMemory, securityRecordFilter, tierRecordFilter } from '../../../src/memory-orchestration.js?rev=20261207-v15';
 import { createCoreRuntime } from '../../../runtime/index.js';
 import { DSH_HOME } from './paths.js';
 

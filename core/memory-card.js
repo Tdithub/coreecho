@@ -31,31 +31,31 @@ import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import path from 'node:path';
-import { sliceHead } from './support/safe-text.js?rev=20261206-v14';
-import { normalizeMemoryRouteConfig } from './memory-route.js?rev=20261206-v14';
-import { classifyKnowledgeSource, sourceConfidence, applyConfidenceBoost, DEFAULT_SOURCE_CONF, KNOWLEDGE_SOURCES } from './metacognition.js?rev=20261206-v14';
+import { sliceHead } from './support/safe-text.js?rev=20261207-v15';
+import { normalizeMemoryRouteConfig } from './memory-route.js?rev=20261207-v15';
+import { classifyKnowledgeSource, sourceConfidence, applyConfidenceBoost, DEFAULT_SOURCE_CONF, KNOWLEDGE_SOURCES } from './metacognition.js?rev=20261207-v15';
 // [localpatch:v19-alignment] reinforceAssoc = §5.2 共检索 Hebbian 强化；textSimilarity = 倒摄干扰/前摄拥挤要的相似度。
-import { DEFAULT_ASSOC_CONFIG, normalizeAssocConfig, normalizeAssocList, buildAssoc, decayAssoc, spreadActivation, reinforceAssoc, textSimilarity } from './associative-network.js?rev=20261206-v14';
-import { DEFAULT_SCHEMA_CONFIG, normalizeSchemaConfig, normalizeSchemaList, refreshSchemas, renderSchemaBlock, filterSchemasByVisible } from './schema.js?rev=20261206-v14';
-import { DEFAULT_SATIATION, DEFAULT_PEAK_END, DEFAULT_SPACING, normalizeSatiation, normalizePeakEnd, normalizeSpacing, satiationFactor, peakEndBoost, spacingBoost, W_MAX, distinctLabelDays } from './weight-effects.js?rev=20261206-v14';
+import { DEFAULT_ASSOC_CONFIG, normalizeAssocConfig, normalizeAssocList, buildAssoc, decayAssoc, spreadActivation, reinforceAssoc, textSimilarity } from './associative-network.js?rev=20261207-v15';
+import { DEFAULT_SCHEMA_CONFIG, normalizeSchemaConfig, normalizeSchemaList, refreshSchemas, renderSchemaBlock, filterSchemasByVisible } from './schema.js?rev=20261207-v15';
+import { DEFAULT_SATIATION, DEFAULT_PEAK_END, DEFAULT_SPACING, normalizeSatiation, normalizePeakEnd, normalizeSpacing, satiationFactor, peakEndBoost, spacingBoost, W_MAX, distinctLabelDays, applySatiationScale } from './weight-effects.js?rev=20261207-v15';
 // [localpatch:liking-feedback] 好感维度反哺（大纲 §16 v6 通路①④⑤）。
-import { DEFAULT_LIKING_CONFIG, normalizeLikingConfig, likingIndex, netOf, retrievalFactor, suppressionScale, weightDelta, recalledValence } from './liking.js?rev=20261206-v14';
+import { DEFAULT_LIKING_CONFIG, normalizeLikingConfig, likingIndex, netOf, retrievalFactor, suppressionScale, weightDelta, recalledValence } from './liking.js?rev=20261207-v15';
 // [localpatch:forgetting-curve] W 连续值驱动的遗忘（设计文档 §4.5/§6）：2026-12-01 用户拍板接管，默认开；只接管 weight 与淡化状态
 // [localpatch:recharge-hook] 检索回冲（§4.3）也从这个模块取：rechargeWeight 是「状态机回冲」那半边（衰减的反向）。
-import { DEFAULT_FORGETTING_CONFIG, normalizeForgettingConfig, stepForgetting, rechargeWeight, rechargeGateOf, suppressionTerm, retroInterference, proactiveCrowd, intrude, extinction, extinctionStep, extinctionRevival } from './forgetting-curve.js?rev=20261206-v14';
+import { DEFAULT_FORGETTING_CONFIG, normalizeForgettingConfig, stepForgetting, rechargeWeight, rechargeGateOf, suppressionTerm, retroInterference, proactiveCrowd, intrude, extinction, extinctionStep, extinctionRevival } from './forgetting-curve.js?rev=20261207-v15';
 // [localpatch:v19-alignment] §27 睡眠巩固 / 闪光灯打标 / 效价翻转更新：此前是"纯函数零接线"的死代码，现在接到
 // 维护器（maintainMemoryCard）与入库路径上，全部由 consolidation.enabled（默认 false）总控，行为零变化。
-import { DEFAULT_CONSOLIDATION_CONFIG, normalizeConsolidationConfig, applyFlashbulb, shouldSleep, sleepConsolidate, resolveByTarget } from './memory-consolidation.js?rev=20261206-v14';
+import { DEFAULT_CONSOLIDATION_CONFIG, normalizeConsolidationConfig, applyFlashbulb, shouldSleep, sleepConsolidate, resolveByTarget } from './memory-consolidation.js?rev=20261207-v15';
 // [localpatch:v19-alignment] §6.2 主动抑制用「回避动机 Avo」，不再拿强度 I 顶替 Avo。
-import { avoidanceOf, arousalOf } from './predict-affect.js?rev=20261206-v14';
+import { avoidanceOf, arousalOf } from './predict-affect.js?rev=20261207-v15';
 // [localpatch:v19-alignment] §7.4 随机检索（softmax + ε 探索 + 熟悉度闸）与 §22 联想跳跃/决策冲动。
-import { DEFAULT_SAMPLING, normalizeSamplingConfig, sampleRecall, applyRif, RIF_THETA, RIF_DECAY } from './recall-sampling.js?rev=20261206-v14';
-import { normalizeSpontaneityConfig, maybeLeap, spontaneousRecall } from './spontaneity.js?rev=20261206-v14';
+import { DEFAULT_SAMPLING, normalizeSamplingConfig, sampleRecall, applyRif, RIF_THETA, RIF_DECAY } from './recall-sampling.js?rev=20261207-v15';
+import { normalizeSpontaneityConfig, maybeLeap, spontaneousRecall } from './spontaneity.js?rev=20261207-v15';
 // [localpatch:kg-persist] 设计稿 v50 F1：知识图落卡 + 睡眠期模板学习（只进图、绝不进权重）。
-import { kgFromJSON, kgToJSON, learnFromRecords, KG_MAX_TRIPLES } from './mind-model.js?rev=20261206-v14';
-import { inboxLockPath, rotateInboxGenerations, withLock } from './support/inbox-lock.js?rev=20261206-v14';
+import { kgFromJSON, kgToJSON, learnFromRecords, KG_MAX_TRIPLES } from './mind-model.js?rev=20261207-v15';
+import { inboxLockPath, rotateInboxGenerations, withLock } from './support/inbox-lock.js?rev=20261207-v15';
 // [localpatch:mood-single-writer] 全局心境 V_cur 的持久化形状与「要不要写」的判定（纯函数）。
-import { applyMoodValence, cardMoodValence, normalizeMoodValence } from './mood-valence.js?rev=20261206-v14';
+import { applyMoodValence, cardMoodValence, normalizeMoodValence } from './mood-valence.js?rev=20261207-v15';
 
 
 // [localpatch:hit-cooldown-cfg] 命中冷却时长：env > config.json 的 memoryCard.hitCooldownHours > 6 小时
@@ -1696,7 +1696,7 @@ export function computeWeight0(scored, cfg = {}) {
 
 /** [localpatch:novelty-split] 新颖度打折与检索排序分的实现在 core/weight-effects.js（唯一实现），
  *  这里只做再导出，保持 `core/memory-card.js` 的旧导入路径不变。 */
-export { applySatiationScale, retrievalScore } from './weight-effects.js?rev=20261206-v14';
+export { applySatiationScale, retrievalScore } from './weight-effects.js?rev=20261207-v15';
 
 /** [localpatch:effect-layers] 加性效果层：峰终（重历抬权）+ 检索回冲（spacing/recharge 的持久化 boost）。
  *  三个重算点都必须走这里，否则 peakEnd / 检索回冲 会被 computeWeight0 覆盖抹掉（与 satiation 同款坑）。 */
@@ -5000,7 +5000,15 @@ export function renderMemoryCard(card, options = {}) {
       //   不变式②要求进 W 的量全非负且好感不抬高"记得多牢"；好感只该影响"想不想得起来"。
       //   （v19 §4.1 的 W0 里没有任何好感项，§16 的⑤是从 R 侧间接体现，不是 W 上的加项。）
       const net = likeIndex ? netOf(likeIndex, rec) : 0;
-      const w = (Number(rec.weight) || 0) + (likeIndex ? weightDelta(net, likeOut) : 0);
+      // [localpatch:novelty-split] 这里的 w 是**检索排序分**，所以新颖度打折必须乘进来：
+      //   retrievalScore = 重要度 × satiationScale。2026-12-07 之前 retrievalScore 零调用，
+      //   satiationScale 存进卡里却在排序时完全不生效（「写了但没接上」），同权重的新旧事
+      //   永远按同一顺序浮上来。applySatiationScale 是唯一实现（W_MAX 截断 + 无字段按 1）。
+      //   注意：存储的 weight 仍是重要度，tier/遗忘/注入继续看它——新颖度只影响「想不想得起来」。
+      const w = applySatiationScale(
+        (Number(rec.weight) || 0) + (likeIndex ? weightDelta(net, likeOut) : 0),
+        rec,
+      );
       // [localpatch:v19-alignment] §6.2 主动抑制项改由 forgetting-curve 的 suppressionTerm 统一算：
       //   μ·Avo·(1−C)。Avo 从 label 查表（joy=0 自然不抑制），C 取记录的可控性。
       //   旧式 `mu·rec.suppression` 与之等价（建卡时 suppression 就是 Avo·(1−C)），

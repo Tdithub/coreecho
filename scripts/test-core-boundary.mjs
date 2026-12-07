@@ -42,7 +42,15 @@ const PENDING = ['memory-route', 'recall-eval'];          // 文稿里检索不�
 // （审阅/角色卡/连续性/压缩/自述 同样 0 命中，且原住 src/ 实体违反 R1）
 const SUPPORT = ['safe-text', 'venue-gate', 'inbox-lock', 'privacy', 'persona-review', 'context-continuity'];
 const CORE = [...MECHANISM, ...PENDING, ...SUPPORT];
-const REV = '20261206-v14';
+// rev 是**全仓同值**的设计不变式（见 docs/PITFALLS.md #156）：这里不能硬编码，
+// 否则每次 bump 都会让「⑥rev 单实例」误判成模块分裂（2026-12-07 撞过：bump 到 v15 后 296/310、本条红）。
+// 从实体文件里读当前值，bump 后自动跟随。
+const REV = (() => {
+  const src = readFileSync(join(root, 'src', 'memory-card.js'), 'utf8');
+  const hit = /[?&]rev=([A-Za-z0-9._-]+)/.exec(src);
+  if (!hit) throw new Error('src/memory-card.js 里没有 ?rev= 后缀，无法确定当前 rev（是不是绕过 bump 手改了 import？）');
+  return hit[1];
+})();
 
 // Stage B1 扁平咬合面：6 个被 plugins/coreecho/lib 真实引用的核心模块，收成扁平导出。
 // 这份清单就是门面的「按真实调用面」快照——插件 lib 只 import core/index.js，靠这些具名咬合。

@@ -65,5 +65,20 @@ for (const sub of TARGETS) {
   }
 }
 console.log(`✅ bump 完成：${changedFiles} 个文件、${changedHits} 处 → ?rev=${newRev}`);
+
+// 同步门面常量 `core/index.js` 的 `const REV = '<值>'`。
+// 它是 CORE_REV 的真源，**不是** import 说明符，正则上面抓不到；漏掉会让
+// test-core-boundary §6 报「CORE_REV 必须与 import 用的 rev 同值」（2026-12-07 撞过）。
+const facade = path.join(ROOT, 'core', 'index.js');
+if (fs.existsSync(facade)) {
+  const text = fs.readFileSync(facade, 'utf8');
+  const next = text.replace(/(const REV = ')[A-Za-z0-9._-]+(')/, `$1${newRev}$2`);
+  if (next !== text) {
+    fs.writeFileSync(facade, next);
+    console.log(`✅ 同步 CORE_REV 常量：core/index.js → ${newRev}`);
+  } else {
+    console.log('⚠️ core/index.js 里没找到 `const REV = \'…\'`，CORE_REV 可能没跟着变，请人工核对');
+  }
+}
 console.log(`剩余 rev 分布：${[...afterRevs.entries()].map(([k, v]) => `${k}×${v}`).join('，') || '无'}`);
 console.log('下一步：node scripts/test-core-rev-sync.mjs 复核；然后 plugin_manager set_plugin 触发插件重载。');

@@ -13,8 +13,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fetchMyDynamics, fetchVideoInfo, resolveBiliPaths, sleep } from './bili-api.js?rev=20261206-v14';
-import { characterPersonaMeta, readCurrentCharacter } from '../../../src/character-persona.js?rev=20261206-v14';
+import { fetchMyDynamics, fetchVideoInfo, resolveBiliPaths, sleep } from './bili-api.js?rev=20261207-v15';
+import { characterPersonaMeta, readCurrentCharacter } from '../../../src/character-persona.js?rev=20261207-v15';
 
 const BV_RE = /\bBV[0-9A-Za-z]{10}\b/;
 
