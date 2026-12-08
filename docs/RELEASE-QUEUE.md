@@ -17,6 +17,18 @@
 
 ## 待发布
 
+## 批次 2026-12-08 11:46 · 3f 记忆卡节流判据修正（恒红转绿，零实现改动）
+
+- 覆盖提交：`fix(memory-card): 3f 跨日节流判据` 那条（仅测试 + 文档；`core/` `plugins/` `src/` 零改动）
+- 建议版本：**patch**（用户可见行为不变；效果是 `npm run test:audit` 从「303/316 带 1 条恒红」变成全绿）
+- case：[docs/cases/2026-12-08-throttle-crossday-contract.md](cases/2026-12-08-throttle-crossday-contract.md)
+- 改了什么：`scripts/test-memory-card-throttle.mjs` 的跨日断言从 `crossDay.changed === false` 改为分段判据——
+  跨日首跳允许 changed（但必须真推进 `updatedAt`），**同一本地日第 2/3 跳必须完全静**（changed=false、注入日志不涨、
+  markdown/json/prompt 的 mtime 与字节数全等、updatedAt 不前进）；「空转不追加注入日志」由 `===` 放宽为 `≤ 首跳前+2`。
+- 生效步骤：无（纯测试与文档）。
+- 验证：`node scripts/test-memory-card-throttle.mjs` → `OK`；`node scripts/test-audit.mjs > log 2>&1` → **303/316 passed，13 跳过，0 失败，exit 0**。
+- 未做：跨日首跳那 2 行注入日志要不要去重（渲染层策略，另行讨论）。
+
 ## 批次 2026-12-08 11:00 · 降档触发侧接线（3e：攒批问 → 她表态 → 落档 + keep/letgo 工具面）
 
 - 覆盖提交：`40a8210` + `15a971e` + 合并 `150eca6`（`2f7b470` 之后的触发侧；含 `node scripts/bump-rev.mjs 20261208-v4`，101 文件 rev 同步；已推 origin）

@@ -5018,9 +5018,26 @@ long→staging 7 天）才落档。测试与认知块还在按旧契约读。
 教训：改**语义**（而不只是实现）时，凡是在读返回值的测试/消费者都要一起改；这类改动在 core 里看不出来，
 只能靠 grep `pendingDemotion` / `notices` 把读者找全。
 
-## #160 · `test-memory-card-throttle.mjs` 的跨日断言在基线上就是红的（2026-12-08）
+## #160 · `test-memory-card-throttle.mjs` 的跨日断言在基线上就是红的（2026-12-08，同日已修 —— 问题在判据不在实现）
 
 现象：`npm run test:audit` 唯一的红：`跨日刷新不应伪报记忆内容变更`（`true !== false`，行 126）。
 
-判定：临时 `git stash` 掉本轮全部改动后在本机复现同样的红 → **既有缺陷**，与 2026-12-08 的分层接线无关。
-未在本轮修（属记忆卡维护节流的地基问题，改动面比本轮大）。下次动 `runMemoryCardMaintenance` 时优先处理。
+**根因（3f）**：那条断言把两件事塞进一句「不许 changed」——
+① 跨本地日要刷新日期相关渲染（应该发生）；
+② 不许报内容变更。
+但 `refreshForgetting()`（`core/memory-card.js:4057`）与 `refreshEmotionFade()`（`:3736`）都是
+**每天第一次运行**的真结算：它们按 `card.lastForgetDate / lastFadeDate` 节流，跨日首跳会真的改
+`weight`/`forgetState`/`eIntensity`。实测跨日首跳 `1.423 → 1.42` 且 `lastForgetDate` 前进到当天的 key ——
+报 `changed=true` 是**诚实报告**，不是伪报。2026-11-25 事故要防的是「每 60 秒重写 6MB + 追加 2 行日志」，
+不是「每天重写一次」。
+
+**怎么确认（可复现）**：造一张新卡 → 第 1 跳摄取 → 跳到次日 00:05 跑一跳（`changed=true`，日志 +2 行）
+→ **同一本地日**再跑第 2、3 跳：`changed=false`、注入日志不涨、`memory-card.json/markdown/prompt`
+的 mtime 与字节数全不动、`updatedAt` 不前进。节流本身一直是对的。
+
+**修法**：改判据不改实现。跨日首跳允许 `changed`（但若报 changed 就必须真推进 `updatedAt`，不许空报），
+**同日第二跳起必须完全安静**（字节数/mtime/updatedAt/注入日志四项一起断言），第三跳再确认一次；
+注入日志的守卫从「等于首跳前」改成「≤ 首跳前 + 2」（跨日首跳那 2 行是该记的）。
+
+**教训**：把「时间驱动的每日结算」和「写盘节流」混在一个布尔里断言，结果一定是**实现没坏、测试恒红**，
+然后被当成「既有缺陷」一挂就是几天，真回退反而看不见。写节流测试要按「同一周期内第 N 跳」分段断言。

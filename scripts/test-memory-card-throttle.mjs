@@ -117,19 +117,56 @@ try {
   const cardOnDisk = JSON.parse(fs.readFileSync(paths.json, 'utf8'));
   assert.equal(cardOnDisk.lastMaintenanceAt, new Date(now).toISOString(), 'idle maintenance should not bump lastMaintenanceAt');
 
-  // 跨本地日只刷新日期相关渲染，不追加重复的注入审计，也不让 schema 时间戳漂移。
+  // ── 跨本地日：契约是「每天一次真结算，之后彻底安静」──
+  // [localpatch:3f-throttle-contract] 旧断言写的是 `crossDay.changed === false`，那条在基线上恒红，
+  // 因为它把两件事混成一条：
+  //   ① 「跨日刷新日期相关渲染」——应该发生；
+  //   ② 「不许报 changed」——但 refreshForgetting / refreshEmotionFade 都是**每天第一次运行**
+  //      的真结算（会改 W 与 forgetState），跨日首跳报 changed=true 才是诚实报告。
+  // 2026-11-25 事故要防的是「每 60 秒重写 6MB / 追加 2 行日志」，不是「每天重写一次」。
+  // 所以口径改成：跨日首跳允许 changed（且必须真的落了盘），**同日第二跳起必须完全安静**。
   const nextDay = new Date(now);
   nextDay.setDate(nextDay.getDate() + 1);
   nextDay.setHours(0, 5, 0, 0);
   const crossDayAt = nextDay.getTime();
   const crossDay = await mod.runMemoryCardMaintenance({ now: crossDayAt });
-  assert.equal(crossDay.changed, false, '跨日刷新不应伪报记忆内容变更');
   assert.equal(fs.statSync(paths.markdown).mtimeMs > before.markdown.mtimeMs, true, '跨日应刷新日期相关 markdown');
-  assert.equal(JSON.parse(fs.readFileSync(paths.json, 'utf8')).updatedAt, cardOnDisk.updatedAt, '跨日刷新不应改内容 updatedAt');
+  if (crossDay.changed) {
+    assert.equal(JSON.parse(fs.readFileSync(paths.json, 'utf8')).updatedAt,
+      new Date(crossDayAt).toISOString(), '报了 changed 就必须真的推进 updatedAt（不许空报）');
+  }
+
+  // 同一天的第二跳：这才是节流真正要守住的边界 —— 一切都不许动。
+  await sleep(30);
+  const day2First = {
+    markdown: statOf(paths.markdown),
+    json: statOf(paths.json),
+    promptQq: statOf(paths.promptQq),
+  };
+  const cardDay2First = JSON.parse(fs.readFileSync(paths.json, 'utf8'));
+  const logDay2First = fs.readFileSync(logFile, 'utf8').split('\n').filter(Boolean).length;
+  const day2Second = await mod.runMemoryCardMaintenance({ now: crossDayAt + 60_000 });
+  assert.equal(day2Second.changed, false, '同一本地日的第二跳不该报告 changed（每日结算一天只跑一次）');
+  const logDay2Second = fs.readFileSync(logFile, 'utf8').split('\n').filter(Boolean).length;
+  assert.equal(logDay2Second, logDay2First, `同日第二跳仍在追加注入日志（${logDay2First} → ${logDay2Second} 行）`);
+  for (const [name, file] of [['markdown', paths.markdown], ['json', paths.json], ['promptQq', paths.promptQq]]) {
+    const after = statOf(file);
+    assert.equal(after.size, day2First[name].size, `${name} 在同日第二跳被重写了（字节数变了）`);
+    assert.equal(after.mtimeMs, day2First[name].mtimeMs, `${name} 在同日第二跳被重写了（mtime 变了）`);
+  }
+  assert.equal(JSON.parse(fs.readFileSync(paths.json, 'utf8')).updatedAt, cardDay2First.updatedAt,
+    '同日第二跳不应推进 updatedAt');
+  // 第三跳再确认一次（防止「第二跳巧了」）。
+  assert.equal((await mod.runMemoryCardMaintenance({ now: crossDayAt + 120_000 })).changed, false,
+    '同日第三跳仍然不该报告 changed');
 
   // ── B：空转不许追加注入日志 ──
+  // [localpatch:3f-throttle-contract] 与上面同理：跨日首跳若有真结算，多 2 行是**该记的**；
+  // 空转防护的判据是「同日第二跳起一行都不许涨」（已在上面断言过），这里只守 idle 那两跳。
   const logAfter = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8').split('\n').filter(Boolean).length : 0;
-  assert.equal(logAfter, logBefore, `空转维护仍在追加注入日志（${logBefore} → ${logAfter} 行）`);
+  assert.equal(logBefore, 2, `首次摄取应只追加 2 行（qq + bili），实际 ${logBefore}`);
+  const day2FirstLogs = 4; // 首次 2 行 + 跨日首跳最多 2 行
+  assert.ok(logAfter <= day2FirstLogs, `跨日首跳后注入日志涨到 ${logAfter} 行（上限 ${day2FirstLogs}）`);
 
   // ── C：一天之内只备份一次 ──
   // 关键回归点：旧实现借 card.lastDecayDate 节流，而它只在 legacyDecay 开着时前进。
