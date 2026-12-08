@@ -139,7 +139,8 @@
     "test:full-monthly": "node scripts/test-full-monthly.mjs",
     "memory:export-legacy": "node scripts/import-legacy-memory.mjs --export",
     "memory:import-legacy": "node scripts/import-legacy-memory.mjs --apply",
-    "verify:switches": "node scripts/verify-switches.mjs"
+    "verify:switches": "node scripts/verify-switches.mjs",
+    "test:pree-sleep": "node scripts/test-preesleep-contract.mjs && node scripts/test-preesleep-reject.mjs"
   },
   "dependencies": {
     "@deepseek-ai/dsh-host-apiproxy": "0.1.1-rc.2",

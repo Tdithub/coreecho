@@ -329,7 +329,12 @@ function currentMoodValence(now = Date.now()) {
 const DIGEST_DIR = path.join(CHARACTER_ROOT_FOR_DIGEST(), 'memory', 'digests');
 let __digestCache = { at: 0, text: "" };
 function CHARACTER_ROOT_FOR_DIGEST() {
-  try { return path.join(os.homedir(), '.dsh', 'coreecho', 'characters', 'char-mw5te5m9'); } catch { return path.join('.dsh', 'coreecho', 'characters', 'char-mw5te5m9'); }
+  // 取"用户主目录"时先看 env：夹具/子进程只能伪造 process.env，伪造不了 os.homedir()。
+  // 直连 os.homedir() 会让真实的日记/自述/房间清单漏进测试与子进程（2026-12-09 实测踩到）。
+  try {
+    const home = process.env.USERPROFILE || process.env.HOME || os.homedir();
+    return path.join(home, '.dsh', 'coreecho', 'characters', 'char-mw5te5m9');
+  } catch { return path.join('.dsh', 'coreecho', 'characters', 'char-mw5te5m9'); }
 }
 function latestDigestLine(maxAgeDays) {
   try {
@@ -406,7 +411,7 @@ function worldPromptLine() {
   return "\n\n【此刻】" + w.doing + (left ? "（还有 " + left + " 分钟到点）" : "") + (w.place ? "，在" + w.place : "")
 }
 // [localpatch:room-prompt] 她自己的房间：注入一行清单（≤140 字）
-const ROOM_DIR = path.join(os.homedir(), ".dsh", "coreecho", "home", path.basename(CHARACTER_ROOT_FOR_DIGEST()))
+const ROOM_DIR = path.join(process.env.USERPROFILE || process.env.HOME || os.homedir(), ".dsh", "coreecho", "home", path.basename(CHARACTER_ROOT_FOR_DIGEST()))
 let __roomCache = { at: 0, mtime: 0, text: "" }
 function roomPromptLine() {
   try {
@@ -6321,7 +6326,7 @@ async function main() {
           formatMemoryV2, formatParticipationV2, gateEvents, getSocialV2State, groupProfile, initialPromptMaxChars, initialPrompts, isSleepingConfigV2,
           log, markReadCalledKeys, memoryCardPromptBlock, memoryMode, modeAllowed, modelAppliedKeys, modelAppliedSessions, normalizeGroupPolicy,
           normalizeHistoryConfig, normalizeLocalFilter, normalizeSpeakerIdsV2, noteModelMessagesV2, path, pendingSendToolCalls, pendingWakeKeys, personaInjectionMode,
-          pickWakeTriggersV2, preSleepWaitBlockedV2, readBody, readConfigObject, readGroupPolicy, readLimitMutes, readRoleState, readThroughSeqV2,
+          pickWakeTriggersV2, preSleepRestV2, preSleepWaitBlockedV2, readBody, readConfigObject, readGroupPolicy, readLimitMutes, readRoleState, readThroughSeqV2,
           refreshAllDefaultWakeConfigsV2, replyStateOf, replyTimingV2, req, requestedReadThroughSeqV2, retireSession, reverse, runHistoryCatchUp,
           saveSocialV2State, saveState, scheduleProactiveCheckV2, seenForwardIds, selfIdentityTextV2, sendJson, sendToolSucceededSessions, sendWakePromptV2,
           sessionModels, sessionPromises, setInitialPrompt, setupSleepTimerV2, snapshotReplyState, socialV2, stickerEnabled, stickerMatchDueV2,
@@ -6706,7 +6711,7 @@ async function main() {
         // [core-extraction:P7b-2] 本段路由搬进统合插件 coreecho-plus（plugins/coreecho-plus/lib/routes-socialv2-wait.js）。
         if (await handleSocialV2WaitRoutes({
           ACTIVE_WAIT_LEASE_MS, WAIT_STREAK_LIMIT, WAIT_STREAK_RESET_MS, acknowledgeMessagesV2, activeWaits, agentTokenOk, buildWaitNote, cancelReplyCheckV2,
-          canonicalV2Key, cfg, getSocialV2State, isDirectedAtAi, looksLikeUnfinished, noteModelMessagesV2, preSleepWaitBlockedV2, readBody,
+          canonicalV2Key, cfg, getSocialV2State, isDirectedAtAi, looksLikeUnfinished, noteModelMessagesV2, preSleepRestV2, preSleepWaitBlockedV2, readBody,
           readThroughSeqV2, replyStateOf, req, res, saveSocialV2State, selectWaitBatch, sendJson, sleep,
           snapshotReplyState, socialV2, stickerMatchDueV2, stickerMatchFor, suggestQuietMsV2, tokenEq, unreadNoticeV2, url,
           v2SessionAllowed, v2ToolEnabled, v2TurnStartAt, waitStreaks,
@@ -8988,6 +8993,24 @@ async function describeImageForModel(buffer, mimeType) {
     return true; // diving 且不是 anyMessage 都视为“沉睡/潜水”，需要先观察
   }
 
+  // 沉睡前观察窗口的唯一口径（2026-12-08 收尾判定的第①条契约）：
+  // 判据住 core（judgeRest：对方明确收尾 / 连续被拒 ≥2 次 → 可直接安静），
+  // 时长由后台配置提供（preSleepWaitMs / preSleepWaitMsAfterClose）。
+  // 拦截、提示词渲染、routes 里的错误文案都必须走这里，避免三处各写一套 300000。
+  function preSleepRestV2(st) {
+    const w = cfg.socialV2?.wake ?? {};
+    const lastIncoming = [...(Array.isArray(st?.recentMessages) ? st.recentMessages : [])]
+      .reverse().find((m) => m && !m.isSelf);
+    return judgeRest({
+      text: String(lastIncoming?.tail || lastIncoming?.plain || lastIncoming?.text || ''),
+      rejectedStreak: Number(st?.rejectedStreak) || 0,
+      config: {
+        observeMs: Number(w.preSleepWaitMs) || 300000,
+        observeMsAfterClose: Number(w.preSleepWaitMsAfterClose) || 0,
+      },
+    });
+  }
+
   function preSleepWaitBlockedV2(st) {
     if (!st) return false;
     const w = cfg.socialV2?.wake ?? {};
@@ -8995,13 +9018,10 @@ async function describeImageForModel(buffer, mimeType) {
     if (hasExplicitEndV2(st)) return false;
     // 收尾判定（core 判据，2026-12-08）：对方明确收尾，或连续被拒 ≥2 次 → 不必干等观察窗。
     // 判据住 core（judgeRest），这里只把事实喂进去并执行 canRest。
-    const lastIncoming = [...(Array.isArray(st.recentMessages) ? st.recentMessages : [])].reverse().find((m) => m && !m.isSelf);
-    const rest = judgeRest({
-      text: String(lastIncoming?.tail || lastIncoming?.plain || lastIncoming?.text || ''),
-      rejectedStreak: Number(st.rejectedStreak) || 0,
-    });
+    const rest = preSleepRestV2(st);
     if (rest.canRest) return false;
-    const waitMs = Math.max(0, Number(w.preSleepWaitMs) || 300000);
+    // 观察时长以 core 给出的 observeMs 为准（canRest=false 时即配置里的 preSleepWaitMs）。
+    const waitMs = Math.max(0, Number(rest.observeMs) || 0);
     const now = Date.now();
     // 已经连续安静满观察窗口：可以直接设置潜水。
     if ((st.lastIncomingAt || 0) && now - st.lastIncomingAt >= waitMs) return false;
@@ -13351,7 +13371,9 @@ const askWaiters = new Map(); // key -> { qq, at }
         log(`[sticker] 提示词附带表情摘要（候选 ${Array.isArray(stickerEntries) ? stickerEntries.length : 0} 个，上限 ${stickerCfg.promptMaxStickers ?? 8}）`);
       }
     }
-    const preSleepMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 300000);
+    // 观察窗口的展示时长与「这次要不要等」全走 core 判据（与 preSleepWaitBlockedV2 同一口径）。
+    const preSleepRest = preSleepRestV2(st);
+    const preSleepMs = Math.max(0, Number(preSleepRest.observeMs) || 0);
     const proactiveLine = '【积极性】不要习惯性潜水：群里有你能接的话题就主动参与，偶尔插一句别人的话题也很正常；只有确实没话可说、对方已明确结束、或长时间没人说话时才潜水。但一段对话有自然终点：双方都收尾时不用硬续，可以安静收尾（qq_close_conversation）——结束不是终止，下次再自然接。\n\n';
     // 对话收尾判断：把「我最后一句 / 对方最后一句 / 我还有没有想说的 / 对方还想不想聊」
     // 变成每次醒来都能看到的参数。只给建议，收不收由她决定。
@@ -13359,7 +13381,11 @@ const askWaiters = new Map(); // key -> { qq, at }
     const closureLine = closureText ? `${closureText}\n\n` : '';
     const replyTiming = replyTimingV2(st);
     const replyLine = `【首回复节奏】先处理已有消息，完整的问题及时回答。需要确认对方是否继续补充时，用 qq_wait_for_messages(purpose="reply", quietMs=${replyTiming.quietMs})；从最后来信计时，合批和读提示词的耗时也算，目前还差约 ${Math.ceil(replyTiming.remainingQuietMs / 1000)} 秒静默。已安静够久可直接回，工具也会立即返回并补上思考期间的新消息。只有明确没说完、你确实要等下文时，才用普通 messages 长等待。\n\n`;
-    const preSleepLine = `【沉睡前强制等待】这是决定**潜水**时的步骤，不是首回复的前置条件，也不是自然收尾（qq_close_conversation）的前置条件。除非对方明确说“不聊了/晚安/下了/拜拜”等结束语，或你已连着被拒两次（系统会放行），否则每次设置潜水/下一次唤醒前，必须先调用 qq_wait_for_messages(timeoutMs=${preSleepMs}) 完成一次沉睡前观察；对方明确收尾时可直接安静，不必等观察窗；回复前 purpose="reply" 的短静默不能代替这次完整观察。若 ${Math.round(preSleepMs / 60000)} 分钟内没人说话，返回 preSleepWaitSatisfied=true，可以设置下一次唤醒并沉睡；若期间有人发新消息，先查看返回的 newMessages——判断不需要你参与就可以直接沉睡，若你选择参与回复，则下次想睡时需要重新等待观察窗口。如果返回里带 preSleepWaitRemainingMs，就按剩余时间继续等待。\n\n`;
+    const preSleepLine = preSleepRest.canRest
+      // 系统已经判定这次可以直接安静（契约③）：别再让模型干等——否则它照旧 wait 5 分钟，
+      // 「对方说回见、她却得守着秒表」的老问题只是从代码里挪到了提示词里。
+      ? `【沉睡前等待】这次不必等观察窗：${preSleepRest.closed ? '对方已经明确收尾' : `你已经连着被拒了（${preSleepRest.reason}）`}，系统不再要求你探头。直接设置下一次唤醒并安静收尾就行；自然收尾仍用 qq_close_conversation（那条路径本来就不需要等）。\n\n`
+      : `【沉睡前强制等待】这是决定**潜水**时的步骤，不是首回复的前置条件，也不是自然收尾（qq_close_conversation）的前置条件。除非对方明确说“不聊了/晚安/下了/拜拜”等结束语，或你已连着被拒两次（系统会放行），否则每次设置潜水/下一次唤醒前，必须先调用 qq_wait_for_messages(timeoutMs=${preSleepMs}) 完成一次沉睡前观察；对方明确收尾时可直接安静，不必等观察窗；回复前 purpose="reply" 的短静默不能代替这次完整观察。若 ${Math.round(preSleepMs / 60000)} 分钟内没人说话，返回 preSleepWaitSatisfied=true，可以设置下一次唤醒并沉睡；若期间有人发新消息，先查看返回的 newMessages——判断不需要你参与就可以直接沉睡，若你选择参与回复，则下次想睡时需要重新等待观察窗口。如果返回里带 preSleepWaitRemainingMs，就按剩余时间继续等待。\n\n`;
     const lastMsg = [...(Array.isArray(st.recentMessages) ? st.recentMessages : [])].reverse().find((m) => m && !m.isSelf);
     const lastAiMin = st.lastAiReplyAt ? Math.max(0, Math.round((Date.now() - Number(st.lastAiReplyAt)) / 60000)) : null;
     const statusBits = [`未读 ${(st.unread || []).length} 条`];
@@ -13543,8 +13569,12 @@ const askWaiters = new Map(); // key -> { qq, at }
     const identityLine = selfIdentityTextV2();
     const st = getSocialV2State(key);
     const tokenLine = `【会话令牌】${st.agentToken}（调用二代状态工具时请在参数中带上此令牌）\n\n`;
-    const preSleepMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 300000);
-    return `${roleLine}${identityLine}${conversationIdentityLineV2(key)}${tokenLine}【提醒】你还没有完成回合收尾。请调用 qq_set_wake_config 设置下一次唤醒条件（例如继续潜水多久、@/名字/关键词/提问/概率/指定成员等），或者调用 qq_mark_read 表示你看过且决定不接。这是为了防止你忘记收尾后进入“永眠”。注意：设置潜水前先用 qq_wait_for_messages(timeoutMs=${preSleepMs}) 完成沉睡前观察；等待期间有人说话时查看 newMessages，判断不需要你参与即可收尾。`;
+    const reminderRest = preSleepRestV2(st);
+    const preSleepMs = Math.max(0, Number(reminderRest.observeMs) || 0);
+    const preSleepHint = reminderRest.canRest
+      ? '这时不必再等观察窗（对方已收尾或你连着被拒，系统会放行），收尾即可。'
+      : `注意：设置潜水前先用 qq_wait_for_messages(timeoutMs=${preSleepMs}) 完成沉睡前观察；等待期间有人说话时查看 newMessages，判断不需要你参与即可收尾。`;
+    return `${roleLine}${identityLine}${conversationIdentityLineV2(key)}${tokenLine}【提醒】你还没有完成回合收尾。请调用 qq_set_wake_config 设置下一次唤醒条件（例如继续潜水多久、@/名字/关键词/提问/概率/指定成员等），或者调用 qq_mark_read 表示你看过且决定不接。这是为了防止你忘记收尾后进入“永眠”。${preSleepHint}`;
   }
 
   /**

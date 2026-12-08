@@ -67,6 +67,7 @@ export async function handleSocialV2SessionRoutes(deps) {
     pendingWakeKeys,
     personaInjectionMode,
     pickWakeTriggersV2,
+    preSleepRestV2,
     preSleepWaitBlockedV2,
     readBody,
     readConfigObject,
@@ -638,11 +639,14 @@ export async function handleSocialV2SessionRoutes(deps) {
     // 如果当前已经是“潜水”唤醒配置，且最近还有对话/刚被唤醒，不允许用 mark_read 直接回到潜水；
     // 必须先等够沉睡前观察窗口，避免“聊两句又去潜水”。
     if (isSleepingConfigV2(st.wakeConfig) && preSleepWaitBlockedV2(st)) {
-      const preSleepMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 300000);
+      // 观察时长用 core 判据给出的 observeMs（契约①：不要再本地重算 300000）。
+      const preSleepMs = Math.max(0, Number(preSleepRestV2(st).observeMs) || 0);
       const remaining = Math.max(0, preSleepMs - ((st.lastIncomingAt || 0) ? Date.now() - st.lastIncomingAt : 0));
       const remainMin = Math.ceil(remaining / 60000);
       // 被拒一次 +1（收尾判定：连续被拒 ≥2 次 → core judgeRest 放行，不再干等）。
+      // 计数必须落盘：否则桥接一重启就又回到「永远等不到第二次拒绝」的状态。
       st.rejectedStreak = (Number(st.rejectedStreak) || 0) + 1;
+      saveSocialV2State();
       sendJson({
         ok: false,
         code: 'PRE_SLEEP_WAIT_REQUIRED',
@@ -658,6 +662,9 @@ export async function handleSocialV2SessionRoutes(deps) {
     const markedCount = acknowledgeMessagesV2(st, throughSeq);
     st.lastActionAt = Date.now();
     st.wakeConfig.noActionCount = 0;
+    // 这次收尾真的成了：连续被拒的账一笔勾销，下次重新按「连续」算。
+    // （否则放行一次之后计数一直挂在那里，凭一次旧账永远免等观察窗。）
+    if (st.rejectedStreak) { st.rejectedStreak = 0; saveSocialV2State(); }
     // 防止“有限潜水被 timeout 唤醒后 sleepUntil 被清空、又 mark_read 收尾”导致无定时器无触发条件的静默态。
     if (!st.wakeConfig.infinite && !st.wakeConfig.sleepUntil) {
       st.wakeConfig.infinite = true;
@@ -802,10 +809,11 @@ export async function handleSocialV2SessionRoutes(deps) {
     }
     // 沉睡前强制观察窗口：除非对方明确结束、或已经安静/等待足够时间，否则不允许 AI 聊两句就设置潜水。
     if (isSleepingConfigV2(next) && preSleepWaitBlockedV2(st)) {
-      const preSleepMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 300000);
+      const preSleepMs = Math.max(0, Number(preSleepRestV2(st).observeMs) || 0); // 同上：口径来自 core
       const remaining = Math.max(0, preSleepMs - ((st.lastIncomingAt || 0) ? Date.now() - st.lastIncomingAt : 0));
       const remainMin = Math.ceil(remaining / 60000);
       st.rejectedStreak = (Number(st.rejectedStreak) || 0) + 1; // 被拒计数（同上）
+      saveSocialV2State();
       sendJson({
         ok: false,
         error: `还不能立刻设置潜水/下一次唤醒：还需等待约 ${remainMin} 分钟无新消息，或调用 qq_wait_for_messages(timeoutMs=${preSleepMs}) 完成一次沉睡前观察。如果等待期间有人发新消息，请先查看返回的 newMessages；判断不需要你参与就可以直接设置并沉睡，若你参与了则需下次再等观察窗口。`,

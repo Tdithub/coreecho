@@ -588,6 +588,13 @@ const tests = [
   'test-mcp-host.mjs',
   'test-mcp-safe.mjs',
   'test-mcp-servers-stdio.mjs',
+  // 沉睡前观察窗（2026-12-09）：判据在 core/wake-rhythm.js 的 judgeRest，但四个消费点
+  // 各写一遍 300000 就等于把契约当注释 —— 这条钉住「同一份配置在提示词/收尾提醒/两条
+  // 路由里必须给出同一段时长」，以及 canRest 时提示词真的放行。
+  'test-preesleep-contract.mjs',
+  // 沉睡前观察的「被拒计数」（2026-12-09）：被拦一次必须当场落盘（否则桥接一重启就
+  // 回到永远等不到第二次拒绝），连着被拒两次后第三次真放行，且放行即清零。
+  'test-preesleep-reject.mjs',
   // ── 仍未入列（写进 KNOWN_EXEMPT，是待修清单不是永久豁免）──
   //   test-bili-extension      真·陈旧断言：宿主页签表没把 B站 指向 coreecho-bili 面板
   //   test-setup-dsh-idempotent 真·陈旧断言：profile bundles / link 依赖登记

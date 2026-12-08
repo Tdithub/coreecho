@@ -24,6 +24,7 @@ export async function handleSocialV2WaitRoutes(deps) {
     isDirectedAtAi,
     looksLikeUnfinished,
     noteModelMessagesV2,
+    preSleepRestV2,
     preSleepWaitBlockedV2,
     readBody,
     readThroughSeqV2,
@@ -225,7 +226,8 @@ export async function handleSocialV2WaitRoutes(deps) {
       sendJson({ ok: false, error: '等待期间会话已重置或权限已变化，请重新读取会话' }, 403);
       return true;
     }
-    const preSleepWaitMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 300000);
+    // 观察窗口的目标时长同样走 core 判据（契约①）：canRest 时 observeMs=0，等待立即算满足。
+    const preSleepWaitMs = Math.max(0, Number(preSleepRestV2(st).observeMs) || 0);
     const preSleepRemainingMs = preSleepWaitBlockedV2(st)
       ? Math.max(0, preSleepWaitMs - ((st.lastIncomingAt || 0) ? Date.now() - st.lastIncomingAt : 0))
       : 0;
