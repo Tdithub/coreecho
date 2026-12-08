@@ -19,6 +19,8 @@
 
 ## 批次 2026-12-08 16:05 · 护栏补丁安装器路径修复（配合重打 app.asar）
 
+> 状态：已于 2026-12-08 16:33:46 实装成功（patched，冒烟通过，原文件备份 .old-2026-12-08T08-33-45-920Z）。
+
 - 覆盖提交：`fix(guard): 安装器 EXE 路径随官方包搬家自适应`
 - 建议版本：**patch**（工具链修复，不影响运行时语义）
 - case：[docs/cases/2026-12-08-guard-install-path-fix.md](cases/2026-12-08-guard-install-path-fix.md)

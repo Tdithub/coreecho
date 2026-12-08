@@ -56,6 +56,21 @@ PID 55284，2026-12-08 03:58 起一直活着），映像名相同 → 判定「D
 修法：冒烟改为 JSON.parse 后看 `name`，并读取补丁目标文件确认 `cwd mismatch` 已落地；
 失败日志补上 stdout（旧日志只有 exit/stderr，exit=0、stdout 为空时看不出原因）。
 
+## 五、实装结果（2026-12-08 16:33，用户第三次重启）
+
+守候 16:32 起岗，16:33:46 换入成功、冒烟通过并自清计划任务：
+
+```text
+[08:33:46.009Z] 补丁已换入（原文件：D:\软件\deepseek\resources\app.asar.old-2026-12-08T08-33-45-920Z），冒烟通过。下次启动 DSH 生效。
+[08:33:46.027Z] 清理计划任务 DshSessionGuard：exit=0
+```
+
+`node scripts/patch-dsh-session-guard.mjs --check` → `patched`。用户 16:50 重启后，
+运行中的 DSH 加载的就是补丁后的 asar（`cwd mismatch` 分支已生效：cwd 与日志
+header 不一致的坏文件会被跳过并隔离，不再让整个 workspace 服务起不来）。
+
+注意：`.guarded` 副本已被换入消耗（不存在了）；下次升级覆盖后要重新 `--prepare`。
+
 ## 五、回滚
 
 只改了脚本常量，revert 即可；不涉及 app.asar 本身（换入由 --watch 独立执行，
