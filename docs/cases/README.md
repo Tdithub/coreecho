@@ -246,6 +246,7 @@
 | 2026-12-08 | [stage 点火实测：掉档抖动，已回滚](2026-12-08-stage-ignition-abort.md) | P0 观测/3e | s/memory-stage | 上了 6 跳发现沉没不落盘、每跳重报，回滚 stage=off，留 3g |
 | 2026-12-08 | [3d 接线：自然语言表态](2026-12-08-memory-intent-wire.md) | P0 意志反哺 | s/bridge | 预筛→拉候选池→keep/let-go/盘点；匹配不到不动、群里不答盘点、失败可见 |
 | 2026-12-08 | [「再看看」接线：窗口顺延](2026-12-08-stage-postpone-wire.md) | P0 意志反哺/3d-2 | plugins+c/s/bridge | 顺延 3 天、上限 2 次、defer 期内不催；第三次回「得给个准话」 |
+| 2026-12-08 | [桥接启动 ReferenceError（吞 import）](2026-12-08-bridge-import-regression.md) | hotfix 启动期 | s/bridge | e98cd71 插入 import 时删掉 createOutbox/model-options；补 boot smoke 进审计 |
 
 > 更早的坑（更新检查误报、主题对比度、桌宠数据被删等）见 [`../PITFALLS.md`](../PITFALLS.md)；
 > 那份是"按坑记"，这里按"按 bug 记"，两者互补。

@@ -78,6 +78,8 @@ import { createStagePending } from './bridge/stage-pending.js?rev=20261208-v8';
 import { createMemoryIntentWire } from './bridge/memory-intent-wire.js?rev=20261208-v8';
 import { detectMemoryIntent } from './memory-intent.js?rev=20261208-v8';
 import { resolvePriceTable, isPeakAt } from './model-prices.js?rev=20261208-v8';
+import { catalogChoices, findCatalogModel, pickCatalogFallback } from './model-options.js?rev=20261208-v8';
+import { createOutbox } from './outbox.js?rev=20261208-v8';
 import {
   DEFAULT_QQ_FISH_GUARD, appendFishGuardTrigger, assessFishDensity, fishGuardPromptLine, fishGuardReasonText,
   isFishName, normalizeQqFishGuard,
@@ -2222,7 +2224,9 @@ let stateDirHardened = null;
 async function main() {
   const cfg = loadConfig();
   fs.mkdirSync(STATE_DIR, { recursive: true });
-  acquireLock();
+  // 启动冒烟只验证 import / main 早期初始化，不碰实例锁（否则审计机器上
+  // 已有一个在跑的桥接时，冒烟会被「已有实例」挡掉，失去回归意义）。
+  if (process.env.COREECHO_BRIDGE_BOOT_SMOKE !== '1') acquireLock();
   loadState();
 
   // 闸门事件中心：只记录“发生了什么 + 级别”；具体 UI 通知由插件读同一份文件。
@@ -7472,6 +7476,13 @@ async function main() {
     },
     log,
   });
+  // 启动冒烟：审计用。跑到这里说明模块 import 与 main 早期初始化都没炸
+  // （2026-12-08 事故：整理 import 时吞掉 createOutbox，桥接一启动就 ReferenceError，
+  // 而单测全是直接 import 子模块，没人真正启动过 bridge.js）。
+  if (process.env.COREECHO_BRIDGE_BOOT_SMOKE === '1') {
+    console.log('boot-smoke-ok');
+    process.exit(0);
+  }
   void outbox.flush('startup').catch((error) => log(`[outbox] 启动补发异常：${error?.message ?? error}`));
 
   // 直接发任意 OneBot 消息段（卡片/分享卡用）。文本发送仍走 sendToQQ，

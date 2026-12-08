@@ -487,6 +487,9 @@ const tests = [
   // 内核三层（core/ 底下任何一个坏了，往后所有接线都白搭）：
   'test-core-boundary.mjs',
   'test-core-contract.mjs',
+  // 桥接入口冒烟：真的 spawn src/bridge.js 跑到 outbox 初始化（不连 QQ/DSH）。
+  // 2026-12-08 事故：import 被吞 → ReferenceError，所有子模块单测都绿。
+  'test-bridge-boot.mjs',
   // Phase 3 第一块砖：表面契约（surface/ 只许 import core-contract，不许碰 bridge/plugins/runtime）
   'test-surface-contract.mjs',
   // Phase 3 第一个真适配器：桌宠（能力子集 / 纯映射 / 四种失败可见 / 异步真 await / 宿主双闸）

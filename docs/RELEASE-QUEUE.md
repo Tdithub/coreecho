@@ -1,4 +1,4 @@
-# 发布待办队列（编辑会话 → 发布会话）
+﻿# 发布待办队列（编辑会话 → 发布会话）
 
 > 用途：编辑会话每完成一批改动，在这里追加**一个带时间戳的批次**：覆盖到哪个提交、
 > 改了哪些文件/功能、case 路径、建议版本、可直接复制的交接块。
@@ -16,6 +16,21 @@
 ---
 
 ## 待发布
+
+## 批次 2026-12-08 15:44 · hotfix：桥接启动 ReferenceError（e98cd71 吞 import）+ boot smoke
+
+- 覆盖提交：`fix(bridge): 补回 e98cd71 吞掉的两行 import，加 boot smoke`（已推 origin main）
+- 建议版本：**patch**（hotfix 级：修复 QQ 桥接完全无法启动）
+- case：[docs/cases/2026-12-08-bridge-import-regression.md](cases/2026-12-08-bridge-import-regression.md)
+- 改了什么：
+  1. 补回 `import { createOutbox } from './outbox.js?rev=20261208-v8'` 与 `import { catalogChoices, findCatalogModel, pickCatalogFallback } from './model-options.js?rev=20261208-v8'`
+     （`e98cd71` 在插入 memory-intent import 时把相邻两行一起删掉了；`createOutbox` 在 7467 行被用，启动即 ReferenceError）。
+  2. `src/bridge.js` 加 `COREECHO_BRIDGE_BOOT_SMOKE=1` 启动冒烟：跑到 outbox 初始化即打印 `boot-smoke-ok` 并 exit(0)；
+     冒烟模式跳过实例锁（否则审计机上有真桥接时会被「已有实例」挡掉）。
+  3. 新增 `scripts/test-bridge-boot.mjs`（真 spawn 入口、不连 QQ/DSH），挂进 `scripts/test-audit.mjs`。
+- 生效步骤：重启桥接（本次已手动拉起，端口 3100 监听中）。
+- 验证：`node scripts/test-bridge-boot.mjs` 3/3；真机 15:40:56 启动 → DSH 已就绪 → 15:43:05 收到群消息事件。
+- 未做：`npm run guard:check` 报 unpatched（app.asar 会话护栏补丁缺失，与本次无关，未动 app.asar）。
 
 ## 批次 2026-12-08 15:30 · 「再看看」接线（提议窗口顺延，上限 2 次）+ rev v8
 
