@@ -152,7 +152,11 @@ import {
 } from './person-card.js?rev=20261208-v16';
 // [localpatch:attend-gate] 统一门控（shadow 记录 + enforce 真门，两个开关独立）
 // 2026-12-06：判据已上移到核心层 core/wake-rhythm.js，这里只留旧名字的转出。
+<<<<<<< HEAD
 import { computeAttendScore, decideAttendEnforcement, normalizeAttendGate, judgeRest } from './attend-gate.js?rev=20261208-v16';
+=======
+import { computeAttendScore, decideAttendEnforcement, normalizeAttendGate } from './attend-gate.js?rev=20261208-v16';
+>>>>>>> 9fe2269 (feat(self-memory): 她自己写的记忆层登记 + 她能自己翻（memory_find 判据）)
 // 废弃配置只告警一次（每次启动归零），避免每条唤醒都刷日志。
 let attendDeprecationWarned = false;
 // [localpatch:wake-rhythm] 旧键 socialV2.attendGate 的迁移提示，只喊一次。

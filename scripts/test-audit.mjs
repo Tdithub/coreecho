@@ -217,6 +217,10 @@ const tests = [
   'test-prompt-budget.mjs',
   // [localpatch:text-repair] 提示词文本修复：重复压缩/标点折叠/截断。
   'test-text-repair.mjs',
+  // [localpatch:self-memory] 她自己写的记忆层登记 / 归整 / 上限。
+  'test-self-memory.mjs',
+  // [localpatch:memory-find] 她「自己翻」的检索判据。
+  'test-memory-find.mjs',
   // [localpatch:memory-intent-wire] 3d 接线：预筛不拉卡、匹配到才动、群里不答盘点、失败可见。
   'test-memory-intent-wire.mjs',
   // 2026-12-07：掉层提示的功能断言（diffStageDemotions/stageCountsOf 真实调用，不是源码字符串）
