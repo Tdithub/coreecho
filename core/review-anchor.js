@@ -1,0 +1,168 @@
+// [localpatch:review-anchor] 睡前整理 + 锚点（2026-12-09 用户设计）。
+//
+// 用户原话：
+//   「给睡前一个功能，让她睡前可以给自己整理记忆，记忆不再是零碎的，而是她自己
+//    主观的想法、是整齐的（类似一段段上下文）。但这可能会很长、很快挤满记忆卡，
+//    所以这段记忆以锚点出现在记忆系统里，只有一个标题，类似超链接，打开才能看到上下文。」
+//
+// 设计结论（本文档与代码一致）：
+//   原文层（机器）  不动——W/分层/衰减需要细粒度，且它是校验底稿
+//   整理层（她的）  她每晚把零碎记忆重写成一段段叙事，可反复改写（那是她的主观）
+//   锚点层          整理稿在注入里只留「一行标题」，正文按需展开（memory-find 的用法）
+//
+// 为什么不能覆盖原文：一条折叠成叙事，衰减与召回就失去依据；整理可能记错或美化，
+// 原文是唯一能回溯的东西。所以两层并存，锚点连接。
+//
+// 纯函数零 IO：整理稿正文存在哪（jsonl / md / sqlite）由宿主决定，这里只给结构与判据。
+
+export const REVIEW_ANCHOR_VERSION = 1;
+
+export const DEFAULT_REVIEW_CONFIG = Object.freeze({
+  enabled: false,          // 灰度纪律：默认关，开了才注入锚点
+  titleMaxChars: 24,       // 锚点标题上限（一行装得下）
+  maxInjected: 12,         // 一次最多给几个锚点（再多就成噪声）
+  budgetBlock: 'misc',     // 归 prompt-budget 的哪个块
+  expandLimit: 4000,       // 「打开」一次最多返回多少字
+  expandHardLimit: 16000,  // 硬上限（防一次倒出整本）
+  maxPages: null,          // 整理稿条数上限（null = 不限，靠合并策略控制）
+});
+
+const clampInt = (v, fb, lo, hi) => {
+  const n = Math.floor(Number(v));
+  return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fb;
+};
+
+export function normalizeReviewConfig(input) {
+  const d = DEFAULT_REVIEW_CONFIG;
+  const raw = (input && typeof input === 'object' && !Array.isArray(input)) ? input : {};
+  return {
+    enabled: raw.enabled === true,
+    titleMaxChars: clampInt(raw.titleMaxChars, d.titleMaxChars, 6, 60),
+    maxInjected: clampInt(raw.maxInjected, d.maxInjected, 1, 100),
+    budgetBlock: typeof raw.budgetBlock === 'string' ? raw.budgetBlock.slice(0, 24) : d.budgetBlock,
+    expandLimit: clampInt(raw.expandLimit, d.expandLimit, 200, 60000),
+    expandHardLimit: clampInt(raw.expandHardLimit, d.expandHardLimit, 200, 60000),
+    maxPages: raw.maxPages === null || raw.maxPages === undefined
+      ? null : clampInt(raw.maxPages, 200, 1, 100000),
+  };
+}
+
+/**
+ * 规整一篇整理稿。
+ * @param {object} page { id, title, period?, at?, body, memberIds?, tags? }
+ * @returns {{ ok, page, reason }} page 含 chars/title 截断
+ */
+export function normalizeReviewPage(page, config = {}) {
+  const cfg = normalizeReviewConfig(config);
+  const src = page && typeof page === 'object' ? page : {};
+  const id = String(src.id ?? '').trim().slice(0, 64);
+  if (!id) return { ok: false, page: null, reason: 'missing-id' };
+  const body = String(src.body ?? src.text ?? '').trim();
+  if (!body) return { ok: false, page: null, reason: 'empty-body' };
+  let title = String(src.title ?? '').replace(/\s+/g, ' ').trim();
+  if (!title) return { ok: false, page: null, reason: 'missing-title' };
+  const truncatedTitle = title.length > cfg.titleMaxChars;
+  if (truncatedTitle) title = title.slice(0, cfg.titleMaxChars - 1) + '…';
+  const at = Number(src.at) > 0 ? Number(src.at) : 0;
+  return {
+    ok: true,
+    reason: '',
+    page: {
+      id,
+      title,
+      period: String(src.period ?? '').slice(0, 24), // 如 '2026-12-08' 或 '12-08~12-09'
+      at,
+      chars: body.length,
+      body,
+      memberIds: (Array.isArray(src.memberIds) ? src.memberIds : []).map(String).filter(Boolean).slice(0, 200),
+      tags: (Array.isArray(src.tags) ? src.tags : []).map(String).filter(Boolean).slice(0, 8),
+    },
+  };
+}
+
+/**
+ * 选本轮注入哪些锚点（只给标题，不给正文）。
+ * 排序：有 at 的按时间倒序（近的在前）；无 at 的按标题稳定排序垫后。
+ * @returns {{ lines: string[], used: Array, omitted: Array, chars: number, block: string }}
+ */
+export function selectReviewAnchors({ pages = [], config = {}, now = Date.now() } = {}) {
+  const cfg = normalizeReviewConfig(config);
+  if (!cfg.enabled) return { lines: [], used: [], omitted: [], chars: 0, block: cfg.budgetBlock };
+  const list = (Array.isArray(pages) ? pages : [])
+    .map((p) => normalizeReviewPage(p, cfg))
+    .filter((r) => r.ok)
+    .map((r) => r.page);
+  list.sort((a, b) => {
+    if (a.at && b.at && a.at !== b.at) return b.at - a.at;
+    if (a.at && !b.at) return -1;
+    if (!a.at && b.at) return 1;
+    return a.id < b.id ? -1 : 1;
+  });
+  const used = [];
+  const omitted = [];
+  let chars = 0;
+  for (const page of list) {
+    if (used.length >= cfg.maxInjected) { omitted.push({ id: page.id, reason: 'maxInjected' }); continue; }
+    const line = `· ${page.period ? `${page.period} ` : ''}${page.title}`;
+    used.push({ id: page.id, title: page.title, line });
+    chars += line.length + 1;
+  }
+  return { lines: used.map((u) => u.line), used, omitted, chars, block: cfg.budgetBlock };
+}
+
+/**
+ * 「打开」一个锚点：按需返回正文（支持分段）。
+ * @param {object} opts { pages, docs?, id, offset=0, limit }
+ * @returns {{ ok, title, text, offset, nextOffset, totalChars, reason }}
+ */
+export function expandReviewAnchor({ pages = [], id = '', offset = 0, limit, config = {} } = {}) {
+  const cfg = normalizeReviewConfig(config);
+  const want = String(id ?? '').trim();
+  const page = (Array.isArray(pages) ? pages : [])
+    .map((p) => normalizeReviewPage(p, cfg))
+    .filter((r) => r.ok)
+    .map((r) => r.page)
+    .find((p) => p.id === want);
+  if (!page) return { ok: false, title: '', text: '', offset: 0, nextOffset: 0, totalChars: 0, reason: 'not-found' };
+  const start = Math.max(0, Math.floor(Number(offset) || 0));
+  const ask = clampInt(limit, cfg.expandLimit, 20, cfg.expandHardLimit);
+  const body = page.body;
+  if (start >= body.length) {
+    return { ok: true, title: page.title, text: '', offset: start, nextOffset: 0, totalChars: body.length, reason: 'past-end' };
+  }
+  const text = body.slice(start, start + ask);
+  const next = start + text.length;
+  return {
+    ok: true,
+    title: page.title,
+    text,
+    offset: start,
+    nextOffset: next < body.length ? next : 0,
+    totalChars: body.length,
+    reason: '',
+    period: page.period,
+  };
+}
+
+/**
+ * 整理稿的保留策略：超上限时给出「可以再合并」的候选（不是直接删）。
+ * 睡前整理的天然下一步就是「把更早的几篇再压成一篇」，所以这里给的是合并建议。
+ * @returns {{ keep: string[], mergeCandidates: string[], overflow: number }}
+ */
+export function planReviewRetention(pages = [], { config = {} } = {}) {
+  const cfg = normalizeReviewConfig(config);
+  const list = (Array.isArray(pages) ? pages : [])
+    .filter((p) => p && p.id)
+    .slice()
+    .sort((a, b) => (Number(b?.at) || 0) - (Number(a?.at) || 0)); // 新→旧
+  if (cfg.maxPages === null || list.length <= cfg.maxPages) {
+    return { keep: list.map((p) => String(p.id)), mergeCandidates: [], overflow: 0 };
+  }
+  const overflow = list.length - cfg.maxPages;
+  return {
+    keep: list.slice(0, cfg.maxPages).map((p) => String(p.id)),
+    // 最旧的若干篇：建议下次整理时合并成一篇（保留锚点可追溯）
+    mergeCandidates: list.slice(cfg.maxPages).map((p) => String(p.id)),
+    overflow,
+  };
+}

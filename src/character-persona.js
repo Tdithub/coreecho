@@ -22,7 +22,7 @@ import os from 'node:os';
 import path from 'node:path';
 // [localpatch:stance] 价值立场（设计稿 v50）：从人格卡文本解析，只调制检索/取目的，
 // 不改任何记忆事实。实体在 core/stance.js，此处经 src/stance.js shim 转发（rev 必须同值）。
-import { deriveStanceFromPersona } from './stance.js?rev=20261208-v17';
+import { deriveStanceFromPersona } from './stance.js?rev=20261208-v18';
 
 export const CHARACTER_VERSION = 1;
 export const HOME = process.env.USERPROFILE || os.homedir();
