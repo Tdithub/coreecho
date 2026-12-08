@@ -105,6 +105,10 @@ export const DEFAULT_UNIFIED = {
   memoryCard: {
     ...DEFAULT_MEMORY_CARD_CONFIG,
     injectMaxChars: { ...DEFAULT_MEMORY_CARD_CONFIG.injectMaxChars },
+    // 记忆自主权（P0-3c，2026-12-08 用户拍板开启）：注册 keep_memory / letgo_memory 两支笔。
+    // 默认仍写 false —— 写自己记忆卡的权限不该是任何新用户默认拿到的；
+    // 这里是「仓库里明写默认值」，不是「默认打开」。用户在配置里显式写 true 才注册。
+    agency: { enabled: false },
   },
   // 向量记忆（独立存储）：与 memoryCard 并列，各自有开关；memory.mode 决定读哪套。
   vectorMemory: { ...DEFAULT_VECTOR_MEMORY_CONFIG, packLinks: { ...DEFAULT_VECTOR_MEMORY_CONFIG.packLinks } },

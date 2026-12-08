@@ -70,10 +70,12 @@ export function registerMemoryAgency(ctx, { enabled, log, config } = {}) {
   }
 
   const disposers = [];
+  const registered = [];
   const register = (tool) => {
     try {
       const dispose = tools.register(tool);
       if (typeof dispose === 'function') disposers.push(dispose);
+      registered.push(tool.name);
     } catch (error) {
       log?.(`[memory-agency] ${tool.name} 注册失败：${error?.message ?? error}`);
     }
@@ -119,6 +121,8 @@ export function registerMemoryAgency(ctx, { enabled, log, config } = {}) {
       };
     },
   });
+
+  log?.(`[memory-agency] 已注册 ${registered.join(' / ')}（她自己的记忆笔）`);
 
   return () => {
     for (const dispose of disposers.splice(0)) {
