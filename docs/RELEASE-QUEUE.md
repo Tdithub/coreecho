@@ -60,6 +60,25 @@
   → **已由下一批（20:05，`59b59c4`）接上，此条作废。**
 - 验证（提交时）：`test-attend-gate` 18/18；全量审计 292/319
 
+## 批次 2026-12-08 22:30 · 记忆自主权两支笔上线（keep_memory / letgo_memory）
+
+- 覆盖提交：`3b1fb35`（注册日志 + agency 默认值）、`fb432bb`（补末尾换行）、`c39d0b7`（core-boundary 快照登记 addMemoryRecord）
+- 建议版本：**patch**（用户可见：她能在对话里主动「留住 / 放下」一条记忆）
+- case：[docs/cases/2026-12-08-memory-agency-tools.md](cases/2026-12-08-memory-agency-tools.md)
+- 改了什么：
+  1. `plugins/coreecho/lib/store.js`：`DEFAULT_UNIFIED.memoryCard` 明写 `agency: { enabled: false }`
+     （默认仍关；「仓库里写清默认值」≠「默认打开」）。
+  2. `plugins/coreecho-plus/host/memory-agency.js`：注册成功打一行
+     `[memory-agency] 已注册 keep_memory / letgo_memory（她自己的记忆笔）`。
+  3. 本地配置 `~/.dsh/surfcore/config.json`（`~/.dsh/coreecho/config.json` 是其符号链接）：
+     `memoryCard.agency = { "enabled": true }`。
+- 生效：**必须重启 DSH**（不是只重启桥接）——插件加载时读一次配置。
+- 验证：全量审计 **310/323 passed，0 failed**，13 条环境跳过（`state/logs/audit-20261208-2127.log`）；
+  `test-core-boundary` 8 节全过（rev `20261208-v16`）；重启后 `plugin.log` 实测
+  `[2026-12-08T14:22:02.781Z] [memory-agency] 已注册 keep_memory / letgo_memory`。
+- 未做：**没有端到端实测她真调一次** `keep_memory` / `letgo_memory`；`archive`（真忘）模式未实跑。
+- 回滚：配置去掉 `agency` 或改成 `false` → 重启 DSH，工具消失，无数据影响。
+
 ## 批次 2026-12-08 20:05 · conversation-end 接线：bridge 消费 judgeRest（接上上一批的半截）
 
 - 覆盖提交：`59b59c4`（已推 origin/main，本地与远端对齐 0/0）
