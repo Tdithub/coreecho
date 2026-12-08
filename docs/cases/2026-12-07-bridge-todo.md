@@ -47,6 +47,19 @@ core 已备好三个纯函数，bridge 需要给「她」调用入口：
 不要在维护器里自动执行。
 ```
 
+### 3d. 记忆操作意图识别接线（2026-12-08 core 已备好）
+```text
+core/memory-intent.js detectMemoryIntent(text, candidates) → { op, targetId, confidence, reason }
+  · keep（记住/别忘了/记一下）· letgo（忘了吧/不用记了/当我没说）· inventory（你还记得什么）
+  · 目标匹配：短语关键词字在记录里的覆盖率 ≥0.6（中文宾语前置后置都抠）
+  · letgo 优先于 keep（排除句式「不用记了」不能被 keepRe 的「记」吞掉）
+接线：processTerminal 的 ingest 侧（主人消息进卡前）跑一次意图识别——
+  keep+targetId → keepMemoryRecord；letgo+targetId → letGoMemoryRecord；
+  inventory → stageInventory 渲染盘点块注入；none → 照常。
+  targetId 为 null 时：keep 消费端可先入库再 keep；letgo 默认作用于最近相关记录。
+候选池建议传「最近 200 条 + 长期层」。
+```
+
 ### 3. 主动搭话反馈 → 好感 delta 记账
 ```text
 现状：applyPurposeOutcome 只记 sent/silent/failed + lastPurpose，grep noteOutreachFeedback 为空

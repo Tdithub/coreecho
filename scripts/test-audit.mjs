@@ -207,6 +207,8 @@ const tests = [
   'test-memory-stage.mjs',
   // [localpatch:schema-on2] 图式聚类倒排索引：一致性逐位对照 + 性能基准。
   'test-schema-on2.mjs',
+  // [localpatch:memory-intent] 记忆操作意图识别：keep/letGo/盘点 规则 + 目标匹配。
+  'test-memory-intent.mjs',
   // 2026-12-07：掉层提示的功能断言（diffStageDemotions/stageCountsOf 真实调用，不是源码字符串）
   'test-memory-stage-demotions.mjs',
   // [localpatch:outreach-cognition] 主动搭话认知决策链（想做→回想目的→认知→决策→反馈记账）。
