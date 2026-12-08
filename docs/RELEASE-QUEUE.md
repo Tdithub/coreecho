@@ -17,6 +17,15 @@
 
 ## 待发布
 
+## 批次 2026-12-08 16:05 · 护栏补丁安装器路径修复（配合重打 app.asar）
+
+- 覆盖提交：`fix(guard): 安装器 EXE 路径随官方包搬家自适应`
+- 建议版本：**patch**（工具链修复，不影响运行时语义）
+- case：[docs/cases/2026-12-08-guard-install-path-fix.md](cases/2026-12-08-guard-install-path-fix.md)
+- 改了什么：`install-session-guard.mjs` 的 `EXE` 由旧常量改为候选路径（新目录优先），冒烟读取路径改用 `ASAR_DEFAULT`，不再写死 `D:/deepseek`。
+- 背景：DSH 0.2.2-rc.5 的 asar 自 2026-11-18 安装后 `unpatched`（升级覆盖 asar，补丁丢失）；已 `--prepare` 生成 `app.asar.guarded`，计划任务 `DshSessionGuard` 等 DSH 退出后换入并冒烟。
+- 验证：`--status` → `guarded:true`、`meta.sourceSize:209083008`；换入结果看 `state/guard-patch.log`。
+
 ## 批次 2026-12-08 15:44 · hotfix：桥接启动 ReferenceError（e98cd71 吞 import）+ boot smoke
 
 - 覆盖提交：`fix(bridge): 补回 e98cd71 吞掉的两行 import，加 boot smoke`（已推 origin main）

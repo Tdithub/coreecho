@@ -27,7 +27,13 @@ const STATE = path.join(REPO, 'state');
 const LOG = path.join(STATE, 'guard-patch.log');
 const META = path.join(STATE, 'guard-patch.json');
 const GUARDED = `${ASAR_DEFAULT}.guarded`;
-const EXE = 'D:\\deepseek\\DeepSeek Harness.exe';
+// 2026-12-08：官方包 2026-12-05 已从 `D:\deepseek` 搬到 `D:\软件\deepseek`，旧常量会让冒烟测试
+// 调一个不存在的 exe（结果恒失败 → 自动回滚）。和 ASAR_DEFAULT 一样按候选顺序取第一个存在的。
+const EXE_CANDIDATES = [
+  'D:\\软件\\deepseek\\DeepSeek Harness.exe',
+  'D:\\deepseek\\DeepSeek Harness.exe',
+];
+const EXE = EXE_CANDIDATES.find((p) => { try { return fs.statSync(p).isFile(); } catch { return false; } }) ?? EXE_CANDIDATES[0];
 
 const argv = process.argv.slice(2);
 const argOf = (name, fallback = '') => {
@@ -56,7 +62,9 @@ function dshRunning() {
 
 /** 换入后冒烟：Electron 用 asar 内的 fs 读一个文件。integrity fuse 若开启，这里会立刻失败。 */
 function smokeTest() {
-  const r = spawnSync(EXE, ['-e', "process.stdout.write(require('fs').readFileSync('D:/deepseek/resources/app.asar/dsh/package.json','utf8').slice(0,12))"], {
+  // 用实际 asar 路径（安装目录可能搬家），别把旧的 D:/deepseek 写死。
+  const asarUrl = ASAR_DEFAULT.replace(/\\/g, '/');
+  const r = spawnSync(EXE, ['-e', `process.stdout.write(require('fs').readFileSync('${asarUrl}/dsh/package.json','utf8').slice(0,12))`], {
     encoding: 'utf8',
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
     timeout: 30000,
