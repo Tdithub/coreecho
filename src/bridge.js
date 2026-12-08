@@ -10761,7 +10761,7 @@ async function describeImageForModel(buffer, mimeType) {
       }
     }
     // [localpatch:purpose-cooled-wire] 第一条真发出去，就开始观察「会不会被晾」。
-    if (sent && !cooledCheck) startCoolWatch();
+    if (sent) startCoolWatch();
   }
 
   /** 回合结束：解析内部备忘、记 sent/silent/failed，并排下一枪。 */
@@ -10786,7 +10786,7 @@ async function describeImageForModel(buffer, mimeType) {
     savePurposeState();
     // [localpatch:purpose-cooled-wire] 3g 兜底：真发了但发送端点没走到 notePurposeOutbound
     // （或那条路先于这里把观察建过），也要有「会不会被晾」的观察，否则这条搭话永远不会被判冷。
-    if (outcome === 'sent' && !cooledCheck) startCoolWatch(run);
+    if (outcome === 'sent') startCoolWatch(run);
     // [localpatch:intent-log] P1「想做持久化」：把选中的「想做什么」落意图历史（默认关，intentLog.enabled）。
     if (cfg?.purpose?.intentLog?.enabled === true && run.planned) {
       appendIntentLog(composeIntention(run.planned), Date.now());
@@ -14701,6 +14701,11 @@ const askWaiters = new Map(); // key -> { qq, at }
   /** 她真的往主人私聊发出了第一条 → 开始一次「会不会被晾」的观察。 */
   function startCoolWatch(run = purposeRun) {
     if (!run) return;
+    // 同一次搭话可能被两个端点各叫一次（发送端点 + 回合收尾兜底）；只认第一次——
+    // 那次拿到的 streakBefore 是发送时的真值，收尾时 coolStreak 已被 sent 清零。
+    // 但换了一次搭话（runId 不同）就重置观察：要紧的是「最新这句被没被回」，
+    // 旧的那枪没回也不再单独罚一次（新的到点没回仍会记一次 cooled）。
+    if (cooledCheck?.runId === run.runId) return;
     if (cooledCheck?.timer) clearTimeout(cooledCheck.timer);
     const check = {
       at: Date.now(),

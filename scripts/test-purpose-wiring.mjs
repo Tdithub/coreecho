@@ -213,5 +213,14 @@ await test('被晾：写卡走正式入库口子（ingest-record 接在插件动
   assert.match(plugin, /addMemoryRecord\(card, record, config, now\)/, '入库必须走 addMemoryRecord，不另造捷径');
 });
 
+await test('被晾：连续两枪时观察要跟着最新这枪走，同一次搭话只建一次', async () => {
+  const src = fs.readFileSync(path.join(ROOT, 'src/bridge.js'), 'utf8');
+  // 早先写的是 `sent && !cooledCheck`：第一枪建了观察，第二枪就再也建不上——
+  // 第二句要是被晾，永远没人判。现在无条件调用，靠 runId 去重。
+  assert.match(src, /if \(sent\) startCoolWatch\(\);/, '发送端点：真发了就必须建观察');
+  assert.match(src, /if \(outcome === 'sent'\) startCoolWatch\(run\);/, '回合收尾兜底同理');
+  assert.match(src, /if \(cooledCheck\?\.runId === run\.runId\) return;/, '同一次搭话只建一次（streakBefore 取发送时的真值）');
+});
+
 console.log(`\n${failures ? 'FAILED' : 'OK'}（purpose wiring）`);
 process.exitCode = failures ? 1 : 0;
