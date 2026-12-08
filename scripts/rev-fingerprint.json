@@ -1,6 +1,6 @@
 {
-  "rev": "20261208-v6",
-  "at": "2026-12-08T07:02:03.617Z",
+  "rev": "20261208-v7",
+  "at": "2026-12-08T07:07:40.579Z",
   "files": [
     {
       "file": "core/affect.js",
@@ -12,7 +12,7 @@
     },
     {
       "file": "core/core-terminal.js",
-      "hash": "ddcfeff91dcf6c3d"
+      "hash": "e417f5eda30856b1"
     },
     {
       "file": "core/forgetting-curve.js",
@@ -20,7 +20,7 @@
     },
     {
       "file": "core/index.js",
-      "hash": "21f1c3198a6d308b"
+      "hash": "98ee9d6db690a709"
     },
     {
       "file": "core/liking.js",
@@ -28,11 +28,11 @@
     },
     {
       "file": "core/memory-card.js",
-      "hash": "6d80491d5b4a21fb"
+      "hash": "b1b957da393eec9d"
     },
     {
       "file": "core/memory-consolidation.js",
-      "hash": "c69d4a805b8502a9"
+      "hash": "f1920dca73e3d2e2"
     },
     {
       "file": "core/memory-intent.js",
@@ -52,7 +52,7 @@
     },
     {
       "file": "core/mind-model.js",
-      "hash": "376814e9632cb4d9"
+      "hash": "e42634408fec2edc"
     },
     {
       "file": "core/mood-valence.js",
@@ -60,27 +60,27 @@
     },
     {
       "file": "core/predict-affect.js",
-      "hash": "15972f2ea3691df8"
+      "hash": "2e4e77bbbbb6481d"
     },
     {
       "file": "core/recall-eval.js",
-      "hash": "9a1c0331d865c77a"
+      "hash": "491511b73c261980"
     },
     {
       "file": "core/recall-purpose.js",
-      "hash": "eb64e6a7de316ba8"
+      "hash": "b4194fc44716a3aa"
     },
     {
       "file": "core/recall-rerank.js",
-      "hash": "9405024185541fb3"
+      "hash": "3f9b22770fcfcae0"
     },
     {
       "file": "core/recall-sampling.js",
-      "hash": "85abe877a77652ec"
+      "hash": "80050a78d9bf191b"
     },
     {
       "file": "core/schema.js",
-      "hash": "4775b32e0f230157"
+      "hash": "c1872147dca52e33"
     },
     {
       "file": "core/spontaneity.js",
@@ -116,7 +116,7 @@
     },
     {
       "file": "core/timeline.js",
-      "hash": "ff047238342fce1a"
+      "hash": "905701730012f4a4"
     },
     {
       "file": "core/vector-memory.js",

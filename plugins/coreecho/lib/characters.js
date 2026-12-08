@@ -12,7 +12,7 @@ import {
   CHARACTERS_DIR, bumpEpoch, characterPaths, createCharacter, listCharacters, listSnapshots,
   migrateLegacy, readCurrentCharacter, readManifest, removeSnapshot, restoreSnapshot,
   snapshotCharacter, switchCharacter, updateCharacter, archiveCharacter,
-} from '../../../src/character-persona.js?rev=20261208-v6';
+} from '../../../src/character-persona.js?rev=20261208-v7';
 import { scanText } from './privacy.js';
 
 export const AUTO_AGE_DAYS = [180, 90, 60, 30, 15, 10, 7, 5, 3, 2, 1];

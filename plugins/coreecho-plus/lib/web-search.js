@@ -27,7 +27,7 @@ import path from 'node:path';
 import https from 'node:https';
 import { URL } from 'node:url';
 import YAML from 'js-yaml';
-import { resolveSafeAddresses, safeFetch } from '../../../src/safe-fetch.js?rev=20261208-v6';
+import { resolveSafeAddresses, safeFetch } from '../../../src/safe-fetch.js?rev=20261208-v7';
 
 const DEFAULT_BASE_URL = 'https://api.deepseek.com/anthropic/v1';
 const DEFAULT_MODEL = 'deepseek-v4-flash';

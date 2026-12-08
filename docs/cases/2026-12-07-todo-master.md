@@ -94,6 +94,20 @@ stage 开关拍板（2026-12-08 凌晨）：先接观测，再开。 ✅ 已点�
    检索排序分，satiation「存而不用」清零。
 ```
 
+## 三-2、插件侧行为逻辑回收（P7 纪律，2026-12-08 用户拍板）
+```text
+纪律：core+src 是一整套行为逻辑，插件只是输入输出的点——
+判断/阈值/口径/状态机住 core，插件需要就加门面出口，不许插件里复算。
+现状复核（2026-12-08）：
+  ✓ core 无插件依赖（仅注释提及）；判据上移已做（wake-rhythm/salienceOfInbox）
+  ✗ 反例：plugins/coreecho/lib/memory-card.js diffStageDemotions——
+    插件侧复算掉层口径（当时理由「改 core 要 bump rev 麻烦」；
+    现在 rev-sync §6 指纹守卫已上岗，理由不成立）
+  → 退役它：吃 stamp.notices（a8892a9 起 core 已放出），删插件复算（PC 端文件）
+边缘项：攒批问话的「攒几条/何时问」目前住 bridge/插件——
+  时机策略按 P7 也该 core 化（轻优先级，攒批逻辑稳定后再收）
+```
+
 ## 四、开发侧排队
 
 ```text

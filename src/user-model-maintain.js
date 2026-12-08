@@ -16,7 +16,7 @@ import path from 'node:path';
 import {
   buildSignalInventory, readUserModel, writeUserModel, renderUserCard,
   assessStability, normalizeUserModel,
-} from './user-model.js?rev=20261208-v6';
+} from './user-model.js?rev=20261208-v7';
 
 const UM_START = '<!-- user-model:start -->';
 const UM_END = '<!-- user-model:end -->';
