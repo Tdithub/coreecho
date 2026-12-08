@@ -34,6 +34,15 @@ core 侧：src/outreach-cognition.js cognizeOutreach()
       ③ keep 的触发建议走终端（processTerminal 上下文），不要在维护器里自动 keep
 ```
 
+### 3f. ⚠ test-memory-card-throttle 跨日伪报变更（2026-12-08 二分定位，待 PC 端修）
+```text
+现象：跨日跳 crossDay.changed=true，期望 false（跨日只应刷日期渲染，不算内容变更）。
+二分：checkout 到 2544d61（掉层观测接线之前）也挂——早于手机侧今天全部改动，
+     推测是 a8892a9 批次（notices 聚合/插件侧 tick 改动）引入。
+修法建议：runMemoryCardMaintenance 的 changed 聚合排除「观测/渲染类」stamp——
+     掉层观测落盘属于观测，不算记忆内容变更。
+```
+
 ### 3c. 记忆自主权三操作：盘点 / 保留 / 放手（2026-12-07 二补）
 ```text
 core 已备好三个纯函数，bridge 需要给「她」调用入口：
@@ -138,7 +147,9 @@ core 侧三段式已落地（refreshMemoryStages）：
 接口（PC 端接触发侧）：
   · stamp.notices 每条带 kind：'proposed'（挂起提议）/ 'confirmed'（超时落档）
     —— a8892a9 的 stage-demotions.jsonl 透传 kind 即可分开统计
-  · 攒批唤醒：每轮从 proposed 事件取 ≤5 条（用户拍板 3–5 条攒批）生成问话
+  · 攒批唤醒：每轮用 pendingDemotions(card, { now }) 查当前挂起提议
+    （返回 id/gist/from/to/daysLeft，按剩余天数升序——快超时的排前），
+    取 ≤5 条（用户拍板 3–5 条攒批）生成问话；注意查询不结算，攒批前先跑一次 maintain
   · 她表态工具：keep_memory(id) / letgo_memory(id, mode) —— 工具面主人已点头
   · 挂起查询：record.pendingDemotion 非空 = 有提议在等她表态
   · keep 拒绝提议后 pendingDemotion 清空且永不落档——触发侧不用再管那条

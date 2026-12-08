@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   MEMORY_STAGES, DEFAULT_STAGE_CONFIG, normalizeStageConfig, stageOf, silenceAgeDays,
-  effectiveAgeDays, resolveStage, replayCeilingFor, settleCardStages, demotionNotices, stageInventory,
+  effectiveAgeDays, resolveStage, replayCeilingFor, settleCardStages, demotionNotices, stageInventory, pendingDemotions,
 } from '../src/memory-stage.js';
 import { decayWeight } from '../src/forgetting-curve.js';
 import { createEmptyCard, addMemoryRecord, refreshMemoryStages, refreshForgetting, normalizeMemoryCardConfig, keepMemoryRecord, letGoMemoryRecord } from '../src/memory-card.js';
@@ -364,4 +364,28 @@ test('场景指针：入库带 platform+conversationKey+sceneAt（浮起时按�
   // 被想起刷新 lastSeenAt 不影响 sceneAt（指针永不变）
   r.lastSeenAt = NOW + 30 * DAY;
   assert.notEqual(r.sceneAt, r.lastSeenAt, 'sceneAt ≠ lastSeenAt，指针稳定');
+});
+
+test('pendingDemotions：挂起提议随时可查，按剩余天数升序（攒批唤醒接口）', () => {
+  const card = { records: [
+    rec({ id: 'p1', text: '最近想给主人做的手工', weight: 1.9, stage: 'long', lastSeenAt: NOW - 31 * DAY, promotedAt: NOW - 60 * DAY }),
+    rec({ id: 'p2', text: '上次说的电影', weight: 0.7, stage: 'staging', lastSeenAt: NOW - DAY }),
+  ] };
+  refreshMemoryStages(card, normalizeMemoryCardConfig(ON), NOW);
+  const pend = pendingDemotions(card, { now: NOW });
+  assert.equal(pend.length, 2, '两条挂起提议随时可查');
+  // p1 是 long 档（7 天），p2 是 staging 档（3 天）——p2 剩余少排前
+  assert.equal(pend[0].id, 'p2');
+  assert.equal(pend[0].daysLeft, 3, 'staging 档 3 天');
+  assert.equal(pend[1].id, 'p1');
+  assert.equal(pend[1].daysLeft, 7, 'long 档 7 天');
+  // 过 4 天：先跑结算（p2 的 staging 档 3 天超时落档），再查——查询本身不结算
+  refreshMemoryStages(card, normalizeMemoryCardConfig(ON), NOW + 4 * DAY);
+  const later = pendingDemotions(card, { now: NOW + 4 * DAY });
+  assert.equal(later.length, 1, '超时的那条已被落档结算掉');
+  assert.equal(later[0].id, 'p1');
+  assert.equal(later[0].daysLeft, 3, 'p1 剩 3 天');
+  // keep 清掉后查询为空
+  keepMemoryRecord(card, 'p1', { now: NOW + 4 * DAY });
+  assert.equal(pendingDemotions(card, { now: NOW + 4 * DAY }).length, 0, '表态后清空');
 });

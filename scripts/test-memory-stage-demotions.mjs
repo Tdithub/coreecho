@@ -64,43 +64,39 @@ const card = (...records) => ({ records });
 }
 
 // 7) [localpatch:stage-notices-out] 维护必须把 core 的掉层明细原样放出来（观测落盘/认知块都吃这份，
-//    插件侧不再自己按前后卡 diff 猜 reason）。这里直接跑 refreshMemoryStages，钉住返回值形状。
+//    插件侧不再自己按前后卡 diff 猜 reason）。直接跑 refreshMemoryStages，钉住返回值形状。
+//    [localpatch:stage-pending] 2026-12-08 三段式：掉档先挂起提议（proposed），
+//    她表态或超时才落档（confirmed）——不再是「结算即写回」。
 {
   const day = 86_400_000;
   const old = new Date(Date.now() - 5 * day).toISOString();
-  // 7a) 2026-12-08 起降档是「先挂起提议、她参与才落档」：第一次结算只提 hang，不改 stage。
+  // 7a) 第一次结算只挂提议，不改 stage
   const live = { records: [{ id: 'j', gist: '楼下的猫', stage: 'staging', weight: 0.5, createdAt: old, lastSeenAt: old }] };
   const stamp = refreshMemoryStages(live, { stage: { enabled: true } });
   assert.equal(stamp.enabled, true);
+  assert.equal(stamp.proposed, 1, '掉档挂起提议');
+  assert.equal(stamp.demoted, 0);
   assert.equal(stamp.notices.length, 1, '开启分层后必须产出掉层明细');
-  assert.equal(stamp.notices[0].kind, 'proposed', '第一次只是提议，还没落档');
+  assert.equal(stamp.notices[0].kind, 'proposed', '第一跳事件是提议，不是落档');
   assert.equal(stamp.notices[0].id, 'j');
   assert.equal(stamp.notices[0].from, 'staging');
   assert.equal(stamp.notices[0].to, 'quantum');
   assert.equal(stamp.notices[0].reason, 'sink', 'reason 必须是 core 的真实掉层原因');
   assert.equal(stamp.notices[0].weight, 0.5);
   assert.ok(stamp.notices[0].gist.length <= 40);
-  assert.equal(live.records[0].stage, 'staging', '挂起期间不写 stage（等表态）');
+  assert.equal(live.records[0].stage, 'staging', '挂起期间保持原层——她还有表态窗口');
   assert.ok(live.records[0].pendingDemotion, '必须留下 pendingDemotion 供 keep/letGo/超时判定');
-  assert.equal(stamp.proposed, 1);
-  assert.equal(stamp.demoted, 0);
   assert.equal(stamp.counts.staging, 1, 'counts 按当前层算，不是按提议目标');
 
-  // 7b) 超时（staging→quantum 默认 3 天）才真落档，提示变 confirmed
-  const timedOut = {
-    records: [{
-      id: 't', gist: '楼下的猫', stage: 'staging', weight: 0.5, createdAt: old, lastSeenAt: old,
-      pendingDemotion: { at: Date.now() - 4 * day, from: 'staging', to: 'quantum', reason: 'sink' },
-    }],
-  };
-  const timedStamp = refreshMemoryStages(timedOut, { stage: { enabled: true } });
-  assert.equal(timedOut.records[0].stage, 'quantum', '沉默超时要落档');
-  assert.equal(timedOut.records[0].pendingDemotion, undefined, '落档后清挂起');
-  assert.equal(timedStamp.notices[0].kind, 'confirmed');
-  assert.equal(timedStamp.demoted, 1);
-  assert.equal(timedStamp.counts.quantum, 1);
+  // 7b) 超时（staging→quantum 默认 3 天）才真落档：confirmed + 写回 stage
+  const stamp2 = refreshMemoryStages(live, { stage: { enabled: true } }, Date.now() + 4 * day);
+  assert.equal(stamp2.demoted, 1, '超时落档');
+  assert.equal(stamp2.notices[0].kind, 'confirmed', '落档事件是 confirmed');
+  assert.equal(live.records[0].stage, 'quantum', '超时才写回 stage');
+  assert.equal(live.records[0].pendingDemotion, undefined, '落档后清挂起');
+  assert.equal(stamp2.counts.quantum, 1);
 
-  // 7c) 未超时：挂起照样在，不落档、不再重复提示
+  // 7c) 未超时：挂起还在，不落档、不重复提示
   const waiting = {
     records: [{
       id: 'u', gist: '旧事', stage: 'staging', weight: 0.5, createdAt: old, lastSeenAt: old,
@@ -112,7 +108,7 @@ const card = (...records) => ({ records });
   assert.equal(waitStamp.notices.length, 0);
   assert.equal(waitStamp.demoted, 0);
 
-  // 默认关（enabled:false）：不写 stage、不给提示——行为与旧版一致
+  // 默认关（enabled:false）：不写 stage、不给提示、不挂起——行为与旧版一致
   const off = { records: [{ id: 'k', gist: '旧事', stage: 'staging', weight: 0.5, createdAt: old, lastSeenAt: old }] };
   const offStamp = refreshMemoryStages(off, { stage: { enabled: false } });
   assert.equal(offStamp.enabled, false);
