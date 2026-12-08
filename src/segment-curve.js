@@ -40,7 +40,7 @@ import {
   loadPersonTierIndex,
   personTierOf,
   resolveRelationsPath,
-} from './memory-card.js?rev=20261208-v9';
+} from './memory-card.js?rev=20261208-v10';
 
 export const SEGMENT_CURVE_VERSION = 1;
 /** 同一段：间隔 ≤6 分钟直接并段 */

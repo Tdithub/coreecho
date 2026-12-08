@@ -459,3 +459,32 @@ test('postponeDemotion：「再看看」延长窗口一次，上限 2 次（备�
   assert.equal(r3.note, 'limit-reached');
   assert.equal(card2.records[0].postponeCount, 2, '记账钳 2');
 });
+
+test('注入排序：分层优先于时间（她反馈「一分钟前和三周前挨着排」）', async () => {
+  const mem = await import('../src/memory-card.js');
+  // 同节内混排：量子层的新事 vs 长期层的旧事 —— 长期必须在前
+  const card = mem.createEmptyCard(NOW);
+  const base = { source: 'qq-owner', platform: 'qq', scope: 'qq', isOwner: true, isPrivate: true, direct: true, senderId: '1', conversationKey: 'private:1' };
+  mem.addMemoryRecord(card, { ...base, text: '三周前的重要事' }, {}, NOW - 21 * DAY);
+  mem.addMemoryRecord(card, { ...base, text: '一分钟前的小事' }, {}, NOW - 60_000);
+  const [old, fresh] = card.records;
+  old.weight = 3.2; old.stage = 'long'; old.clarity = 'clear';
+  fresh.weight = 0.5; fresh.stage = 'quantum'; fresh.clarity = 'vivid';
+  const out = mem.renderMemoryCard(card, { config: { enabled: true }, now: NOW, full: false });
+  const iOld = out.indexOf('三周前的重要事');
+  const iNew = out.indexOf('一分钟前的小事');
+  assert.ok(iOld >= 0 && iNew >= 0, '两条都在注入块里');
+  assert.ok(iOld < iNew, `长期层的旧事应排在量子层的新事前面（${iOld} < ${iNew}）`);
+  // 同层内 W 高的在前：两条同时间戳（避免被分到不同节），只让 W 不同
+  const card2 = mem.createEmptyCard(NOW);
+  mem.addMemoryRecord(card2, { ...base, text: '低W的事' }, {}, NOW - 60_000);
+  mem.addMemoryRecord(card2, { ...base, text: '高W的事' }, {}, NOW - 60_000);
+  const [low, high] = card2.records;
+  low.weight = 1.7; low.stage = 'long';
+  high.weight = 2.6; high.stage = 'long';
+  const out2 = mem.renderMemoryCard(card2, { config: { enabled: true }, now: NOW, full: false });
+  const iLow = out2.indexOf('低W的事');
+  const iHigh = out2.indexOf('高W的事');
+  assert.ok(iLow >= 0 && iHigh >= 0);
+  assert.ok(iHigh < iLow, `同层内 W 高的在前（${iHigh} < ${iLow}）`);
+});

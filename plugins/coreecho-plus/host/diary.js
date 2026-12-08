@@ -13,8 +13,8 @@
  * （默认开——v1.3.0 交付的就是这两支笔）。
  */
 import fs from 'node:fs';
-import { runTool } from '../../../src/agent-toolbox.js?rev=20261208-v9';
-import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261208-v9';
+import { runTool } from '../../../src/agent-toolbox.js?rev=20261208-v10';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261208-v10';
 
 const WRITE_DESCRIPTION =
   '写日记：这是你自己的本子，写不写、写什么、写多少都由你决定。'
