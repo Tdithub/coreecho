@@ -113,6 +113,12 @@ try {
   const manual = mod.memoryCardSnapshot().records.find((record) => record.tags.includes('manual'));
   assert.ok(manual);
 
+  // 「再看看」：没有挂起提议的条目要报错并给下一步，不能假装推了
+  const notPending = await mod.applyMemoryCardAction('postpone', { id: manual.id });
+  assert.equal(notPending.ok, false);
+  assert.equal(notPending.code, 'NOT_PENDING');
+  assert.match(notPending.hint, /表态|落档/);
+
   const pinnedManual = await mod.applyMemoryCardAction('pin', { id: manual.id, pinned: true });
   assert.equal(pinnedManual.ok, true);
   const forgotManual = await mod.applyMemoryCardAction('forget', { id: manual.id });

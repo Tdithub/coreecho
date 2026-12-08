@@ -62,7 +62,8 @@ const REV = (() => {
 const FLAT_EXPORTS = {
   'memory-card': ['DEFAULT_MEMORY_CARD_CONFIG', 'addManualMemory', 'appendMemoryInboxEvent', 'archiveDecayedToFull', 'clearFirstMeeting', 'compactMemoryCard', 'createEmptyCard', 'designateFirstMeeting', 'fullMemoryCardStatus', 'loadMemoryCard', 'maintainMemoryCard', 'markOwnerNotified', 'memoryCardStatus', 'mergeMemories', 'normalizeMemoryCardConfig', 'normalizeCard', 'readAllFullRecords', 'recallFullMemory', 'refreshInitialState', 'renderFullMemoryCard', 'renderMemoryCard', 'saveFullMemoryCard', 'saveMemoryCardOutputs', 'shouldNotifyOwner', 'collectEmotionJudgeQueue', 'refineEmotionWeights', 'refreshAffectWeights', 'reconsolidateFromHistory',
     // [localpatch:memory-stage-keep] 自主权三操作 + 分层结算（插件 act 通道 / 维护要用）
-    'keepMemoryRecord', 'letGoMemoryRecord', 'refreshMemoryStages'],
+    // [localpatch:stage-postpone] 「再看看」顺延窗口也要经门面（桥接 → 插件 action=postpone）
+    'keepMemoryRecord', 'letGoMemoryRecord', 'postponeDemotion', 'refreshMemoryStages'],
   'vector-memory': ['DEFAULT_VECTOR_MEMORY_CONFIG', 'appendVectorRecords', 'effectiveVectorMemoryConfig', 'embedTexts', 'loadVectorRecords', 'mergeVectorRecords', 'missingForIndex', 'normalizeVectorMemoryConfig', 'rankVectorMemories', 'readVectorIndex', 'readVectorIndexMeta', 'recordTextHash', 'recordsFromBiliEntries', 'recordsFromInboxLines', 'resolveEmbeddingService', 'resolveVectorMemoryPaths', 'renderVectorRecallBlock', 'vectorIndexPaths', 'writeVectorIndex'],
   // [localpatch:emotion-reactivation] v24 回想闭环第④步：三个常量 + 两个纯函数（唤起源 → 拽心境）
   'mood-valence': [

@@ -7,8 +7,8 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261208-v7';
-import { renderAgentShadowReport, summarizeAgentShadow } from '../../../src/agent-shadow-report.js?rev=20261208-v7';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261208-v8';
+import { renderAgentShadowReport, summarizeAgentShadow } from '../../../src/agent-shadow-report.js?rev=20261208-v8';
 
 export const SHADOW_REPORT_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export const SHADOW_REPORT_FIRST_DELAY_MS = 3 * 60 * 1000;

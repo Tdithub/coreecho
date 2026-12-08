@@ -1,4 +1,4 @@
-﻿# 发布待办队列（编辑会话 → 发布会话）
+# 发布待办队列（编辑会话 → 发布会话）
 
 > 用途：编辑会话每完成一批改动，在这里追加**一个带时间戳的批次**：覆盖到哪个提交、
 > 改了哪些文件/功能、case 路径、建议版本、可直接复制的交接块。
@@ -16,6 +16,25 @@
 ---
 
 ## 待发布
+
+## 批次 2026-12-08 15:30 · 「再看看」接线（提议窗口顺延，上限 2 次）+ rev v8
+
+- 覆盖提交：`feat(stage-postpone): 再看看接线` 那条（已推 origin；含 `bump-rev 20261208-v8`，105 文件 357 处 rev 同步）
+- 建议版本：**patch**（默认不改变任何现有行为；只有主人对攒批问话回「再看看」才会走新路径）
+- case：[docs/cases/2026-12-08-stage-postpone-wire.md](cases/2026-12-08-stage-postpone-wire.md)
+- 改了什么：
+  1. **core 门面**：导出 `postponeDemotion`（实现在 `core/memory-card.js`，纯函数，上限 2 次，从原 at 顺延）。
+  2. **插件 action**：`applyMemoryCardAction('postpone', {id, days})` + HTTP 路由白名单放行；
+     推满回 `POSTPONE_LIMIT`（带 hint「回「留着」或「放了吧」」），没挂起回 `NOT_PENDING`。
+  3. **桥接解析**：`classifyReply` 认「再看看/再想想/再等等/过几天再/回头再说/以后再说/晚点再说」——
+     带编号只推那条、不带编号推整批；`handleReply` 调 `postpone` 并落 `deferUntil`，
+     顺延期内 `maybeAsk` 返回 `deferred` 不催；推过的条目从「问过」账摘掉，到点再问。
+  4. **测试**：新增 `scripts/test-stage-postpone.mjs`（6 条）；`test-stage-pending.mjs` +8 条；
+     门面快照/act 通道断言显式加 postpone；插件 API 测试加 `NOT_PENDING` 失败路径。
+- 生效步骤：**重启桥接 + 重载插件**（`plugin_manager set_plugin coreecho`）；rev v8 需重启 DSH 宿主。
+- 验证：`test-stage-postpone` 6/6、`test-stage-pending` 32/32、`test-memory-card-api` OK、
+  `test-core-boundary` 8 节全过、`test-audit` **305/318（13 跳过），0 失败**。
+- 未做：短语表规则式（「再缓缓」之类未收录＝当没看见，不猜）。
 
 ## 批次 2026-12-08 11:46 · 3f 记忆卡节流判据修正（恒红转绿，零实现改动）
 

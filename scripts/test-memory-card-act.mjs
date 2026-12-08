@@ -32,6 +32,10 @@ assert.ok(cardSrc.includes("action === 'let-go'"), 'act 通道必须支持 let-g
 assert.ok(cardSrc.includes('letGoMemoryRecord(card,'), 'let-go 必须走核心 letGoMemoryRecord');
 assert.ok(cardSrc.includes("action === 'inventory'"), 'act 通道必须支持 inventory（盘点）');
 assert.ok(cardSrc.includes('stageInventory(card,'), '盘点必须走核心 stageInventory');
+// [localpatch:stage-postpone] 「再看看」：顺延必须走核心 postponeDemotion，上限/拒绝由 core 说了算
+assert.ok(cardSrc.includes("action === 'postpone'"), 'act 通道必须支持 postpone（再看看）');
+assert.ok(cardSrc.includes('postponeDemotion(card,'), '顺延必须走核心 postponeDemotion');
+assert.ok(cardSrc.includes("'POSTPONE_LIMIT'"), '推满两次要带 code，桥接好回「得给个准话」');
 assert.ok(cardSrc.includes("code: 'MEMORY_NOT_FOUND'"), 'keep/let-go 找不到记录必须有 code');
 // 3b：维护完必须把掉层事件落盘（桥接是另一个进程，只认文件）。2026-12-08 改为 jsonl append：
 // 被覆盖的快照只有「现在」，序列（第一波欠账 vs 第二天稳态）就丢了。
@@ -43,7 +47,7 @@ assert.ok(cardSrc.includes('fs.appendFileSync(file'), '必须 append 写入，�
 const coreCardSrc = fs.readFileSync(path.resolve('core/memory-card.js'), 'utf8');
 assert.ok(coreCardSrc.includes('notices: stageStamp.notices ?? []'), 'core 必须把掉层明细放进维护返回值');
 const routerSrc = fs.readFileSync(path.resolve('plugins/coreecho/lib/index.js'), 'utf8');
-assert.ok(routerSrc.includes("'keep', 'let-go', 'inventory'"), 'HTTP 路由必须放行 keep/let-go/inventory');
+assert.ok(routerSrc.includes("'keep', 'let-go', 'postpone', 'inventory'"), 'HTTP 路由必须放行 keep/let-go/postpone/inventory');
 assert.ok(routerSrc.includes("if (action === 'inventory') { json(res, 200, result); return; }"), '盘点要原样返回清单，不塞整份快照');
 const cogSrc = fs.readFileSync(path.resolve('src/bridge/cognition-line.js'), 'utf8');
 assert.ok(cogSrc.includes("parts.push(`一直记得："), '认知块必须能注入长期层盘点');

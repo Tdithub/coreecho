@@ -161,6 +161,77 @@ await t('不是表态的消息不被吞', async () => {
   const res = await p.handleReply('今天好累');
   eq(res.handled, false);
 });
+
+console.log('\n[classifyReply] 「再看看」（[localpatch:stage-postpone]）');
+t('不带编号 → 整批 postpone', () => {
+  const r = classifyReply('再看看', items);
+  eq(r.postpone, ['a', 'b', 'c']);
+  eq(r.keep, []);
+  eq(r.letGo, []);
+});
+t('带编号只推那一条，同一句里别的表态照旧', () => {
+  const r = classifyReply('1 再看看，2 留着', items);
+  eq(r.postpone, ['a']);
+  eq(r.keep, ['b']);
+});
+t('「再想想吧」「过几天再说」也认', () => {
+  eq(classifyReply('再想想吧', items).postpone.length, 3);
+  eq(classifyReply('过几天再说，今天先这样', items).postpone.length, 3);
+});
+
+console.log('\n[createStagePending] 再看看 = 顺延窗口、不清账、到点再问');
+const pdir = fs.mkdtempSync(path.join(os.tmpdir(), 'stage-postpone-'));
+let pclock = 2_000_000;
+const pacts = [];
+const pmake = (opts = {}) => createStagePending({
+  fs, path, stateDir: opts.dir || pdir,
+  readStageDemotions: () => ({ notices }),
+  sendToQQ: async () => {},
+  applyAction: async (action, payload) => {
+    pacts.push({ action, payload });
+    if (action === 'postpone') {
+      return opts.limit ? { ok: false, code: 'POSTPONE_LIMIT', error: '推满了' } : { ok: true, daysLeft: 4 };
+    }
+    return { ok: true };
+  },
+  ownerKey: () => 'private:10001',
+  backlogAllowed: () => true,
+  now: () => pclock,
+  log: () => {},
+});
+await t('「再看看」→ 调 postpone、条目留着、回「过几天再问你」', async () => {
+  const p = pmake();
+  await p.maybeAsk();
+  pacts.length = 0;
+  const res = await p.handleReply('再看看');
+  eq(res.handled, true);
+  eq(res.postpone, 2);
+  eq(pacts.filter((x) => x.action === 'postpone').length, 2);
+  assert(res.reply.includes('过几天再问你'), res.reply);
+});
+await t('顺延期内不再问（deferred，零消息）', async () => {
+  pclock += 3600_000;
+  const res = await pmake().maybeAsk();
+  eq(res.asked, 0);
+  eq(res.reason, 'deferred');
+});
+await t('到点后重新问（不会被「问过」账永久吞掉）', async () => {
+  pclock += 4 * 24 * 3600 * 1000;
+  const res = await pmake().maybeAsk();
+  eq(res.asked, 2);
+});
+await t('推满两次：插件回 POSTPONE_LIMIT → 回「得给个准话」，条目不丢', async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'stage-limit-'));
+  const p = pmake({ dir: d, limit: true });
+  await p.maybeAsk();
+  const res = await p.handleReply('再看看');
+  eq(res.handled, true);
+  assert(res.reply.includes('得给个准话'), res.reply);
+  // 还在清单里：下一句「留着/放了吧」仍然有效
+  const next = await p.handleReply('都留着');
+  eq(next.keep, 2);
+  fs.rmSync(d, { recursive: true, force: true });
+});
 await t('安静时段/机器模式不打扰', async () => {
   const res = await make({ allowed: false }).maybeAsk();
   eq(res.asked, 0);
@@ -256,5 +327,6 @@ await t('查询抛异常也回退，不中断 tick', async () => {
 });
 
 fs.rmSync(dir, { recursive: true, force: true });
+fs.rmSync(pdir, { recursive: true, force: true });
 console.log(`\n结果：${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

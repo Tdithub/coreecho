@@ -117,13 +117,15 @@ export function renderPendingAsk(items, { max = PENDING_MAX_PER_ROUND } = {}) {
 
 /**
  * 解析主人的表态（纯函数）。返回：
- *   { keep: [id...], letGo: [id...] }（可能都空 = 没说话）
+ *   { keep: [id...], letGo: [id...], postpone: [id...] }（可能都空 = 没说话）
  * 解析不了就都空 —— 上层当「不是回答」，消息继续走正常流程。
+ * 「再看看」= 把挂起窗口往后推（[localpatch:stage-postpone]，core 里钳 2 次）；
+ * 带编号只推那一条，不带编号（且整句没有别的表态）推整批。
  */
 export function classifyReply(text, items) {
   const list = Array.isArray(items) ? items : [];
   const raw = String(text ?? '');
-  const out = { keep: [], letGo: [], all: null };
+  const out = { keep: [], letGo: [], postpone: [], all: null };
   if (!raw.trim() || !list.length) return out;
   const idAt = (n) => {
     const idx = Number(n) - 1;
@@ -152,8 +154,19 @@ export function classifyReply(text, items) {
     const isLet = /(放|忘|删|不要|不用)/.test(tail);
     if (isKeep && !isLet) out.keep.push(id);
     else if (isLet && !isKeep) out.letGo.push(id);
+    else if (isPostponeText(tail)) out.postpone.push(id);
+  }
+  // 不带编号的「再看看」「再想想」：整句没有别的表态时，推整批。
+  if (!out.keep.length && !out.letGo.length && !out.postpone.length && isPostponeText(raw)) {
+    out.all = 'postpone';
+    out.postpone = list.map((i) => String(i.id ?? '')).filter(Boolean);
   }
   return out;
+}
+
+/** 「再看看」类表态（[localpatch:stage-postpone]）。 */
+function isPostponeText(text) {
+  return /(再看看|再想想|再等等|过几天再|回头再说|以后再说|晚点再说)/.test(String(text ?? ''));
 }
 
 /**
@@ -240,10 +253,14 @@ export function createStagePending(deps = {}) {
     try {
       if (typeof backlogAllowed === 'function' && backlogAllowed() !== true) return { asked: 0, reason: 'not-allowed' };
       const state = readState();
+      // 「再看看」推过窗口的条目：到点了才再问（[localpatch:stage-postpone]）。
+      const deferUntil = new Map(state.items.map((it) => [String(it.id), Number(it.deferUntil) || 0]));
+      const liveItems = state.items.filter((it) => !(deferUntil.get(String(it.id)) > now()));
       // 上一条还没被回答：24 小时内不催，之后交给 core 超时落档。
-      if (state.items.length && now() - state.askedAt < reAskAfterMs) return { asked: 0, reason: 'awaiting-answer' };
-      const items = await collectPending(state);
-      if (!items.length) return { asked: 0, reason: 'nothing-pending' };
+      if (liveItems.length && now() - state.askedAt < reAskAfterMs) return { asked: 0, reason: 'awaiting-answer' };
+      const collected = await collectPending(state);
+      const items = collected.filter((it) => !(deferUntil.get(String(it.id)) > now()));
+      if (!items.length) return { asked: 0, reason: liveItems.length ? 'deferred' : 'nothing-pending' };
       const text = renderPendingAsk(items);
       if (!text) return { asked: 0, reason: 'empty-render' };
       const key = typeof ownerKey === 'function' ? ownerKey() : '';
@@ -262,14 +279,15 @@ export function createStagePending(deps = {}) {
 
   /**
    * 主人回话时先过一遍：是表态就执行并清账，返回 handled:true；不是就当没看见。
-   * @returns {Promise<{handled:boolean, reply?:string, keep?:number, letGo?:number}>}
+   * 「再看看」不清账——挂起留着、窗口顺延，过几天再问（[localpatch:stage-postpone]）。
+   * @returns {Promise<{handled:boolean, reply?:string, keep?:number, letGo?:number, postpone?:number}>}
    */
   async function handleReply(text) {
     const state = readState();
     if (!state.items.length) return { handled: false };
     const pick = classifyReply(text, state.items);
-    if (!pick.keep.length && !pick.letGo.length) return { handled: false };
-    const results = { keep: 0, letGo: 0, failed: 0 };
+    if (!pick.keep.length && !pick.letGo.length && !pick.postpone.length) return { handled: false };
+    const results = { keep: 0, letGo: 0, postpone: 0, failed: 0, limit: 0 };
     for (const id of pick.keep) {
       try {
         const r = await applyAction?.('keep', { id });
@@ -282,15 +300,37 @@ export function createStagePending(deps = {}) {
         if (r?.ok === false) results.failed += 1; else results.letGo += 1;
       } catch { results.failed += 1; }
     }
-    const remain = state.items.filter((it) => !pick.keep.includes(String(it.id)) && !pick.letGo.includes(String(it.id)));
-    writeState({ ...state, items: remain, askedAt: remain.length ? state.askedAt : 0 });
+    const defer = new Map();
+    for (const id of pick.postpone) {
+      try {
+        const r = await applyAction?.('postpone', { id, days: 3 });
+        if (r?.ok === false) {
+          if (r.code === 'POSTPONE_LIMIT') results.limit += 1; else results.failed += 1;
+        } else {
+          results.postpone += 1;
+          // core 给的 daysLeft 是「含这次顺延」的总剩余天数；钳在 0.5~30 天后作为本地的再问时间。
+          const days = Math.min(30, Math.max(0.5, Number(r?.daysLeft) || 3));
+          defer.set(String(id), now() + days * DAY_MS);
+        }
+      } catch { results.failed += 1; }
+    }
+    const settled = new Set([...pick.keep, ...pick.letGo].map(String));
+    const remain = state.items
+      .filter((it) => !settled.has(String(it.id)))
+      .map((it) => (defer.has(String(it.id)) ? { ...it, deferUntil: defer.get(String(it.id)) } : it));
+    // 推过的条目要从「问过」账里摘掉：否则到点后 collectPending 仍按旧 pendingSince 判"问过"，再也不问。
+    const asked = { ...state.asked };
+    for (const id of defer.keys()) delete asked[id];
+    writeState({ ...state, asked, items: remain, askedAt: remain.length ? state.askedAt : 0 });
     const bits = [];
     if (results.keep) bits.push(`留住了 ${results.keep} 条`);
     if (results.letGo) bits.push(`放下了 ${results.letGo} 条`);
+    if (results.postpone) bits.push(`${results.postpone} 条过几天再问你`);
+    if (results.limit) bits.push(`${results.limit} 条已经推过两次了，这回得给个准话`);
     if (results.failed) bits.push(`${results.failed} 条没弄成（插件那头没响应）`);
     const reply = bits.length ? `${bits.join('，')}。` : '';
-    try { appendBridgeLog?.(`[stage-pending] 表态落地：keep=${results.keep} letGo=${results.letGo} failed=${results.failed}`); } catch {}
-    return { handled: true, reply, ...results };
+    try { appendBridgeLog?.(`[stage-pending] 表态落地：keep=${results.keep} letGo=${results.letGo} postpone=${results.postpone} limit=${results.limit} failed=${results.failed}`); } catch {}
+    return { handled: true, reply, keep: results.keep, letGo: results.letGo, postpone: results.postpone };
   }
 
   return Object.freeze({ maybeAsk, handleReply, _file: file });
