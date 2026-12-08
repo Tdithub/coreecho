@@ -1,4 +1,4 @@
-﻿# 发布待办队列（编辑会话 → 发布会话）
+# 发布待办队列（编辑会话 → 发布会话）
 
 > 用途：编辑会话每完成一批改动，在这里追加**一个带时间戳的批次**：覆盖到哪个提交、
 > 改了哪些文件/功能、case 路径、建议版本、可直接复制的交接块。
@@ -36,7 +36,24 @@
   `judgeRest({ text, rejectedStreak })`——明确收尾 / 连续被拒 ≥2 → `observeMs=0`；其余保持 300000。
 - ⚠️ 未完成：bridge 渲染【沉睡前强制等待】仍写死 300000，**没有消费 judgeRest**
   （全仓 grep `judgeRest` 只命中 core、测试、todo）。发布前需要决定：要么接上，要么明确这笔只发 core 半截。
+  → **已由下一批（20:05，`59b59c4`）接上，此条作废。**
 - 验证（提交时）：`test-attend-gate` 18/18；全量审计 292/319
+
+## 批次 2026-12-08 20:05 · conversation-end 接线：bridge 消费 judgeRest（接上上一批的半截）
+
+- 覆盖提交：`59b59c4`（已推 origin/main，本地与远端对齐 0/0）
+- 建议版本：**patch**（用户可见：对方明确收尾、或 AI 连续两次被拒时，不再干等 5 分钟观察窗）
+- case：`docs/cases/2026-12-08-conversation-end.md`
+- 改了什么：
+  1. `src/bridge.js`：`preSleepWaitBlockedV2` 先调 core `judgeRest({text, rejectedStreak})`，`canRest` 为真直接放行。
+  2. `rejectedStreak` 入 socialV2 状态（加载/保存），开口成功清零。
+  3. `plugins/coreecho-plus/lib/routes-socialv2-session.js`：`mark_read`、`set_wake_config` 两处 `PRE_SLEEP_WAIT_REQUIRED` 被拒时 `+1`。
+  4. 【沉睡前强制等待】文案补两条放行：「对方明确收尾可直接安静」「连着被拒两次（系统会放行）」。
+- 生效：**需重启 DSH**（插件侧改动）+ 重启桥接（bridge 改动）。仅 bridge 不够。
+- 验证：`test-attend-gate` 18/0（含失败路径：零次被拒不放行、两次放行）；`test-closure-wiring` OK；`test-cognition-line` OK；bridge / 插件语法 OK。
+- 未做：全量 `test:audit` 未在本批次后重跑；rev 仍为 `20261208-v15`（未 bump）。
+- 回滚：`git revert 59b59c4`；状态字段缺省 0，向后兼容。
+- 发布交接（待你说「发」才执行）：版本号与 bump/tag/Release 由发布会话决定，编辑会话不动（AGENTS.md §1.5）。
 
 ## 批次 2026-12-08 17:24 · stance-fusion：三行打脸根除（core 融合仲裁 + PC 认知块收口）
 
