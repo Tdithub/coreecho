@@ -162,5 +162,55 @@ console.log('## 5. 提醒：改 core/*.js 之后要 bump 全局 rev 并重载插
   ok(true, '清单已打印');
 }
 
+console.log('## 6. core 内容指纹：改了 core 没 bump rev 直接红（2026-12-08 点火抖动的账）');
+{
+  // PITFALLS #161：core 改了、rev 没跟 → 宿主进程加载旧 core → 行为没变 → 被当灵异抖动。
+  // 堵法：bump-rev 写 scripts/rev-fingerprint.json（rev + core 文件 sha1），
+  // 这里重算对比：指纹对不上 = 有人改了 core 没 bump——红，并给出修法。
+  const fpPath = path.join(ROOT, 'scripts', 'rev-fingerprint.json');
+  if (!fs.existsSync(fpPath)) {
+    ok(false, 'scripts/rev-fingerprint.json 不存在（跑 node scripts/bump-rev.mjs --fingerprint-only 生成基线）');
+  } else {
+    const manifest = JSON.parse(fs.readFileSync(fpPath, 'utf8'));
+    const list = manifest.files || [];
+    if (!Array.isArray(list) || list.length === 0) {
+      ok(false, '指纹基线为空（重跑 node scripts/bump-rev.mjs --fingerprint-only）');
+    } else {
+      const crypto = (await import('node:crypto')).default ?? await import('node:crypto');
+      const sha1 = (f) => crypto.createHash('sha1').update(fs.readFileSync(f)).digest('hex').slice(0, 16);
+      const cur = new Map();
+      const walk = (dir) => {
+        for (const name of fs.readdirSync(dir).sort()) {
+          const full = path.join(dir, name);
+          if (fs.statSync(full).isDirectory()) { walk(full); continue; }
+          if (!name.endsWith('.js')) continue;
+          cur.set(path.relative(ROOT, full).replace(/\\/g, '/'), sha1(full));
+        }
+      };
+      walk(CORE);
+      walk(path.join(CORE, 'support'));
+      const stale = [];   // 基线里有、现在 hash 变了
+      const fresh = [];   // 现在有、基线里没有（新文件没进基线）
+      for (const { file, hash } of list) {
+        const now = cur.get(file);
+        if (now === undefined) continue; // 已删除的文件不算
+        if (now !== hash) stale.push(file);
+      }
+      for (const file of cur.keys()) {
+        if (!list.some((x) => x.file === file)) fresh.push(file);
+      }
+      ok(stale.length === 0,
+        `core 内容与 rev ${manifest.rev} 的指纹基线一致${stale.length ? `（过期 ${stale.length} 个：${stale.slice(0, 5).join(', ')}）` : ''}`);
+      ok(fresh.length === 0,
+        `core 没有基线外的新文件${fresh.length ? `（未入基线 ${fresh.length} 个：${fresh.slice(0, 5).join(', ')}）` : ''}`);
+      if (stale.length || fresh.length) {
+        console.error('   ❗ 改了 core 没 bump rev：宿主进程会加载旧 core，行为不生效还会被当灵异抖动。');
+        console.error('   ❗ 修法：node scripts/bump-rev.mjs <新rev>，然后【重启 DSH 宿主】（插件无热重载，PITFALLS #161）。');
+        failures += 0; // 上面 ok() 已计
+      }
+    }
+  }
+}
+
 console.log(failures === 0 ? '\n✅ 核心引用一致性通过' : `\n❌ ${failures} 项失败`);
 process.exit(failures === 0 ? 0 : 1);

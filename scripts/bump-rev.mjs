@@ -13,10 +13,52 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
+
+// ── [localpatch:rev-fingerprint] 2026-12-08 点火抖动复盘的账 ──
+// 「core 变了、rev 没变」查不出来 → 宿主进程加载旧 core → 行为没变 → 被当灵异抖动
+// （2026-12-08 stage 点火真实事故）。堵法：bump 时顺手记 core/ 内容指纹，
+// test-core-rev-sync 校验「指纹对不上 = 改了 core 没 bump」。
+// 用法：node scripts/bump-rev.mjs --fingerprint-only  → 只重算指纹不改 rev
+import crypto from 'node:crypto';
+
+export function fingerprintCore() {
+  const coreDir = path.join(ROOT, 'core');
+  const files = [];
+  const walk = (dir) => {
+    for (const name of fs.readdirSync(dir).sort()) {
+      const full = path.join(dir, name);
+      if (fs.statSync(full).isDirectory()) { walk(full); continue; }
+      if (!name.endsWith('.js')) continue;
+      const rel = path.relative(ROOT, full).replace(/\\/g, '/');
+      const hash = crypto.createHash('sha1').update(fs.readFileSync(full)).digest('hex').slice(0, 16);
+      files.push({ file: rel, hash });
+    }
+  };
+  walk(coreDir);
+  return files;
+}
+
+export const FINGERPRINT_PATH = path.join(ROOT, 'scripts', 'rev-fingerprint.json');
+
+export function writeFingerprint(rev) {
+  const files = fingerprintCore();
+  fs.writeFileSync(FINGERPRINT_PATH, JSON.stringify({ rev, at: new Date().toISOString(), files }, null, 2) + '\n');
+  return files.length;
+}
+
 const TARGETS = ['core', 'src', 'plugins'];
 const newRev = String(process.argv[2] ?? '').trim();
+// [localpatch:rev-fingerprint] --fingerprint-only：只重算指纹（rev 已对、补基线时用）。
+if (newRev === '--fingerprint-only') {
+  const fpRev = String(fs.readFileSync(path.join(ROOT, 'core', 'index.js'), 'utf8').match(/const REV = '([^']+)'/)?.[1] ?? '');
+  if (!fpRev) { console.error('❌ core/index.js 里找不到 const REV'); process.exit(1); }
+  const n = writeFingerprint(fpRev);
+  console.log(`✅ 指纹基线重记：${n} 个文件 @ rev ${fpRev}（不改 rev）`);
+  console.log('   提醒：改 core 后必须重启 DSH 宿主才生效（plugins 无热重载，PITFALLS #161）。');
+  process.exit(0);
+}
 if (!/^[A-Za-z0-9._-]+$/.test(newRev)) {
-  console.error('用法：node scripts/bump-rev.mjs <新rev>（只允许字母数字._-，例如 20261208-v1）');
+  console.error('用法：node scripts/bump-rev.mjs <新rev> | --fingerprint-only（只补指纹基线）');
   process.exit(1);
 }
 
@@ -64,7 +106,10 @@ for (const sub of TARGETS) {
     }
   }
 }
-console.log(`✅ bump 完成：${changedFiles} 个文件、${changedHits} 处 → ?rev=${newRev}`);
+console.log(`✅ bump 完成：${changedFiles} 个文件、${changedHits} 处 → ?rev=${newRev}`)
+// [localpatch:rev-fingerprint] bump 后重记 core 指纹（新 rev 对应的新内容基线）。
+const fpCount = writeFingerprint(newRev);
+console.log(`✅ 已记 core 指纹基线：${fpCount} 个文件（scripts/rev-fingerprint.json）`);
 
 // 同步门面常量 `core/index.js` 的 `const REV = '<值>'`。
 // 它是 CORE_REV 的真源，**不是** import 说明符，正则上面抓不到；漏掉会让
