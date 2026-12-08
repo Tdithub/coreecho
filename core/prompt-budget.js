@@ -1,0 +1,205 @@
+// [localpatch:prompt-budget] 注入预算分配（2026-12-08）：把「谁该占多少」变成可算的。
+//
+// 问题（她本人拿真机注入量出来的）：66795 字节里人格核心 38109（57%），
+// 而「刚才这一会儿」（刚聊到哪儿）只有 610 字节（0.9%）——**62 倍**。
+// 根因不是某个块写太长，而是**每个块各自决定大小、没有全局预算**：
+// 人格卡整篇重贴没人拦，最近上下文就被挤到看不见。
+//
+// 做法：core 出分配（判据住 core，P7），宿主按分配裁自己的块。
+//   · 每块有 weight（剩余预算里怎么分）、min（保底，不许被挤没）、max（封顶，不许独占）；
+//   · 先满足各块 min（总量不够就按比例缩），剩余按 weight 做「注水分配」，
+//     满了 max 的块退出再分配，直到没有可分的；
+//   · recent（刚聊到哪儿）默认 protected：见 prompt 里「最近上下文先被砍」是反人味的。
+//
+// 纯函数零 IO：入参是各块**已有**的文本（或长度），出参是每块该给多少字。
+
+export const PROMPT_BUDGET_VERSION = 1;
+
+export const DEFAULT_PROMPT_BLOCKS = Object.freeze({
+  // 身份底座：我是谁、主人是谁——很短但必须有
+  identity: { weight: 0.04, min: 150, max: 600 },
+  // 人格核心：她是谁。**封顶**——这正是旧注入 57% 的来源
+  persona: { weight: 0.16, min: 600, max: 3000 },
+  // 场景人格：在这里怎么相处
+  scene: { weight: 0.05, min: 150, max: 1000 },
+  // 技能：这件事怎么做（按场景+能力选，见 skill-panel）
+  skills: { weight: 0.08, min: 0, max: 1200 },
+  // 记忆卡 / 认知块
+  memory: { weight: 0.20, min: 400, max: 3000 },
+  cognition: { weight: 0.08, min: 0, max: 1000 },
+  // 刚才这一会儿：保底且受保护——她抱怨「抓不到刚聊到哪儿」就是这块被挤没了
+  recent: { weight: 0.20, min: 500, max: 3000, protected: true },
+  // 工具/表情/等待等操作性说明
+  tools: { weight: 0.10, min: 0, max: 1500 },
+  // 其它零散块（日签、房间、此刻…）合起来算一档
+  misc: { weight: 0.09, min: 0, max: 800 },
+});
+
+export const DEFAULT_PROMPT_BUDGET = Object.freeze({
+  totalChars: 12000,
+  blocks: DEFAULT_PROMPT_BLOCKS,
+});
+
+const clampInt = (v, fb, lo, hi) => {
+  const n = Math.floor(Number(v));
+  return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fb;
+};
+
+export function normalizePromptBudgetConfig(input) {
+  const d = DEFAULT_PROMPT_BUDGET;
+  const raw = (input && typeof input === 'object' && !Array.isArray(input)) ? input : {};
+  const rawBlocks = (raw.blocks && typeof raw.blocks === 'object' && !Array.isArray(raw.blocks)) ? raw.blocks : {};
+  const blocks = {};
+  for (const [id, base] of Object.entries(d.blocks)) {
+    const cur = (rawBlocks[id] && typeof rawBlocks[id] === 'object') ? rawBlocks[id] : {};
+    const min = clampInt(cur.min, base.min, 0, 20000);
+    const max = Math.max(min, clampInt(cur.max, base.max, 0, 40000));
+    blocks[id] = {
+      weight: Number.isFinite(Number(cur.weight)) ? Math.max(0, Number(cur.weight)) : base.weight,
+      min,
+      max,
+      protected: cur.protected !== undefined ? cur.protected === true : base.protected === true,
+    };
+  }
+  return {
+    totalChars: clampInt(raw.totalChars, d.totalChars, 500, 200000),
+    blocks,
+  };
+}
+
+/** 把未知 id 归到 misc（不丢内容，只是按零散块算预算）。 */
+function blockOf(cfg, id) {
+  return cfg.blocks[id] ?? cfg.blocks.misc;
+}
+
+/**
+ * 分配预算。
+ * @param {object} opts
+ * @param {Array<{id:string, chars:number}>} opts.requests 各块**想要**多少字
+ * @param {object} [opts.config] 预算配置
+ * @returns {{totalChars:number, used:number, allocations:Record<string,number>, stats:Array}}
+ *   stats 每项 { id, want, got, capped:'max'|'min'|'' }——capped=max 说明被预算压了。
+ */
+export function allocatePromptBudget({ requests = [], config = {} } = {}) {
+  const cfg = normalizePromptBudgetConfig(config);
+  const total = cfg.totalChars;
+  // 合并同 id 请求（宿主可能把 misc 拆成多项传进来）
+  const want = new Map();
+  for (const r of Array.isArray(requests) ? requests : []) {
+    if (!r) continue;
+    const id = String(r.id ?? '').trim() || 'misc';
+    const chars = Math.max(0, Math.floor(Number(r.chars) || 0));
+    want.set(id, (want.get(id) || 0) + chars);
+  }
+  const ids = [...want.keys()];
+  if (!ids.length) return { totalChars: total, used: 0, allocations: {}, stats: [] };
+
+  // 每块的有效上限 = min(想要, max)；有效保底 = min(保底, 有效上限)
+  const cap = new Map();
+  const floor = new Map();
+  for (const id of ids) {
+    const cfgB = blockOf(cfg, id);
+    const w = want.get(id) || 0;
+    const c = Math.min(w, cfgB.max);
+    cap.set(id, c);
+    floor.set(id, Math.min(c, cfgB.min));
+  }
+  const sumFloor = ids.reduce((s, id) => s + floor.get(id), 0);
+  const alloc = new Map(ids.map((id) => [id, 0]));
+
+  if (sumFloor > total) {
+    // 保底都放不下：按保底比例缩（谁保底大谁挨的刀按比例，不做「小的全砍掉」这种暴力）
+    for (const id of ids) {
+      alloc.set(id, Math.floor((floor.get(id) / sumFloor) * total));
+    }
+    const left = total - ids.reduce((s, id) => s + alloc.get(id), 0);
+    if (left > 0) {
+      // 余数按权重给（保证总量用得上，不浪费）
+      const order = [...ids].sort((a, b) => blockOf(cfg, b).weight - blockOf(cfg, a).weight);
+      for (let i = 0; i < left; i += 1) alloc.set(order[i % order.length], alloc.get(order[i % order.length]) + 1);
+    }
+    return finish();
+  }
+
+  for (const id of ids) alloc.set(id, floor.get(id));
+  let remain = total - sumFloor;
+
+  // 注水：按 weight 分剩余；满 max 的退出，剩下的再分
+  let active = ids.filter((id) => cap.get(id) > alloc.get(id));
+  let guard = 0;
+  while (remain > 0 && active.length && guard < 64) {
+    guard += 1;
+    const weightSum = active.reduce((s, id) => s + blockOf(cfg, id).weight, 0);
+    if (weightSum <= 0) {
+      // 没有权重：均分（避免死循环）
+      const each = Math.floor(remain / active.length);
+      if (each <= 0) break;
+      for (const id of active) {
+        const add = Math.min(each, cap.get(id) - alloc.get(id), remain);
+        alloc.set(id, alloc.get(id) + add);
+        remain -= add;
+      }
+      active = active.filter((id) => cap.get(id) > alloc.get(id));
+      continue;
+    }
+    let progressed = false;
+    for (const id of active) {
+      const share = Math.floor((remain * blockOf(cfg, id).weight) / weightSum);
+      const room = cap.get(id) - alloc.get(id);
+      const add = Math.min(share, room);
+      if (add > 0) { alloc.set(id, alloc.get(id) + add); progressed = true; }
+    }
+    remain = total - ids.reduce((s, id) => s + alloc.get(id), 0);
+    active = active.filter((id) => cap.get(id) > alloc.get(id));
+    if (!progressed) {
+      // 权重分不出整数份额：把余数逐块补（按权重降序），最多一轮
+      const order = [...active].sort((a, b) => blockOf(cfg, b).weight - blockOf(cfg, a).weight);
+      for (const id of order) {
+        if (remain <= 0) break;
+        const room = cap.get(id) - alloc.get(id);
+        const add = Math.min(room, remain);
+        if (add > 0) { alloc.set(id, alloc.get(id) + add); remain -= add; }
+      }
+      break;
+    }
+  }
+
+  function finish() {
+    const allocations = {};
+    const stats = [];
+    for (const id of ids) {
+      const got = alloc.get(id) || 0;
+      const w = want.get(id) || 0;
+      allocations[id] = got;
+      stats.push({
+        id,
+        want: w,
+        got,
+        capped: got < w ? (got >= cap.get(id) ? 'max' : 'min') : '',
+      });
+    }
+    const used = ids.reduce((s, id) => s + allocations[id], 0);
+    return { totalChars: total, used, allocations, stats };
+  }
+  return finish();
+}
+
+/**
+ * 便利：直接按预算裁文本。
+ * @param {Record<string,string>} texts 各块已有的文本
+ * @returns {{ blocks: Record<string,string>, stats: Array, used: number, totalChars: number }}
+ */
+export function applyPromptBudget(texts = {}, config = {}) {
+  const entries = Object.entries(texts && typeof texts === 'object' ? texts : {});
+  const requests = entries.map(([id, text]) => ({ id, chars: String(text ?? '').length }));
+  const { allocations, stats, used, totalChars } = allocatePromptBudget({ requests, config });
+  const blocks = {};
+  for (const [id, text] of entries) {
+    const s = String(text ?? '');
+    const allow = allocations[id] ?? 0;
+    if (allow <= 0) { blocks[id] = ''; continue; }
+    // 超预算时截断并加省略号（保留可读性；不硬切在半个 markdown 标记上由调用方决定）
+    blocks[id] = s.length <= allow ? s : `${s.slice(0, Math.max(0, allow - 1))}…`;
+  }
+  return { blocks, stats, used, totalChars };
+}

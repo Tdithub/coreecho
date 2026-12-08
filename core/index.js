@@ -62,6 +62,8 @@ import * as memoryIntent from './memory-intent.js?rev=20261208-v13';
 import * as skillPanel from './skill-panel.js?rev=20261208-v13';
 // [localpatch:persona-priority] 2026-12-08 撞车让路顺序（从旧人格卡「芯骨叶」接入）。
 import * as personaPriority from './persona-priority.js?rev=20261208-v13';
+// [localpatch:prompt-budget] 2026-12-08 注入预算分配：每块 weight/min/max，全局算账。
+import * as promptBudget from './prompt-budget.js?rev=20261208-v13';
 import * as privacy from './support/privacy.js';
 // [localpatch:review-wiring] 2026-12-02 W3：两个「对话工程」模块从 src/ 实体归位到 core/support/。
 //   判据：设计文稿检索「审阅 / 角色卡 / 连续性 / 压缩 / 自述」= 0 命中 → 属工程支撑而非机制；
@@ -99,6 +101,7 @@ export {
   memoryIntent,
   skillPanel,
   personaPriority,
+  promptBudget,
   safeText,
   venueGate,
   inboxLock,
@@ -127,6 +130,7 @@ export const CORE_MODULES = Object.freeze([
   'memory-intent',
   'skill-panel',
   'persona-priority',
+  'prompt-budget',
   // 待定 2（判据未定，见 CORE_PENDING）
   'memory-route', 'recall-eval',
   // 工程支撑 6（文稿 0 命中，住 core/support/）

@@ -45,6 +45,8 @@ const MECHANISM = [
   'skill-panel',
   // [localpatch:persona-priority] 2026-12-08 撞车让路顺序（纯函数零 IO）。
   'persona-priority',
+  // [localpatch:prompt-budget] 2026-12-08 注入预算分配（纯函数零 IO）。
+  'prompt-budget',
 ];
 const PENDING = ['memory-route', 'recall-eval'];          // 文稿里检索不到明确章节，Stage G 前清零
 // 文稿 场地/venue/脱敏/隐私/锁 = 0 命中；[localpatch:review-wiring] 2026-12-02 增 persona-review / context-continuity 两个对话工程模块
@@ -108,7 +110,7 @@ assert.deepEqual(supportFiles, [...SUPPORT].sort(), 'core/support/ 必须正好�
 // [localpatch:three-pillars] 上限 20 → 25：加 3 个机制（recall-purpose/mind-model/stance）到 22 文件，
 // 留 3 个余量。上限的本意是「别把外围代码塞回核心」，不是卡在这些具体数字上——真要再加，显式改这行。
 // [localpatch:memory-intent] 上限 25 → 26：加 1 个机制（memory-intent 意图触发端）到 25 文件。
-assert.ok(files.length <= 28, `core/ 顶层文件数必须 ≤28，实际 ${files.length}（超了就是把外围代码塞回来了）`);
+assert.ok(files.length <= 29, `core/ 顶层文件数必须 ≤29，实际 ${files.length}（超了就是把外围代码塞回来了）`);
 assert.ok(!existsSync(join(coreDir, 'bridge.js')), 'bridge.js 不属于 core');
 assert.ok(!existsSync(join(coreDir, 'host')), '不继承 surfcore 的三层形态：core 里不许再长 host/ 壳');
 
