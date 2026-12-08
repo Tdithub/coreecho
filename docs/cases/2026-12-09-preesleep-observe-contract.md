@@ -68,7 +68,11 @@
   - 重启前先证明不是本次引入：把我的改动 `git checkout --` 掉，HEAD 上 `golden-wake` 仍 6 红 → 属既有漂移。
   - 修完后 `node scripts/golden-wake.mjs` → `✓ 行为黄金样本通过（6 场景逐字一致）`。
   - 桥接重启：`lock = 50552`，`00:36:43 SnowLuma 已连接`、`00:36:44 DSH 已就绪（模式: reserved2）`、`恢复有限睡眠定时器`；`mcp__snowluma-host__snowluma_status` → `online: true, nickname: 蓝色小鲸鱼`；实例数 1（双实例会互抢消息）。
-- 没验证到的部分（老实写）：没有做「真机等待 5 分钟」的实测——那需要真实静默窗口，测试里用 `preSleepWaitMs: 1000/60000` 代替；`rejectedStreak` 的**跨进程**语义用「读盘」近似，没有真的杀进程再起一次做端到端。
+- **真机 5 分钟实测（2026-12-09 01:03→01:08，活桥接 127.0.0.1:3100，`private:2021116102`）**：
+  - 令牌坑：一开始读 `~/.dsh/coreecho/config.json` 的 `consoleToken` → 全是 401；**桥接实际加载的是仓库根 `config.json`**（`consoleToken` 32 位，那份是 v1 形态的配置），换成它才通。
+  - `unread` 200（`unreadCount:0`、`readThroughSeq:3412`）→ `wait` 200：`elapsedMs: 300022`、`waitedMs: 300004`、`preSleepWaitMs: 300000`、**`preSleepWaitSatisfied: true`**、`arrived:false`、`newMessages:0` → 状态文件 `preSleepWaitSatisfiedAt` 落上 → `mark-read` 200（`markedCount:0`，没误标任何消息）、`rejectedStreak` 保持 0。
+  - 反证（同一条链路，`timeoutMs=3000`）：`preSleepWaitSatisfied:false`、`preSleepWaitSatisfiedAt` 仍是 0 —— 说明这个标志**只由「真等满 observeMs」置位**，不是随便等一下就置。
+- 仍未验证的部分（老实写）：① 400 拦截面没在真机触发 —— 它要求「最近 5 分钟内有对方消息」，当时五个会话最近的一条也在 51 分钟前，自然不拦；这条目前只由 `test-preesleep-reject.mjs` 的夹具钉着。② `rejectedStreak` 的**跨进程**语义用「真读盘 + 重启后仍在」近似，没有做「被拦 → 杀进程 → 重启 → 第二次被拦即放行」的完整端到端。
 
 ## 遗留 / 后续
 
