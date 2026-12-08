@@ -51,7 +51,9 @@
   4. 【沉睡前强制等待】文案补两条放行：「对方明确收尾可直接安静」「连着被拒两次（系统会放行）」。
 - 生效：**需重启 DSH**（插件侧改动）+ 重启桥接（bridge 改动）。仅 bridge 不够。
 - 验证：`test-attend-gate` 18/0（含失败路径：零次被拒不放行、两次放行）；`test-closure-wiring` OK；`test-cognition-line` OK；bridge / 插件语法 OK。
-- 未做：全量 `test:audit` 未在本批次后重跑；rev 仍为 `20261208-v15`（未 bump）。
+- 全量审计（重启后，2026-12-08 20:19，`state/logs/audit-20261208-2016.log`）：**310/323 scripts passed，0 failed，13 跳过（环境条件）**。
+  护栏 `guard:check` = patched；桥接 3100 返回 401 属正常（控制台需令牌）。
+- 未做：rev 仍为 `20261208-v15`（未 bump，由发布会话决定）。
 - 回滚：`git revert 59b59c4`；状态字段缺省 0，向后兼容。
 - 发布交接（待你说「发」才执行）：版本号与 bump/tag/Release 由发布会话决定，编辑会话不动（AGENTS.md §1.5）。
 
