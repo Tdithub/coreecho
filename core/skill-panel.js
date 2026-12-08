@@ -1,0 +1,144 @@
+// [localpatch:skill-panel] 技能板块（2026-12-08 用户拍板）：她把「知识」用起来的地方。
+//
+// 定位：人格卡回答「她是谁」，场景卡回答「在这里怎么相处」，技能卡回答「这件事怎么做」。
+// 三类分开，技能按「当前场景 + 手上真有的能力」选段注入——不整本手册常驻。
+//
+// 规则（P7：判据住 core，插件只提供能力清单和 IO）：
+//   · 开关：config.enabled 默认 false（灰度纪律，开了才注入）；
+//   · 场景匹配：技能 scenes 含当前场景或 'common' 才可见；
+//   · 能力门槛：requires 里的能力必须在宿主给的能力清单里——没这能力就不教她做这件事
+//     （否则她会照着说明书假装能用，正是人格卡里「没做不假装」要防的）；
+//   · 预算：按 weight 降序取，累计到 maxChars / maxSkills 为止，超了记 omitted；
+//   · 纯函数零 IO：catalog 由宿主读文件后传入，结果由宿主拼进提示词。
+//
+// 技能条目形状：
+//   { id, title, scenes: ['qq-private'|'qq-group'|'bili'|'pet'|'common'],
+//     requires: ['qq.send'|...], weight?, text, enabled? }
+
+export const SKILL_PANEL_VERSION = 1;
+
+export const SKILL_SCENES = Object.freeze(['common', 'qq-group', 'qq-private', 'bili', 'pet']);
+
+export const DEFAULT_SKILL_CONFIG = Object.freeze({
+  enabled: false,        // 总开关：关着完全不注入（灰度纪律）
+  maxChars: 1200,        // 技能块总预算（字符）
+  maxSkills: 6,          // 最多注入几条
+  requireCapabilities: true, // 能力门槛：没能力的技能不注入
+  header: '【动手用的经验】', // 块标题；空字符串 = 不加标题
+});
+
+const clampInt = (v, fb, lo, hi) => {
+  const n = Math.floor(Number(v));
+  return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fb;
+};
+
+export function normalizeSkillConfig(input) {
+  const d = DEFAULT_SKILL_CONFIG;
+  const raw = (input && typeof input === 'object' && !Array.isArray(input)) ? input : {};
+  return {
+    enabled: raw.enabled === true,
+    maxChars: clampInt(raw.maxChars, d.maxChars, 200, 8000),
+    maxSkills: clampInt(raw.maxSkills, d.maxSkills, 1, 24),
+    requireCapabilities: raw.requireCapabilities !== false,
+    header: typeof raw.header === 'string' ? raw.header.slice(0, 24) : d.header,
+  };
+}
+
+/** 清洗目录：丢掉非法条目，钳制文本长度，去重 id。 */
+export function normalizeSkillCatalog(list, { maxTextChars = 800 } = {}) {
+  const out = [];
+  const seen = new Set();
+  for (const item of Array.isArray(list) ? list : []) {
+    if (!item || typeof item !== 'object') continue;
+    const id = String(item.id ?? '').trim().slice(0, 64);
+    if (!id || seen.has(id)) continue;
+    const text = String(item.text ?? '').trim();
+    if (!text) continue;
+    const scenes = (Array.isArray(item.scenes) ? item.scenes : ['common'])
+      .map((s) => String(s ?? '').trim().toLowerCase())
+      .filter((s) => SKILL_SCENES.includes(s));
+    seen.add(id);
+    out.push({
+      id,
+      title: String(item.title ?? id).trim().slice(0, 24),
+      scenes: scenes.length ? [...new Set(scenes)] : ['common'],
+      requires: (Array.isArray(item.requires) ? item.requires : [])
+        .map((r) => String(r ?? '').trim()).filter(Boolean).slice(0, 12),
+      weight: Number.isFinite(Number(item.weight)) ? Number(item.weight) : 1,
+      enabled: item.enabled !== false,
+      text: text.length > maxTextChars ? `${text.slice(0, maxTextChars - 1)}…` : text,
+    });
+  }
+  return out;
+}
+
+/**
+ * 按场景 + 能力选技能，输出可直接拼进提示词的块。
+ * @param {object} opts
+ * @param {string} opts.scene 当前场景（qq-group/qq-private/bili/pet；空=只给 common）
+ * @param {string[]} [opts.capabilities] 宿主实际具备的能力 id（如 'qq.send'）
+ * @param {Array} [opts.catalog] 已归一化的技能目录
+ * @param {object} [opts.config] 技能配置
+ * @param {number} [opts.maxChars] 覆盖预算
+ * @returns {{ text, chars, used: Array<{id,title,chars}>, omitted: Array<{id,reason}>, enabled }}
+ */
+export function selectSkills({ scene = '', capabilities = [], catalog = [], config = {}, maxChars } = {}) {
+  const cfg = normalizeSkillConfig(config);
+  if (!cfg.enabled) {
+    return { text: '', chars: 0, used: [], omitted: [], enabled: false };
+  }
+  const sc = String(scene ?? '').trim().toLowerCase();
+  const caps = new Set((Array.isArray(capabilities) ? capabilities : []).map((c) => String(c ?? '').trim()));
+  const budget = clampInt(maxChars, cfg.maxChars, 0, 8000);
+  const list = normalizeSkillCatalog(catalog);
+
+  const visible = [];
+  const omitted = [];
+  for (const skill of list) {
+    if (!skill.enabled) { omitted.push({ id: skill.id, reason: 'disabled' }); continue; }
+    const sceneOk = skill.scenes.includes('common') || (sc && skill.scenes.includes(sc));
+    if (!sceneOk) { omitted.push({ id: skill.id, reason: 'scene' }); continue; }
+    if (cfg.requireCapabilities && skill.requires.length) {
+      const missing = skill.requires.filter((r) => !caps.has(r));
+      if (missing.length) { omitted.push({ id: skill.id, reason: `missing:${missing[0]}` }); continue; }
+    }
+    // 场景精确匹配优先于 common：同一件事，专用经验比通用经验更值得先给。
+    const sceneRank = skill.scenes.includes(sc) ? 1 : 0;
+    visible.push({ skill, sceneRank });
+  }
+  visible.sort((a, b) => {
+    const w = (b.skill.weight || 0) - (a.skill.weight || 0);
+    if (Math.abs(w) > 1e-9) return w;
+    if (a.sceneRank !== b.sceneRank) return b.sceneRank - a.sceneRank;
+    return a.skill.id < b.skill.id ? -1 : 1; // 稳定顺序，便于测试
+  });
+
+  const used = [];
+  const blocks = [];
+  let remain = budget;
+  for (const { skill } of visible) {
+    if (used.length >= cfg.maxSkills) { omitted.push({ id: skill.id, reason: 'maxSkills' }); continue; }
+    const head = `· ${skill.title}\n`;
+    const body = skill.text;
+    const need = head.length + body.length + 1;
+    if (need > remain) {
+      // 预算不够整条时：能放下就截断收下，放不下就记 omitted（不半条塞进去）。
+      if (remain > head.length + 40) {
+        const cut = body.slice(0, Math.max(0, remain - head.length - 1));
+        blocks.push(`${head}${cut}…`);
+        used.push({ id: skill.id, title: skill.title, chars: head.length + cut.length + 1 });
+        remain = 0;
+      } else {
+        omitted.push({ id: skill.id, reason: 'maxChars' });
+      }
+      continue;
+    }
+    blocks.push(`${head}${body}`);
+    used.push({ id: skill.id, title: skill.title, chars: need });
+    remain -= need;
+  }
+  if (!blocks.length) return { text: '', chars: 0, used: [], omitted, enabled: true };
+  const header = cfg.header ? `${cfg.header}\n` : '';
+  const text = `${header}${blocks.join('\n')}`;
+  return { text, chars: text.length, used, omitted, enabled: true };
+}

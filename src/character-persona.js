@@ -22,7 +22,7 @@ import os from 'node:os';
 import path from 'node:path';
 // [localpatch:stance] 价值立场（设计稿 v50）：从人格卡文本解析，只调制检索/取目的，
 // 不改任何记忆事实。实体在 core/stance.js，此处经 src/stance.js shim 转发（rev 必须同值）。
-import { deriveStanceFromPersona } from './stance.js?rev=20261208-v11';
+import { deriveStanceFromPersona } from './stance.js?rev=20261208-v12';
 
 export const CHARACTER_VERSION = 1;
 export const HOME = process.env.USERPROFILE || os.homedir();
@@ -143,6 +143,9 @@ export function characterPaths(id) {
     personaDaily: path.join(dir, 'persona.daily.md'),
     personaTone: path.join(dir, 'persona.tone.md'),
     personaScenesDir: path.join(dir, 'persona.scenes'),
+    // [localpatch:skill-panel] 技能目录：她把「知识怎么用」写成的经验卡（按场景/能力选注入）。
+    //   与人格分离：人格是她是谁，技能是这件事怎么做。
+    skillsDir: path.join(dir, 'skills'),
     personaScenes: {
       'qq-group': path.join(dir, 'persona.scenes', 'qq-group.md'),
       'qq-private': path.join(dir, 'persona.scenes', 'qq-private.md'),

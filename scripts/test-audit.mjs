@@ -209,6 +209,8 @@ const tests = [
   'test-schema-on2.mjs',
   // [localpatch:memory-intent] 记忆操作意图识别：keep/letGo/盘点 规则 + 目标匹配。
   'test-memory-intent.mjs',
+  // [localpatch:skill-panel] 技能板块：开关/场景/能力门槛/预算。
+  'test-skill-panel.mjs',
   // [localpatch:memory-intent-wire] 3d 接线：预筛不拉卡、匹配到才动、群里不答盘点、失败可见。
   'test-memory-intent-wire.mjs',
   // 2026-12-07：掉层提示的功能断言（diffStageDemotions/stageCountsOf 真实调用，不是源码字符串）
