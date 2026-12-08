@@ -9,6 +9,8 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { requireImportable } from './lib/test-gate.mjs';
+await requireImportable('test-bridge-boot', '@snowluma/sdk', '该包缺 dist 构建产物时会 ERR_MODULE_NOT_FOUND，先 npm rebuild');
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TIMEOUT_MS = 30_000;

@@ -66,6 +66,11 @@ export function normalizeSkillCatalog(list, { maxTextChars = 800 } = {}) {
         .map((r) => String(r ?? '').trim()).filter(Boolean).slice(0, 12),
       weight: Number.isFinite(Number(item.weight)) ? Number(item.weight) : 1,
       enabled: item.enabled !== false,
+      // [localpatch:skill-usage] 使用记录必须活着穿过归一化，否则「用进退废」一重载就归零。
+      useCount: Math.max(0, Math.floor(Number(item.useCount) || 0)),
+      successCount: Math.max(0, Math.floor(Number(item.successCount) || 0)),
+      failCount: Math.max(0, Math.floor(Number(item.failCount) || 0)),
+      lastUsedAt: Number(item.lastUsedAt) > 0 ? Number(item.lastUsedAt) : 0,
       text: text.length > maxTextChars ? `${text.slice(0, maxTextChars - 1)}…` : text,
     });
   }
@@ -82,7 +87,7 @@ export function normalizeSkillCatalog(list, { maxTextChars = 800 } = {}) {
  * @param {number} [opts.maxChars] 覆盖预算
  * @returns {{ text, chars, used: Array<{id,title,chars}>, omitted: Array<{id,reason}>, enabled }}
  */
-export function selectSkills({ scene = '', capabilities = [], catalog = [], config = {}, maxChars } = {}) {
+export function selectSkills({ scene = '', capabilities = [], catalog = [], config = {}, maxChars, now } = {}) {
   const cfg = normalizeSkillConfig(config);
   if (!cfg.enabled) {
     return { text: '', chars: 0, used: [], omitted: [], enabled: false };
@@ -104,10 +109,12 @@ export function selectSkills({ scene = '', capabilities = [], catalog = [], conf
     }
     // 场景精确匹配优先于 common：同一件事，专用经验比通用经验更值得先给。
     const sceneRank = skill.scenes.includes(sc) ? 1 : 0;
-    visible.push({ skill, sceneRank });
+    // [localpatch:skill-usage] 排序用「有效权重」：声明的 weight × 使用加成（用进退废）。
+    const effWeight = effectiveSkillWeight(skill, { now: now ?? Date.now(), config });
+    visible.push({ skill, sceneRank, effWeight });
   }
   visible.sort((a, b) => {
-    const w = (b.skill.weight || 0) - (a.skill.weight || 0);
+    const w = (b.effWeight || 0) - (a.effWeight || 0);
     if (Math.abs(w) > 1e-9) return w;
     if (a.sceneRank !== b.sceneRank) return b.sceneRank - a.sceneRank;
     return a.skill.id < b.skill.id ? -1 : 1; // 稳定顺序，便于测试
@@ -141,4 +148,77 @@ export function selectSkills({ scene = '', capabilities = [], catalog = [], conf
   const header = cfg.header ? `${cfg.header}\n` : '';
   const text = `${header}${blocks.join('\n')}`;
   return { text, chars: text.length, used, omitted, enabled: true };
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// [localpatch:skill-usage] 「用进退废」（2026-12-08 从旧人格卡「叶」接入）：
+// 旧卡说「叶：用得多的、顺手的排前面；长期不用、或回想判定不对的往后退」——
+// 当年只是意向，没有引擎。这里把引擎补上：技能的使用次数抬高权重，
+// 长期不用自然降权，被判定不好用就退役（enabled=false）。这就是「叶」的进退。
+// ══════════════════════════════════════════════════════════════════════════
+
+export const DEFAULT_SKILL_USAGE = Object.freeze({
+  halfLifeDays: 30,      // 多久不用，权重回落到一半（用进退废的时间尺度）
+  useGain: 0.15,         // 每次成功使用的权重增量（对数式，见下）
+  maxFactor: 2.0,        // 权重上限倍数（用得多最多翻倍，不无限膨胀）
+  failToRetire: 2,       // 连续「不顺手」几次就退役
+});
+
+/** 使用次数 → 加成系数（0..maxFactor）。对数增长：第 1 次涨得明显，后面越来越钝。 */
+export function skillUsageFactor(skill, { now = Date.now(), config = {} } = {}) {
+  const cfg = { ...DEFAULT_SKILL_USAGE, ...(config && typeof config === 'object' ? config : {}) };
+  const useCount = Math.max(0, Number(skill?.useCount) || 0);
+  if (useCount <= 0) return 1;
+  let factor = 1 + (Number(cfg.useGain) || 0) * Math.log2(1 + useCount);
+  // 时间衰减：多久没再被用，加成回落到 1（不习惯的东西自然退场）。
+  const lastAt = Number(skill?.lastUsedAt) || 0;
+  if (lastAt > 0) {
+    const days = Math.max(0, (now - lastAt) / 86_400_000);
+    const halfLife = Math.max(1, Number(cfg.halfLifeDays) || 30);
+    factor = 1 + (factor - 1) * Math.pow(0.5, days / halfLife);
+  }
+  return Math.round(Math.min(Number(cfg.maxFactor) || 2, Math.max(1, factor)) * 1000) / 1000;
+}
+
+/** 有效权重 = 声明的 weight × 使用加成。selectSkills 排序用它。 */
+export function effectiveSkillWeight(skill, { now = Date.now(), config = {} } = {}) {
+  const base = Number.isFinite(Number(skill?.weight)) ? Number(skill.weight) : 1;
+  return Math.round(base * skillUsageFactor(skill, { now, config }) * 1000) / 1000;
+}
+
+/**
+ * 记一次技能使用结果（纯函数，返回新对象，调用方负责落盘）。
+ * outcome:
+ *   'used'    用了（中性，只计使用次数）；
+ *   'helped'  用了且有效（成功计数 +1）；
+ *   'failed'  用了但没用/误导（失败计数 +1，连续失败到阈值就退役）；
+ *   'revive'  手工恢复（清失败计数、重新启用）。
+ * @returns 新的技能条目（含 useCount/lastUsedAt/successCount/failCount/enabled）
+ */
+export function applySkillOutcome(skill, { outcome = 'used', now = Date.now(), config = {} } = {}) {
+  const cfg = { ...DEFAULT_SKILL_USAGE, ...(config && typeof config === 'object' ? config : {}) };
+  const base = skill && typeof skill === 'object' ? { ...skill } : {};
+  const kind = String(outcome ?? 'used');
+  base.useCount = Math.max(0, Number(base.useCount) || 0);
+  base.successCount = Math.max(0, Number(base.successCount) || 0);
+  base.failCount = Math.max(0, Number(base.failCount) || 0);
+  if (kind === 'revive') {
+    base.failCount = 0;
+    base.enabled = true;
+    base.revivedAt = now;
+    return base;
+  }
+  base.useCount += 1;
+  base.lastUsedAt = now;
+  if (kind === 'helped') base.successCount += 1;
+  if (kind === 'failed') {
+    base.failCount += 1;
+    base.lastFailedAt = now;
+    // 用进退废的「退」：不顺手到阈值就退役，但保留记录（可 revive）。
+    if (base.failCount >= Math.max(1, Number(cfg.failToRetire) || 2)) {
+      base.enabled = false;
+      base.retiredAt = now;
+    }
+  }
+  return base;
 }

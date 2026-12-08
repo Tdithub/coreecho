@@ -211,6 +211,8 @@ const tests = [
   'test-memory-intent.mjs',
   // [localpatch:skill-panel] 技能板块：开关/场景/能力门槛/预算。
   'test-skill-panel.mjs',
+  // [localpatch:persona-priority] 撞车让路顺序：五轴仲裁（旧人格卡「芯骨叶」接入）。
+  'test-persona-priority.mjs',
   // [localpatch:memory-intent-wire] 3d 接线：预筛不拉卡、匹配到才动、群里不答盘点、失败可见。
   'test-memory-intent-wire.mjs',
   // 2026-12-07：掉层提示的功能断言（diffStageDemotions/stageCountsOf 真实调用，不是源码字符串）

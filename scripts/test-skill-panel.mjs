@@ -96,3 +96,58 @@ test('端到端：QQ 私聊注入块形状可读，没有 B站/桌宠内容', ()
   assert.equal(r.text.includes('B站评论'), false);
   assert.equal(r.text.includes('桌宠'), false);
 });
+
+// ── [localpatch:skill-usage] 「叶」的用进退废 ──
+test('用进退废：用得多的权重升，长期不用回落，不好用就退役', async () => {
+  const m = await import('../src/skill-panel.js');
+  const NOW = Date.parse('2026-12-08T12:00:00+08:00');
+  const DAY = 86_400_000;
+  // 新品：系数 1
+  assert.equal(m.skillUsageFactor({ useCount: 0 }, { now: NOW }), 1);
+  // 用得多 → 升，但封顶 2 倍（对数增长，越用越钝）
+  const used10 = m.skillUsageFactor({ useCount: 10, lastUsedAt: NOW }, { now: NOW });
+  const used100 = m.skillUsageFactor({ useCount: 100, lastUsedAt: NOW }, { now: NOW });
+  assert.ok(used10 > 1, `用过 10 次该升（${used10}）`);
+  assert.ok(used100 <= 2, `封顶 2 倍（${used100}）`);
+  assert.ok(used100 - used10 < used10 - 1 + 1, '对数增长：边际递减');
+  // 时间衰减：同样用过 10 次，30 天没再用 → 加成减半
+  const stale = m.skillUsageFactor({ useCount: 10, lastUsedAt: NOW - 30 * DAY }, { now: NOW });
+  assert.ok(stale < used10, `30 天没用该回落（${stale} < ${used10}）`);
+  assert.ok(stale > 1, '回落但不归零（还记着它顺手）');
+  // 有效权重 = 声明 weight × 加成
+  assert.ok(m.effectiveSkillWeight({ weight: 2, useCount: 5, lastUsedAt: NOW }, { now: NOW }) > 2);
+
+  // 记录使用：成功加计，失败到阈值退役，revive 能救回
+  let s = { id: 'x', weight: 1, enabled: true };
+  s = m.applySkillOutcome(s, { outcome: 'helped', now: NOW });
+  assert.equal(s.useCount, 1);
+  assert.equal(s.successCount, 1);
+  assert.equal(s.lastUsedAt, NOW);
+  s = m.applySkillOutcome(s, { outcome: 'failed', now: NOW });
+  assert.equal(s.failCount, 1);
+  assert.equal(s.enabled, true, '一次不顺手还不退役');
+  s = m.applySkillOutcome(s, { outcome: 'failed', now: NOW });
+  assert.equal(s.enabled, false, '连续两次不顺手 → 退役（退）');
+  assert.ok(s.retiredAt > 0);
+  const revived = m.applySkillOutcome(s, { outcome: 'revive', now: NOW + DAY });
+  assert.equal(revived.enabled, true, 'revive 恢复');
+  assert.equal(revived.failCount, 0, '清失败计数');
+  assert.equal(revived.useCount, s.useCount, '使用次数保留（历史不抹）');
+});
+
+test('用进退废影响注入排序：用得多的高权重技能排前，退役的不注入', async () => {
+  const m = await import('../src/skill-panel.js');
+  const NOW = Date.parse('2026-12-08T12:00:00+08:00');
+  const list = m.normalizeSkillCatalog([
+    { id: 'a.old', title: '老经验', scenes: ['common'], weight: 2, text: 'A' },
+    { id: 'b.used', title: '常用经验', scenes: ['common'], weight: 2, text: 'B', useCount: 20, lastUsedAt: NOW },
+    { id: 'c.retired', title: '退役经验', scenes: ['common'], weight: 9, text: 'C', enabled: false },
+  ]);
+  // 使用记录必须穿过归一化（否则重载后「用进退废」归零）
+  assert.equal(list[1].useCount, 20, '归一化保留 useCount');
+  assert.equal(list[1].lastUsedAt, NOW, '归一化保留 lastUsedAt');
+  const r = m.selectSkills({ scene: 'qq-private', catalog: list, config: { enabled: true }, now: NOW });
+  const ids = r.used.map((u) => u.id);
+  assert.equal(ids.includes('c.retired'), false, '退役技能不注入（退）');
+  assert.deepEqual(ids.slice(0, 2).sort(), ['a.old', 'b.used'].sort());
+});

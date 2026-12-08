@@ -48,6 +48,20 @@ export function requireModule(name, spec, hint = '') {
   }
 }
 
+/**
+ * 需要某个包能真的 import 成功（不只是存在）：缺 dist 构建产物时 require.resolve 会过、
+ * 但内部子路径 import 会 ERR_MODULE_NOT_FOUND（2026-12-08 test-bridge-boot / @snowluma 撞过）。
+ * 用动态 import 试一次，失败就跳过——这类是环境问题，不该冒充产品缺陷。
+ */
+export async function requireImportable(name, spec, hint = '') {
+  try {
+    await import(spec);
+  } catch (err) {
+    const why = String(err?.code || err?.message || '未知').slice(0, 90);
+    skip(name, `依赖 ${spec} 无法加载（${why}）`, hint || `重新安装/构建该依赖后再跑（npm rebuild ${spec}）`);
+  }
+}
+
 /** 需要 Windows（start.bat CRLF / chcp 等只在 Windows 有意义的断言）：非 Windows 跳过。 */
 export function requireWindows(name, why = '') {
   if (process.platform !== 'win32') {

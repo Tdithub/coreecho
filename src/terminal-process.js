@@ -5,13 +5,13 @@
 // 场景闸工具 → 醒睡 → 回复 + trace」，插件拿 {reply, toolCalls} 去执行/回话。
 //
 // 纯组合、零 IO（queryCore / complete / execTool 都由宿主注入，便于单测与独立宿主复用）。
-import { resolveInfoFlow, toolsForScene } from './info-flow.js?rev=20261208-v12';
-import { composeDecisionTrace } from './decision-trace.js?rev=20261208-v12';
-import { assistant } from './agent-loop.js?rev=20261208-v12';
-import { TOOL_NAMES } from './agent-toolbox.js?rev=20261208-v12';
-import { detectIntent, INTENT_TO_PURPOSE } from './intent-detect.js?rev=20261208-v12';
-import { filterToolsByDevice, normalizeDeviceState } from './device-state.js?rev=20261208-v12';
-import { normalizeSelfState, moodNetValence, isAsleep } from './self-state.js?rev=20261208-v12';
+import { resolveInfoFlow, toolsForScene } from './info-flow.js?rev=20261208-v13';
+import { composeDecisionTrace } from './decision-trace.js?rev=20261208-v13';
+import { assistant } from './agent-loop.js?rev=20261208-v13';
+import { TOOL_NAMES } from './agent-toolbox.js?rev=20261208-v13';
+import { detectIntent, INTENT_TO_PURPOSE } from './intent-detect.js?rev=20261208-v13';
+import { filterToolsByDevice, normalizeDeviceState } from './device-state.js?rev=20261208-v13';
+import { normalizeSelfState, moodNetValence, isAsleep } from './self-state.js?rev=20261208-v13';
 
 export const TERMINAL_PROCESS_VERSION = 1;
 
