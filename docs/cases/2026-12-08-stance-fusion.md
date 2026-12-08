@@ -78,11 +78,12 @@ src/bridge/cognition-line.js       ├─ 第 4 参 coreStanceShown
 ```text
 node scripts/test-cognition-line.mjs       → 25/25 pass（新增 5 条 stance-fusion-pc）
 node --check src/bridge.js                 → 通过
-npm run test:audit                         → 待补（见 RELEASE-QUEUE 批次）
+npm run test:audit                         → 306/319 passed（13 条按环境跳过，0 失败）
 ```
 
-运行时观察：bridge.log 里 `[core] 决策块 chars=…`；cognition 开启时不应再出现同时含
-`结论：` 与 `【心里的倾向】` 的提示（可查 cognition-shadow.jsonl 的 conclusion 快照对照）。
+运行时：17:22 重启桥接（`start-with-dsh-port.bat`，pid 49728，3100 端口在听），
+boot 行确认 DSH 已就绪。cognition 开启时提示里不应再出现同时含
+`结论：` 与反向「倾向」的两行（可查 cognition-shadow.jsonl 的 conclusion 快照对照）。
 
 ## 9. 回滚
 

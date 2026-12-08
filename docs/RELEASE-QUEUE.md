@@ -17,6 +17,20 @@
 
 ## 待发布
 
+## 批次 2026-12-08 17:24 · stance-fusion：三行打脸根除（core 融合仲裁 + PC 认知块收口）
+
+- 覆盖提交：`13e0fde`（core `composeInnerStance` 融合仲裁）、`0df7500`（rev 撞名消歧）、`e423fb3`（PC 接线：认知块结论让位）
+- 建议版本：**patch**（用户可见行为：提示词里【心里的倾向】把 decision + 好感/结论矛盾合成一行，心里账行退役；认知块只在 core 块不在场时念「结论」）
+- case：[cases/2026-12-08-stance-fusion.md](cases/2026-12-08-stance-fusion.md)
+- 改了什么：
+  1. `core/core-terminal.js` 新增 `composeInnerStance(out)`：decision 为主语义；回避+亲近 / 趋近+别扭 / 趋近+结论负面各一句注解；一致时不啰嗦；证据不足保持原措辞。
+  2. `corePromptBlock`：【心里的账】独立行退役，好感底色进矛盾注解。
+  3. `src/bridge/cognition-line.js`：`cognitionPromptBlock` 收 `opt.stance`——融合行在场（非观望）时「结论」段退役，`lean` 仅异向时补一句；`cognitionPromptLine` 增第 4 参 `coreStanceShown`。
+  4. `src/bridge.js`：注入 `composeInnerStance`，按 `Boolean(coreLine)` 决定是否传，core 关着时结论仍是唯一出处。
+- 生效：重启桥接即可（插件未动）；本机 17:22 已重启验证（pid 49728，3100 在听）
+- 验证：`test-cognition-line` 25/25；`npm run test:audit` **306/319 passed，0 失败**（13 条按环境跳过）
+- 另注：`8aa24c5`（分层排序注入）与 `018ce02`（收尾判定）两笔来自其他会话，队列里也还没登记，发布时请一并核对。
+
 ## 批次 2026-12-08 16:05 · 护栏补丁安装器路径修复（配合重打 app.asar）
 
 > 状态：已于 2026-12-08 16:33:46 实装成功（patched，冒烟通过，原文件备份 .old-2026-12-08T08-33-45-920Z）。
