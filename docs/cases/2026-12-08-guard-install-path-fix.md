@@ -35,6 +35,18 @@ node scripts/install-session-guard.mjs --status
 真换入由计划任务 `DshSessionGuard`（16:05 起守候）在 DSH 退出后执行；冒烟成功才保留，
 失败自动换回原 asar。
 
+## 四之一、第二次踩坑：守候把常驻 embedding 服务当成 DSH 本体（2026-12-08 16:25）
+
+第一轮守候跑了 18 分钟、用户重启 DSH 后 asar 仍是 `unpatched`。原因不是换入失败，是
+**守候根本没触发**：`dshRunning()` 用 `tasklist /FI "IMAGENAME eq DeepSeek Harness.exe"`，
+而本机常驻一个用 DSH exe 跑 embedding 服务的进程
+（`"D:\软件\deepseek\DeepSeek Harness.exe" C:\Users\Muxi\.dsh\coreecho\embedding-packs\runtime\service.mjs`，
+PID 55284，2026-12-08 03:58 起一直活着），映像名相同 → 判定「DSH 永远在运行」，
+`quietTicks` 永远清零，既不换入也不报错。
+
+修法：主进程判据改成「有不带 `--type=`、且不是 `embedding-packs` 的 DeepSeek Harness.exe 进程」。
+查询失败时保守返回「在运行」，宁可晚打也不在 App 运行时换 asar。
+
 ## 五、回滚
 
 只改了脚本常量，revert 即可；不涉及 app.asar 本身（换入由 --watch 独立执行，

@@ -56,8 +56,26 @@ const readMeta = () => { try { return JSON.parse(fs.readFileSync(META, 'utf8'));
 const writeMeta = (value) => { fs.mkdirSync(STATE, { recursive: true }); fs.writeFileSync(META, JSON.stringify(value, null, 2)); };
 
 function dshRunning() {
-  const r = spawnSync('tasklist', ['/FI', 'IMAGENAME eq DeepSeek Harness.exe', '/NH'], { encoding: 'utf8' });
-  return /DeepSeek Harness\.exe/i.test(r.stdout ?? '');
+  // 光看映像名不够：本机常驻一个用 DSH exe 跑 embedding 服务的进程
+  // （`DeepSeek Harness.exe ...\.dsh\coreecho\embedding-packs\runtime\service.mjs`），
+  // 按名字匹配会把它当成 App 一直开着，守候永远不触发、也不报错（2026-12-08 实测：
+  // 任务守了 18 分钟，用户重启 DSH 后 asar 仍是 unpatched）。
+  // 真正的 App 主进程特征：没有 --type=（渲染/gpu/utility 都带），也不是 embedding-packs。
+  const script = [
+    "$p = @(Get-CimInstance Win32_Process -Filter \"Name='DeepSeek Harness.exe'\" |",
+    "  Where-Object { $_.CommandLine -and $_.CommandLine -notmatch 'embedding-packs' -and $_.CommandLine -notmatch '--type=' });",
+    "if ($p.Count -gt 0) { 'running' } else { 'stopped' }",
+  ].join('\n');
+  const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+    encoding: 'utf8',
+    timeout: 25_000,
+  });
+  const out = String(r.stdout ?? '');
+  if (out.includes('running')) return true;
+  if (out.includes('stopped')) return false;
+  // 查不清就别动手：宁可不打，也不能在 App 运行时换 asar。
+  log(`dshRunning 查询异常（按仍在运行处理）：exit=${r.status} ${String(r.stderr ?? '').slice(0, 200)}`);
+  return true;
 }
 
 /** 换入后冒烟：Electron 用 asar 内的 fs 读一个文件。integrity fuse 若开启，这里会立刻失败。 */
