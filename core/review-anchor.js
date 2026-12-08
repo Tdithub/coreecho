@@ -25,6 +25,9 @@ export const DEFAULT_REVIEW_CONFIG = Object.freeze({
   expandLimit: 4000,       // 「打开」一次最多返回多少字
   expandHardLimit: 16000,  // 硬上限（防一次倒出整本）
   maxPages: null,          // 整理稿条数上限（null = 不限，靠合并策略控制）
+  // [localpatch:anchor-affect] 锚点带「冷/暖 + 酸甜苦辣」：让标题一行就知道这块记忆是什么滋味。
+  showAffect: true,        // 关掉就只给纯标题
+  affectDecayDays: 45,     // 温度随时间变冷的时间常数（天）：久远的事自然凉下来
 });
 
 const clampInt = (v, fb, lo, hi) => {
@@ -44,7 +47,75 @@ export function normalizeReviewConfig(input) {
     expandHardLimit: clampInt(raw.expandHardLimit, d.expandHardLimit, 200, 60000),
     maxPages: raw.maxPages === null || raw.maxPages === undefined
       ? null : clampInt(raw.maxPages, 200, 1, 100000),
+    showAffect: raw.showAffect !== false,
+    affectDecayDays: clampInt(raw.affectDecayDays, d.affectDecayDays, 1, 3650),
   };
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// [localpatch:anchor-affect] 锚点的「冷/暖 + 酸甜苦辣」（2026-12-09 用户提）
+// 她说：「锚点可以加上之前的数据，这样就知道这块记忆到底是冷的还是暖的（类似酸甜苦辣）」
+// 没有情感的锚点只是目录；带上滋味，一行标题就能认出「这是甜的」「这是苦的」。
+//   warmth = 加权净效价（正=暖，负=冷），再乘时间衰减（久远的事自然凉下来）
+//   flavor = 甜/苦/辣/酸/平 —— 由效价正负 × 唤醒度决定（辣=负面高唤醒，苦=负面低唤醒）
+// ══════════════════════════════════════════════════════════════════════════
+
+const clamp01 = (v) => (Number.isFinite(Number(v)) ? Math.min(1, Math.max(0, Number(v))) : 0);
+const clamp11 = (v) => (Number.isFinite(Number(v)) ? Math.min(1, Math.max(-1, Number(v))) : 0);
+
+/**
+ * 从成员记录汇总出这块记忆的滋味。
+ * @param {object} page 整理稿（用 memberIds 关联原文）
+ * @param {Array} records 原文记录（宿主传进来；可为空）
+ * @param {object} [opts] { now, config }
+ * @returns {{ warmth:number, flavor:string, label:string, count:number } | null}
+ *   null = 没有成员数据（不编造滋味）
+ */
+export function summarizeReviewAffect(page, records = [], { now = Date.now(), config = {} } = {}) {
+  const cfg = normalizeReviewConfig(config);
+  const ids = new Set((Array.isArray(page?.memberIds) ? page.memberIds : []).map(String));
+  const list = (Array.isArray(records) ? records : []).filter((r) => r && (!ids.size || ids.has(String(r.id ?? ''))));
+  if (!list.length) return null;
+
+  let wSum = 0;
+  let vSum = 0;
+  let aSum = 0;
+  for (const rec of list) {
+    const w = Math.max(0, Number(rec.weight) || 0);
+    const conf = rec.confidence === undefined || rec.confidence === null || rec.confidence === ''
+      ? 1 : clamp01(rec.confidence);
+    const c = w * conf;
+    if (c <= 0) continue;
+    const vp = clamp01(rec.eValencePos ?? rec.vp);
+    const vn = clamp01(rec.eValenceNeg ?? rec.vn);
+    const intensity = clamp01(rec.eIntensity ?? rec.intensity ?? 0.5);
+    wSum += c;
+    vSum += c * (vp - vn) * intensity;
+    aSum += c * clamp01(rec.eArousal ?? rec.arousal ?? intensity);
+  }
+  if (wSum <= 0) return null;
+
+  const rawWarmth = clamp11(vSum / wSum);
+  // 时间衰减：用最近一条的时间（越久越凉），45 天半程
+  const times = list.map((r) => Number(r.at) || Date.parse(r.createdAt ?? '') || 0).filter((t) => t > 0);
+  const latest = times.length ? Math.max(...times) : 0;
+  const decay = latest > 0
+    ? Math.pow(0.5, Math.max(0, now - latest) / 86_400_000 / cfg.affectDecayDays)
+    : 1;
+  const warmth = Math.round(clamp11(rawWarmth * decay) * 100) / 100;
+  const arousal = clamp01(aSum / wSum);
+  const flavor = flavorOf(rawWarmth, arousal);
+  const temp = warmth > 0.15 ? '暖' : warmth < -0.15 ? '冷' : '温';
+  return { warmth, flavor, label: `${temp}·${flavor}`, count: list.length };
+}
+
+/** 酸甜苦辣（+平）的判定：效价方向 × 唤醒度。 */
+export function flavorOf(valence, arousal = 0.5) {
+  const v = clamp11(valence);
+  const a = clamp01(arousal);
+  if (Math.abs(v) < 0.15) return '平';
+  if (v > 0) return '甜';                    // 正面：甜（不管强度）
+  return a >= 0.55 ? '辣' : '苦';            // 负面高唤醒=辣（气/急），低唤醒=苦（难过/遗憾）
 }
 
 /**
@@ -85,7 +156,7 @@ export function normalizeReviewPage(page, config = {}) {
  * 排序：有 at 的按时间倒序（近的在前）；无 at 的按标题稳定排序垫后。
  * @returns {{ lines: string[], used: Array, omitted: Array, chars: number, block: string }}
  */
-export function selectReviewAnchors({ pages = [], config = {}, now = Date.now() } = {}) {
+export function selectReviewAnchors({ pages = [], records = [], config = {}, now = Date.now() } = {}) {
   const cfg = normalizeReviewConfig(config);
   if (!cfg.enabled) return { lines: [], used: [], omitted: [], chars: 0, block: cfg.budgetBlock };
   const list = (Array.isArray(pages) ? pages : [])
@@ -103,8 +174,15 @@ export function selectReviewAnchors({ pages = [], config = {}, now = Date.now() 
   let chars = 0;
   for (const page of list) {
     if (used.length >= cfg.maxInjected) { omitted.push({ id: page.id, reason: 'maxInjected' }); continue; }
-    const line = `· ${page.period ? `${page.period} ` : ''}${page.title}`;
-    used.push({ id: page.id, title: page.title, line });
+    // [localpatch:anchor-affect] 带滋味：一行标题就知道这块记忆是冷是暖、什么滋味。
+    //   没成员数据就只给标题——不编造情感（宁可少一个标注，不假装有感觉）。
+    let affect = page.affect && typeof page.affect === 'object' ? page.affect : null;
+    if (!affect && cfg.showAffect) {
+      affect = summarizeReviewAffect(page, records, { now, config: cfg });
+    }
+    const tag = cfg.showAffect && affect && affect.label ? `（${affect.label}）` : '';
+    const line = `· ${page.period ? `${page.period} ` : ''}${page.title}${tag}`;
+    used.push({ id: page.id, title: page.title, line, affect: affect ?? null });
     chars += line.length + 1;
   }
   return { lines: used.map((u) => u.line), used, omitted, chars, block: cfg.budgetBlock };

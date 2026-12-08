@@ -79,3 +79,78 @@ test('端到端：整理稿 → 锚点 → 打开，正文全程没进注入', (
   assert.ok(open.text.includes('约定'), '打开才有正文');
   assert.equal(open.totalChars, body.length);
 });
+
+// ── [localpatch:anchor-affect] 锚点的冷/暖 + 酸甜苦辣 ──
+test('滋味五档：甜 / 苦 / 辣 / 平 + 冷暖判定', async () => {
+  const m = await import('../src/review-anchor.js');
+  const rec = (over = {}) => ({ id: 'm1', weight: 1, confidence: 1, eIntensity: 1, eArousal: 0.3, ...over });
+  // 甜：正面
+  assert.equal(m.flavorOf(0.8, 0.8), '甜');
+  // 苦：负面低唤醒（难过/遗憾）
+  assert.equal(m.flavorOf(-0.7, 0.2), '苦');
+  // 辣：负面高唤醒（气/急）
+  assert.equal(m.flavorOf(-0.7, 0.9), '辣');
+  // 平：几乎没有方向
+  assert.equal(m.flavorOf(0.05, 0.9), '平');
+  // 汇总：暖·甜
+  const sweet = m.summarizeReviewAffect(
+    { id: 'p1', memberIds: ['m1'] },
+    [rec({ eValencePos: 0.9, eValenceNeg: 0.05, eArousal: 0.6, at: Date.now() })],
+  );
+  assert.equal(sweet.flavor, '甜');
+  assert.equal(sweet.label, '暖·甜');
+  assert.ok(sweet.warmth > 0.5);
+  // 冷·苦
+  const bitter = m.summarizeReviewAffect(
+    { id: 'p1', memberIds: ['m1'] },
+    [rec({ eValencePos: 0, eValenceNeg: 0.8, eArousal: 0.2, at: Date.now() })],
+  );
+  assert.equal(bitter.flavor, '苦');
+  assert.equal(bitter.label, '冷·苦');
+});
+
+test('冷暖随时间变凉：同一段记忆，久远的更冷', async () => {
+  const m = await import('../src/review-anchor.js');
+  const now = Date.parse('2026-12-09T12:00:00+08:00');
+  const DAY = 86_400_000;
+  const rec = (at) => ({ id: 'm1', weight: 1, confidence: 1, eIntensity: 1, eArousal: 0.3, eValencePos: 0.8, eValenceNeg: 0, at });
+  const fresh = m.summarizeReviewAffect({ id: 'p', memberIds: ['m1'] }, [rec(now)], { now });
+  const old = m.summarizeReviewAffect({ id: 'p', memberIds: ['m1'] }, [rec(now - 200 * DAY)], { now });
+  assert.ok(fresh.warmth > old.warmth, `新的更暖（${fresh.warmth} > ${old.warmth}）`);
+  assert.ok(old.warmth > 0, '凉了但没变成冷（方向没反转）');
+});
+
+test('没有成员数据不编造滋味；关掉 showAffect 只给标题', async () => {
+  const m = await import('../src/review-anchor.js');
+  const pages = [{ id: 'p1', title: '关于边界', period: '2026-12-08', at: T0, body: '正文' }];
+  // 无 records → 无标注
+  const noData = m.selectReviewAnchors({ pages, config: { enabled: true } });
+  assert.equal(noData.lines[0], '· 2026-12-08 关于边界', '没数据就不带滋味（不假装）');
+  assert.equal(noData.used[0].affect, null);
+  // 有 records → 带滋味
+  const withData = m.selectReviewAnchors({
+    pages: [{ ...pages[0], memberIds: ['m1'] }],
+    records: [{ id: 'm1', weight: 1, confidence: 1, eIntensity: 1, eArousal: 0.3, eValencePos: 0.9, eValenceNeg: 0, at: T0 }],
+    config: { enabled: true },
+    now: T0,
+  });
+  assert.match(withData.lines[0], /（暖·甜）$/, '带滋味标注');
+  // 关掉标注
+  const off = m.selectReviewAnchors({ pages, records: [], config: { enabled: true, showAffect: false } });
+  assert.equal(off.lines[0].includes('（'), false, 'showAffect:false 只给标题');
+});
+
+test('带滋味后 100 篇锚点仍很小（不会挤记忆卡）', async () => {
+  const m = await import('../src/review-anchor.js');
+  const pages = Array.from({ length: 100 }, (_, i) => ({
+    id: `p${i}`, title: `第${i}篇整理`, period: '2026-12-08', at: T0 + i * DAY, body: '正文'.repeat(500),
+    memberIds: [`m${i}`],
+  }));
+  const records = Array.from({ length: 100 }, (_, i) => ({
+    id: `m${i}`, weight: 1, confidence: 1, eIntensity: 1, eArousal: 0.5, eValencePos: 0.8, eValenceNeg: 0.1, at: T0 + i * DAY,
+  }));
+  const r = m.selectReviewAnchors({ pages, records, config: { enabled: true }, now: T0 + 100 * DAY });
+  assert.equal(r.used.length, 12);
+  assert.ok(r.chars < 500, `12 条带滋味锚点共 ${r.chars} 字`);
+  assert.match(r.lines[0], /（.+·.+）$/, '每条都带滋味');
+});
