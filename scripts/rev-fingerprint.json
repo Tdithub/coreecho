@@ -1,10 +1,6 @@
 {
-  "rev": "20261208-v8",
-<<<<<<< HEAD
-  "at": "2026-12-08T07:19:44.461Z",
-=======
-  "at": "2026-12-08T07:55:36.869Z",
->>>>>>> 7d41ec3 (feat(stance-fusion): 三行打脸根除——融合仲裁一行说清该靠近还是退)
+  "rev": "20261208-v9",
+  "at": "2026-12-08T08:22:58.110Z",
   "files": [
     {
       "file": "core/affect.js",
@@ -16,11 +12,7 @@
     },
     {
       "file": "core/core-terminal.js",
-<<<<<<< HEAD
-      "hash": "328e4c635a4fc455"
-=======
-      "hash": "5289b725383da760"
->>>>>>> 7d41ec3 (feat(stance-fusion): 三行打脸根除——融合仲裁一行说清该靠近还是退)
+      "hash": "1d75693b7f08f1c0"
     },
     {
       "file": "core/forgetting-curve.js",
@@ -28,11 +20,7 @@
     },
     {
       "file": "core/index.js",
-<<<<<<< HEAD
-      "hash": "cbb81330cd1ebc81"
-=======
-      "hash": "6831d842bfda0149"
->>>>>>> 7d41ec3 (feat(stance-fusion): 三行打脸根除——融合仲裁一行说清该靠近还是退)
+      "hash": "ce3e8803cb761022"
     },
     {
       "file": "core/liking.js",
@@ -40,11 +28,11 @@
     },
     {
       "file": "core/memory-card.js",
-      "hash": "a932dba633da5805"
+      "hash": "1cc57810eb7a56ad"
     },
     {
       "file": "core/memory-consolidation.js",
-      "hash": "50af8ddb977a53ff"
+      "hash": "28973e1f4da9eb3b"
     },
     {
       "file": "core/memory-intent.js",
@@ -64,7 +52,7 @@
     },
     {
       "file": "core/mind-model.js",
-      "hash": "f7ad325688ca0d54"
+      "hash": "84cd5dea25c4fc62"
     },
     {
       "file": "core/mood-valence.js",
@@ -72,27 +60,27 @@
     },
     {
       "file": "core/predict-affect.js",
-      "hash": "7a48d35f2d7ed391"
+      "hash": "b97a4ab17f7e46a3"
     },
     {
       "file": "core/recall-eval.js",
-      "hash": "dc4e0670f22765bb"
+      "hash": "17accb5cf112779a"
     },
     {
       "file": "core/recall-purpose.js",
-      "hash": "5a8af31167de0700"
+      "hash": "ffdfd13bdc8b4e5f"
     },
     {
       "file": "core/recall-rerank.js",
-      "hash": "337885e207e10ebf"
+      "hash": "b5bee7e451e2c0dd"
     },
     {
       "file": "core/recall-sampling.js",
-      "hash": "3b469373f496f60f"
+      "hash": "9b5e19fa07e25554"
     },
     {
       "file": "core/schema.js",
-      "hash": "11cf9add61cfbb62"
+      "hash": "184702d79edb5591"
     },
     {
       "file": "core/spontaneity.js",
@@ -128,7 +116,7 @@
     },
     {
       "file": "core/timeline.js",
-      "hash": "f9e5f4dd71055e21"
+      "hash": "28fb3f5e929ff15d"
     },
     {
       "file": "core/vector-memory.js",
