@@ -36,6 +36,10 @@ export const DEFAULT_STAGE_CONFIG = Object.freeze({
   quantumDecayFactor: 0.8, // 量子层衰减乘子（比感时慢——只剩语义，可衰的很少）
   archiveMaxW: 0.3,     // 量子层 W < 此值 → 归档（与 memory-tier 对齐，归档不删）
   stagingCeilMult: 2.0, // 感时层重放上限 = min(weight0 × 此值, longCeil)：睡眠巩固能把 W 爬过晋升线
+  // [localpatch:stage-pending] 2026-12-08 用户拍板「降档让她参与」：掉档先挂起提议，
+  // 表态（keep/letGo）或超时才落档。超时按 from 分档——各档挂起期贴各档时间常数。
+  pendingTimeoutDays: 3,      // staging→quantum（感时尺度几天，沉下去也容易浮回）
+  pendingTimeoutLongDays: 7, // long→staging（沉默线 30 天的 1/4，给顺口救回留窗口）
   satiationInTimeline: true, // 新颖度进时间线：satiation 低（腻了）→ 出口②的天数缩短
   longCeilRatio: 0.97,  // 长期层重放上限 = wMax × 0.97
 });
@@ -59,6 +63,8 @@ export function normalizeStageConfig(input) {
     quantumDecayFactor: Math.min(1, Math.max(0.05, num(raw.quantumDecayFactor, d.quantumDecayFactor))),
     archiveMaxW: Math.max(0, Math.min(10, num(raw.archiveMaxW, d.archiveMaxW))),
     stagingCeilMult: Math.max(0.5, Math.min(10, num(raw.stagingCeilMult, d.stagingCeilMult))),
+    pendingTimeoutDays: Math.max(0.5, num(raw.pendingTimeoutDays, d.pendingTimeoutDays)),
+    pendingTimeoutLongDays: Math.max(0.5, num(raw.pendingTimeoutLongDays, d.pendingTimeoutLongDays)),
     satiationInTimeline: raw.satiationInTimeline !== false,
     longCeilRatio: Math.min(1, Math.max(0.5, num(raw.longCeilRatio, d.longCeilRatio))),
   };
@@ -130,13 +136,20 @@ export function resolveStage(record, { ageDays, now, cfg } = {}) {
   // 永久记忆（pinned/anchor/flashbulb/重要度高）恒 long，不走「没人想起」出口
   if (isPermanent(record)) return settle(from, 'long', 'permanent');
 
-  // 量子层：浮起（刚被想起 → 细节从场景文件回来）或继续衰到归档。
-  //   [localpatch:letgo-override] 最近放手的豁免：她主动 letGo 后 floatDays 窗口内
-  //   不被「最近想起过」拉回——意志动作压过被动规则（刚放下又被浮起规则捞回是违背意愿的）。
+  // 量子层：浮起（沉没之后又被想起 → 细节从场景文件回来）或继续衰到归档。
+  //   [localpatch:stage-pending] 2026-12-08 浮起改 sunkAt 口径（PC 端提议）：「沉下去之后
+  //   又被想起」（lastSeenAt > sunkAt）是语义正确的浮起判定，替代 floatDays + 刚放手豁免
+  //   的组合（豁免是打补丁）。老数据/没写 sunkAt 的回退 floatDays 判定（向后兼容）。
   if (from === 'quantum') {
-    const letGoAt = Number(record?.letGoAt) || 0;
-    const recentLetGo = letGoAt > 0 && (now ?? Date.now()) - letGoAt < c.floatDays * 86_400_000;
-    if (!recentLetGo && age <= c.floatDays) return settle(from, 'staging', 'refloated');
+    const sunkAt = Number(record?.sunkAt) || 0;
+    if (sunkAt > 0) {
+      const seenAt = Number(record?.lastSeenAt) || 0;
+      if (seenAt > sunkAt) return settle(from, 'staging', 'refloated');
+    } else {
+      const letGoAt = Number(record?.letGoAt) || 0;
+      const recentLetGo = letGoAt > 0 && (now ?? Date.now()) - letGoAt < c.floatDays * 86_400_000;
+      if (!recentLetGo && age <= c.floatDays) return settle(from, 'staging', 'refloated');
+    }
     if (w < c.archiveMaxW) return settle(from, 'archive', 'w<archiveMaxW');
     return { stage: 'quantum', reason: 'hold', changed: false, from };
   }
@@ -230,9 +243,12 @@ export function settleCardStages(card, { now = Date.now(), cfg } = {}) {
 export function demotionNotices(changed, { maxChars = 40, maxItems = 8 } = {}) {
   const notices = [];
   for (const item of changed || []) {
-    if (item.to === 'long') continue; // 晋升不是提示对象，只有往下掉才提示
+    if (item.to === 'long' && item.kind !== 'confirmed') continue; // 晋升不是提示对象
     const rec = item.record ?? {};
     notices.push({
+      // [localpatch:stage-pending] 双事件口径：proposed（挂起提议）/ confirmed（超时落档）。
+      //   a8892a9 接的 stage-demotions.jsonl 消费端只需透传 kind，按 kind 分开统计。
+      kind: item.kind ?? 'proposed',
       id: rec.id ?? null,
       gist: String(rec.gist ?? rec.text ?? '').trim().slice(0, maxChars),
       from: item.from,

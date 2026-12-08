@@ -175,17 +175,42 @@ test('flash 晋升：promotedBy=flash + W 抬到晋升线（写回逻辑）', ()
   assert.equal(r.weight, 1.6, 'W 抬到晋升线（从 1.6 起步衰减）');
 });
 
-test('沉默降级轻压 W（×0.8）：堵死掉出-晋升循环（写回逻辑）', () => {
-  // W=1.9 的长期记忆沉默 31 天 → 掉出，W 压到 1.52（<1.6 不再立刻晋升）
+test('沉默降级三段式：挂起提议 → 她没表态 → 7 天超时落档并压 W', () => {
   const card = { records: [rec({ id: 's1', weight: 1.9, stage: 'long', lastSeenAt: NOW - 31 * DAY, promotedAt: NOW - 60 * DAY })] };
-  const out = refreshMemoryStages(card, normalizeMemoryCardConfig(ON), NOW);
-  assert.equal(out.demoted, 1);
+  // 第一跳：掉档判定 → 挂起提议（不写 stage、不压 W——她还有 7 天表态窗口）
+  const t1 = refreshMemoryStages(card, normalizeMemoryCardConfig(ON), NOW);
   const r = card.records[0];
-  assert.equal(r.stage, 'staging', '沉默掉出');
-  assert.ok(r.weight < 1.6, `W 被压到 ${r.weight}（<1.6，不再立刻晋升）`);
-  // 再结算一跳：不会又晋升
-  const again = resolveStage(r, { ageDays: 31 });
-  assert.equal(again.stage, 'staging', '压 W 之后不再 ping-pong');
+  assert.equal(t1.proposed, 1, '挂起提议产生');
+  assert.equal(r.stage, 'long', '挂起期间保持原层');
+  assert.deepEqual(r.pendingDemotion, { at: NOW, from: 'long', to: 'staging', reason: 'silence' }, '提议带完整信息');
+  assert.equal(t1.notices[0].kind, 'proposed', '第一跳事件是 proposed');
+  assert.equal(r.weight, 1.9, '挂起期间不压 W');
+  // 第 3 天（staging 档超时）：还在挂——long 档要等 7 天
+  const t2 = refreshMemoryStages(card, normalizeMemoryCardConfig(ON), NOW + 3 * DAY);
+  assert.equal(t2.confirmed ?? t2.demoted, 0, 'long→staging 的挂起期是 7 天，第 3 天不落档');
+  assert.ok(r.pendingDemotion, '仍在挂起');
+  // 第 8 天：超时落档 + 压 W
+  const t3 = refreshMemoryStages(card, normalizeMemoryCardConfig(ON), NOW + 8 * DAY);
+  assert.equal(t3.demoted, 1, '超时落档');
+  assert.equal(r.stage, 'staging', '落档生效');
+  assert.ok(r.weight < 1.6, `落档压 W 到 ${r.weight}（<1.6，不再立刻晋升）`);
+  assert.ok(!r.pendingDemotion, '挂起清空');
+  assert.equal(t3.notices[0].kind, 'confirmed', '落档事件是 confirmed');
+  // 落档后不再回弹
+  assert.equal(resolveStage(r, { ageDays: 39, now: NOW + 8 * DAY }).stage, 'staging', '压 W 之后不回弹');
+});
+
+test('keep 拒绝提议：挂起被清，永不落档', () => {
+  const card = { records: [rec({ id: 's2', weight: 1.9, stage: 'long', lastSeenAt: NOW - 31 * DAY, promotedAt: NOW - 60 * DAY })] };
+  refreshMemoryStages(card, normalizeMemoryCardConfig(ON), NOW);
+  assert.ok(card.records[0].pendingDemotion, '已挂起');
+  const k = keepMemoryRecord(card, 's2', { boost: 1, now: NOW + DAY });
+  assert.equal(k.kept, true);
+  assert.ok(!card.records[0].pendingDemotion, 'keep 清掉提议');
+  // 再结算（已过超时线）：不再落档（W 被 keep 抬到线上了，也不该再判掉）
+  const t = refreshMemoryStages(card, normalizeMemoryCardConfig(ON), NOW + 10 * DAY);
+  assert.equal(t.demoted, 0, 'keep 表态后永不落档');
+  assert.equal(card.records[0].stage, 'long', '保持长期层');
 });
 
 test('normalizeStageConfig：越界钳制', () => {

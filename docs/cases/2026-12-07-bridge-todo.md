@@ -126,3 +126,20 @@ core 侧：src/outreach-cognition.js noteOutreachFeedback() + core/liking.js app
 docs/cases/2026-12-07-cognition-purpose-loop.md      认知闭环 + 目的机制接线说明
 docs/cases/2026-12-07-partner-boundary-pending.md   「主人→伙伴」待办（与伙伴边界一起做）
 ```
+
+### 3e. 降档参与闭环（2026-12-08 core 已落地，等触发侧接线）
+```text
+core 侧三段式已落地（refreshMemoryStages）：
+  掉档判定 → 不直接写 stage，写 record.pendingDemotion = { at, from, to, reason }
+  表态     → keepMemoryRecord（拒绝提议，永不落档）/ letGoMemoryRecord（确认落档）
+  超时     → 分档落档：staging→quantum 3 天 / long→staging 7 天（挂起期贴各档时间常数）
+             落档时 silence 原因仍压 W ×0.8；沉没写 sunkAt（浮起判定 = lastSeenAt > sunkAt）
+
+接口（PC 端接触发侧）：
+  · stamp.notices 每条带 kind：'proposed'（挂起提议）/ 'confirmed'（超时落档）
+    —— a8892a9 的 stage-demotions.jsonl 透传 kind 即可分开统计
+  · 攒批唤醒：每轮从 proposed 事件取 ≤5 条（用户拍板 3–5 条攒批）生成问话
+  · 她表态工具：keep_memory(id) / letgo_memory(id, mode) —— 工具面主人已点头
+  · 挂起查询：record.pendingDemotion 非空 = 有提议在等她表态
+  · keep 拒绝提议后 pendingDemotion 清空且永不落档——触发侧不用再管那条
+```

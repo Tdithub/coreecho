@@ -39,7 +39,7 @@ import { DEFAULT_ASSOC_CONFIG, normalizeAssocConfig, normalizeAssocList, buildAs
 import { DEFAULT_SCHEMA_CONFIG, normalizeSchemaConfig, normalizeSchemaList, refreshSchemas, renderSchemaBlock, filterSchemasByVisible } from './schema.js?rev=20261208-v3';
 import { DEFAULT_SATIATION, DEFAULT_PEAK_END, DEFAULT_SPACING, normalizeSatiation, normalizePeakEnd, normalizeSpacing, satiationFactor, peakEndBoost, spacingBoost, W_MAX, distinctLabelDays, applySatiationScale } from './weight-effects.js?rev=20261208-v3';
 // [localpatch:memory-stage] 分层状态机：感时→长期→归档，W 与时间线驱动升降（纯函数，写回由 refreshMemoryStages 做）。
-import { settleCardStages, demotionNotices, normalizeStageConfig, stageOf, DEFAULT_STAGE_CONFIG, MEMORY_STAGES } from './memory-stage.js?rev=20261208-v3';
+import { resolveStage, demotionNotices, normalizeStageConfig, stageOf, DEFAULT_STAGE_CONFIG, MEMORY_STAGES } from './memory-stage.js?rev=20261208-v3';
 // [localpatch:liking-feedback] 好感维度反哺（大纲 §16 v6 通路①④⑤）。
 import { DEFAULT_LIKING_CONFIG, normalizeLikingConfig, likingIndex, netOf, retrievalFactor, suppressionScale, weightDelta, recalledValence } from './liking.js?rev=20261208-v3';
 // [localpatch:forgetting-curve] W 连续值驱动的遗忘（设计文档 §4.5/§6）：2026-12-01 用户拍板接管，默认开；只接管 weight 与淡化状态
@@ -1424,6 +1424,16 @@ function normalizeRecord(item) {
     forgetState: ['active', 'fading', 'forgotten', 'unconscious'].includes(raw.forgetState) ? raw.forgetState : 'active',
     // [localpatch:memory-stage] 必须进白名单，否则读盘时被吞、下次 stageOf 又按 W 推断（satiationScale 踩过同款坑）。
     stage: ['staging', 'long', 'quantum', 'archive'].includes(raw.stage) ? raw.stage : 'staging',
+    // [localpatch:stage-pending] 降档挂起提议（她表态或超时才落档）+ 沉没时刻（浮起判定用）。
+    sunkAt: Number(raw.sunkAt) > 0 ? Number(raw.sunkAt) : 0,
+    pendingDemotion: (raw.pendingDemotion && typeof raw.pendingDemotion === 'object' && !Array.isArray(raw.pendingDemotion))
+      ? {
+        at: Number(raw.pendingDemotion.at) > 0 ? Number(raw.pendingDemotion.at) : 0,
+        from: String(raw.pendingDemotion.from ?? '').slice(0, 16),
+        to: String(raw.pendingDemotion.to ?? '').slice(0, 16),
+        reason: String(raw.pendingDemotion.reason ?? '').slice(0, 32),
+      }
+      : null,
     // [localpatch:memory-stage-keep] 主动保留记账：keepCount 整数、keepAt 数值，读盘不丢。
     keepCount: Math.max(0, Math.floor(Number(raw.keepCount) || 0)),
     keepAt: Number(raw.keepAt) > 0 ? Number(raw.keepAt) : 0,
@@ -3874,47 +3884,87 @@ export function refreshMemoryStages(card, config = {}, now = Date.now()) {
   const cfg = normalizeMemoryCardConfig(config);
   const sc = cfg.stage ?? DEFAULT_STAGE_CONFIG;
   if (sc.enabled !== true) {
-    return { changed: 0, promoted: 0, demoted: 0, notices: [], counts: null, enabled: false, skipped: true };
+    return { changed: 0, promoted: 0, proposed: 0, demoted: 0, notices: [], counts: null, enabled: false, skipped: true };
   }
-  const { changed, counts } = settleCardStages(card, { now, cfg: sc });
+  // [localpatch:stage-pending] 2026-12-08 用户拍板「降档让她参与」：掉档不再即时写，
+  //   先挂起提议（pendingDemotion），她表态（keep/letGo）或超时（分档 3/7 天）才落档。
+  //   两遍结算：① 已挂起的先判超时落档（挂起中的跳过判定，等表态）；
+  //             ② 无挂起的走 resolveStage——晋升类直接写，降档类挂起提议（不写 stage）。
+  const DAY_MS = 86_400_000;
+  const records = card?.records || [];
+  const events = [];
   let promoted = 0;
-  let demoted = 0;
-  for (const item of changed) {
-    if (item.to === 'long') {
-      promoted += 1;
-      item.record.promotedAt = now;
-      // [localpatch:stage-recalib] flash 直通一次性：打 promotedBy='flash'，一生只走一次直通车；
-      // 同时 W 抬到晋升线（突发事件值得按 longMinW 处理，从 1.6 起步衰减）。
-      if (item.reason === 'flash') {
-        item.record.promotedBy = 'flash';
-        if ((Number(item.record.weight) || 0) < sc.longMinW) {
-          item.record.weight = Math.round(sc.longMinW * 1000) / 1000;
-        }
-      } else if (item.reason !== 'permanent') {
-        item.record.promotedBy = item.reason;
-      }
-    } else if (item.to === 'staging') {
-      demoted += 1;
-      delete item.record.promotedAt;
-      delete item.record.promotedBy;
-      // [localpatch:stage-recalib] 沉默降级同时轻压 W（×silenceDecay）：降级即降权。
-      //   只降 stage 不降 W 会让规则下一跳又把它拉回来（W≥longMinW 又晋升 → silence 又
-      //   掉出 → 无限循环）；压过掉出线之后它要靠被想起/重放重新爬升。
-      if (item.reason === 'silence') {
-        const w = Number(item.record.weight) || 0;
-        const pressed = Math.round(w * (Number(sc.silenceDecay) || 0.8) * 1000) / 1000;
-        if (pressed < w) item.record.weight = pressed;
-      }
+  let proposed = 0;
+  let confirmed = 0;
+  // ① 已挂起：超时落档
+  for (const record of records) {
+    const pend = record?.pendingDemotion;
+    if (!pend) continue;
+    const timeoutDays = pend.from === 'long' ? sc.pendingTimeoutLongDays : sc.pendingTimeoutDays;
+    if (now - (Number(pend.at) || 0) < timeoutDays * DAY_MS) continue; // 未超时：等表态
+    record.stage = pend.to;
+    if (pend.to === 'staging') { delete record.promotedAt; delete record.promotedBy; }
+    if (pend.to === 'quantum') record.sunkAt = now; // 沉没时刻：之后被想起（lastSeenAt>sunkAt）才浮回
+    // 落档时压 W（silence 原因）：挂起期间衰减小步走，落档仍压一次防「落回感时又立刻晋升」。
+    if (pend.reason === 'silence') {
+      const w = Number(record.weight) || 0;
+      const pressed = Math.round(w * (Number(sc.silenceDecay) || 0.8) * 1000) / 1000;
+      if (pressed < w) record.weight = pressed;
     }
-    item.record.stage = item.to;
+    delete record.pendingDemotion;
+    confirmed += 1;
+    events.push({ kind: 'confirmed', record, from: pend.from, to: pend.to, reason: pend.reason });
   }
-  // [localpatch:memory-stage-notice] 掉层提示：只在掉出的那一跳产生，供认知层决定要不要主动保留。
-  const notices = demotionNotices(changed);
+  // ② 无挂起的：正常结算（晋升直写 / 降档挂提议）
+  for (const record of records) {
+    if (record?.pendingDemotion) continue;
+    const r = resolveStage(record, { now, cfg: sc });
+    if (!r.changed) continue;
+    if (r.stage === 'long' || r.reason === 'refloated') {
+      // 晋升/浮起直接写：浮起是被想起触发的响应，不是降权决策，不需要她表态。
+      promoted += 1;
+      if (r.stage === 'long') {
+        record.promotedAt = now;
+        // [localpatch:stage-recalib] flash 直通一次性：promotedBy='flash'，一生只走一次直通车；W 抬到晋升线。
+        if (r.reason === 'flash') {
+          record.promotedBy = 'flash';
+          if ((Number(record.weight) || 0) < sc.longMinW) record.weight = Math.round(sc.longMinW * 1000) / 1000;
+        } else if (r.reason !== 'permanent') {
+          record.promotedBy = r.reason;
+        }
+      } else {
+        delete record.sunkAt; // 浮回感时：沉没时刻不再有意义
+      }
+      record.stage = r.stage;
+    } else {
+      // 降档 → 挂起提议：不写 stage，保持原层；她可以 keep 拒绝、letGo 确认、沉默超时落档。
+      proposed += 1;
+      record.pendingDemotion = {
+        at: now,
+        from: r.from,
+        to: r.stage,
+        reason: r.reason,
+      };
+      events.push({ kind: 'proposed', record, from: r.from, to: r.stage, reason: r.reason });
+    }
+  }
+  const notices = demotionNotices(events);
+  const counts = { staging: 0, long: 0, quantum: 0, archive: 0 };
   // 顺带把没变的记录补上 stage 字段（老数据首次开启时落盘，之后不再每跳写）
-  for (const record of card?.records || []) {
+  for (const record of records) {
     if (!MEMORY_STAGES.includes(String(record?.stage ?? ''))) record.stage = stageOf(record);
+    counts[record.stage] += 1;
   }
-  return { changed: changed.length, promoted, demoted, notices, counts, enabled: true, skipped: false };
+  return {
+    changed: promoted + proposed + confirmed,
+    promoted,
+    proposed,
+    demoted: confirmed,
+    notices,
+    counts,
+    enabled: true,
+    skipped: false,
+  };
 }
 
 /**
@@ -3939,6 +3989,10 @@ export function keepMemoryRecord(card, recordId, { boost = 1, now = Date.now() }
   rec.lastSeenAt = now;
   rec.keepCount = (Number(rec.keepCount) || 0) + 1;
   rec.keepAt = now;
+  // [localpatch:stage-pending] keep = 拒绝降档提议：挂起清掉，落档永不发生；
+  // sunkAt 同清（浮回感时后沉没时刻不再有意义）。
+  delete rec.pendingDemotion;
+  delete rec.sunkAt;
   const from = stageOf(rec);
   if (from === 'quantum') rec.stage = 'staging'; // 主动想起来 → 细节浮回感时
   return { kept: true, id, from, to: rec.stage, weight: wNow, keepCount: rec.keepCount };
@@ -3978,6 +4032,7 @@ export function letGoMemoryRecord(card, recordId, { mode = 'down', now = Date.no
     return { letGo: true, id, mode, from, to: rec.stage, note: 'suppressed' };
   }
   // down：降一档 + 压 W 到该档稳态区（下一跳不会被规则推回）。
+  //   [localpatch:stage-pending] letGo = 她的明确表态：降档提议直接确认落档，不等超时。
   const press = (limit) => {
     const w = Number(rec.weight) || 0;
     if (w > limit) rec.weight = Math.round(limit * 1000) / 1000;
@@ -3990,10 +4045,12 @@ export function letGoMemoryRecord(card, recordId, { mode = 'down', now = Date.no
     // staging → quantum：压到沉没线以下但归档线以上（0.8−0.1=0.7），沉入量子稳态区
     press(Math.max(sc.archiveMaxW + 0.1, sc.sinkW - 0.1));
     rec.stage = 'quantum';
+    rec.sunkAt = now; // 沉没时刻：之后被想起（lastSeenAt > sunkAt）才浮回
   } else {
     // quantum → archive：第四档就是归档
     rec.stage = 'archive';
   }
+  delete rec.pendingDemotion; // 表态落档，挂起提议清掉
   return { letGo: true, id, mode, from, to: rec.stage, note: 'down-one' };
 }
 
