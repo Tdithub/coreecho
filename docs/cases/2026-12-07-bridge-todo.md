@@ -67,6 +67,15 @@ bridge 接线：cooled/rejected 结算时调 → addMemoryRecord ingest（走正
   · 频控归 bridge：同 topic 一天最多一条（inbox 去重纪律已有）
 ```
 
+### 3d-2. 「再看看」延长窗口（2026-12-08 备用，未接线）
+```text
+postponeDemotion(card, id, { days:3 })：挂起的降档提议 at 往后推 N 天。
+接线点：bridge handleReply 识别「再看看/让我想想」类回复 → 调用。
+钳上限 2 次（postponeCount 白名单持久化）——总得表态或让超时落档。
+启用条件：真机攒批问话的回复分布里「再看看」高频出现时再接；
+  3d（memory-intent）是同一条 handleReply 的另一个分支，可一起接。
+```
+
 ### 3f. ⚠ test-memory-card-throttle 跨日伪报变更（2026-12-08 二分定位，待 PC 端修）
 ```text
 现象：跨日跳 crossDay.changed=true，期望 false（跨日只应刷日期渲染，不算内容变更）。

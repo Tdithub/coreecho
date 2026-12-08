@@ -8,7 +8,7 @@ import {
   effectiveAgeDays, resolveStage, replayCeilingFor, settleCardStages, demotionNotices, stageInventory, pendingDemotions,
 } from '../src/memory-stage.js';
 import { decayWeight } from '../src/forgetting-curve.js';
-import { createEmptyCard, addMemoryRecord, refreshMemoryStages, refreshForgetting, normalizeMemoryCardConfig, keepMemoryRecord, letGoMemoryRecord } from '../src/memory-card.js';
+import { createEmptyCard, addMemoryRecord, refreshMemoryStages, refreshForgetting, normalizeMemoryCardConfig, keepMemoryRecord, letGoMemoryRecord, postponeDemotion } from '../src/memory-card.js';
 import { sleepConsolidate } from '../src/memory-consolidation.js';
 
 const DAY = 86_400_000;
@@ -428,4 +428,34 @@ test('点火钉子：ISO 时间戳全链路 + 同批记录连续跳只许一批�
   const after = refreshMemoryStages(card, cfg, NOW2 + 3 * DAY + 120_000);
   assert.equal(after.notices.length + after.promoted, 0, '落档后不再翻');
   for (const r of card.records) assert.equal(r.stage, 'quantum', '沉没稳定');
+});
+
+test('postponeDemotion：「再看看」延长窗口一次，上限 2 次（备用，未接线）', () => {
+  const DAY_MS = 86_400_000;
+  const card = { records: [rec({ id: 'pp', weight: 0.5, stage: 'staging', lastSeenAt: NOW - 5 * DAY, createdAt: NOW - 5 * DAY })] };
+  const cfg = normalizeMemoryCardConfig(ON);
+  refreshMemoryStages(card, cfg, NOW);
+  assert.ok(card.records[0].pendingDemotion, '已挂起');
+  // 第 1 次「再看看」：窗口 +3 天
+  const r1 = postponeDemotion(card, 'pp', { days: 3, now: NOW + DAY });
+  assert.equal(r1.postponed, true);
+  // 原本第 4 天（staging 档 3 天超时）该落档——推迟后不落
+  const t4 = refreshMemoryStages(card, cfg, NOW + 4 * DAY);
+  assert.equal(t4.demoted, 0, '推迟后原超时点不落档');
+  assert.ok(card.records[0].pendingDemotion, '仍在挂起');
+  // 第 7 天（推迟后的超时点）落档
+  const t7 = refreshMemoryStages(card, cfg, NOW + 7 * DAY + 60_000);
+  assert.equal(t7.demoted, 1, '推迟后的超时点正常落档');
+  // 没挂起 / 不存在：不炸
+  assert.equal(postponeDemotion(card, 'pp').note, 'no-pending');
+  assert.equal(postponeDemotion(card, 'nope').postponed, false);
+  // 上限：重新挂起一条，连续推 3 次只成功 2 次
+  const card2 = { records: [rec({ id: 'p3', weight: 0.5, stage: 'staging', lastSeenAt: NOW - 5 * DAY, createdAt: NOW - 5 * DAY })] };
+  refreshMemoryStages(card2, cfg, NOW);
+  assert.equal(postponeDemotion(card2, 'p3', { days: 3, now: NOW }).postponed, true, '第 1 次推');
+  assert.equal(postponeDemotion(card2, 'p3', { days: 3, now: NOW }).postponed, true, '第 2 次推');
+  const r3 = postponeDemotion(card2, 'p3', { days: 3, now: NOW });
+  assert.equal(r3.postponed, false, '第 3 次不再推——总得表态或让超时落档');
+  assert.equal(r3.note, 'limit-reached');
+  assert.equal(card2.records[0].postponeCount, 2, '记账钳 2');
 });

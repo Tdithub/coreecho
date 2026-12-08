@@ -325,3 +325,13 @@ export function stageInventory(card, { stage = 'long', maxItems = 20, maxChars =
   items.sort((a, b) => b.weight - a.weight);
   return items;
 }
+
+/**
+ * [localpatch:stage-postpone] 「再看看」= 延长一次表态窗口（2026-12-08 备用，未接线）：
+ * 挂起的降档提议把 at 往后推 days 天——她想再想想就给时间，但 postponeCount 钳上限 2 次，
+ * 第三次「再看看」不再推（总得表态或让超时落档）。真机攒批问话的回复分布里
+ * 「再看看」高频出现时再接线（bridge handleReply → 此函数）。
+ */
+export function postponeLimitOf(cfg) {
+  return 2;
+}

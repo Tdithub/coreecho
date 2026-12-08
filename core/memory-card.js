@@ -1434,6 +1434,9 @@ function normalizeRecord(item) {
         reason: String(raw.pendingDemotion.reason ?? '').slice(0, 32),
       }
       : null,
+    // [localpatch:stage-postpone] 「再看看」记账：postponeCount 钳 0~2、postponeAt 数值。
+    postponeCount: clampInt(raw.postponeCount, 0, 0, 2),
+    postponeAt: Number(raw.postponeAt) > 0 ? Number(raw.postponeAt) : 0,
     // [localpatch:memory-stage-keep] 主动保留记账：keepCount 整数、keepAt 数值，读盘不丢。
     keepCount: Math.max(0, Math.floor(Number(raw.keepCount) || 0)),
     keepAt: Number(raw.keepAt) > 0 ? Number(raw.keepAt) : 0,
@@ -4019,6 +4022,32 @@ export function keepMemoryRecord(card, recordId, { boost = 1, now = Date.now() }
  * （淘汰是系统行为，放手是她的意志）。
  * @returns {{ letGo: boolean, id, mode, from, to?, note }}
  */
+/**
+ * [localpatch:stage-postpone] 「再看看」= 延长一次表态窗口（2026-12-08 备用，未接线）。
+ * 挂起的降档提议把 at 往后推 days 天（默认 3）：她想再想想就给时间；
+ * 但 postponeCount 钳上限 2——第三次「再看看」不再推，总得表态或让超时落档。
+ * 接线点：bridge handleReply 识别「再看看」类回复 → 调本函数；
+ * 真机攒批问话的回复分布里高频出现时再启用（todo 3d-2）。
+ * @returns {{ postponed: boolean, id, daysLeft, note }}
+ */
+export function postponeDemotion(card, recordId, { days = 3, now = Date.now() } = {}) {
+  const id = recordId ?? null;
+  const rec = (card?.records || []).find((r) => r?.id === id) ?? null;
+  if (!rec || !rec.pendingDemotion) return { postponed: false, id, daysLeft: 0, note: 'no-pending' };
+  const postponeCount = Math.max(0, Math.floor(Number(rec.postponeCount) || 0));
+  if (postponeCount >= 2) {
+    return { postponed: false, id, daysLeft: 0, note: 'limit-reached' };
+  }
+  const push = Math.min(30, Math.max(0.5, Number(days) || 3)) * 86_400_000;
+  // 从当前 at 往后推（不是从 now）：挂起早期就说「再看看」，窗口整体顺延；
+  rec.pendingDemotion.at = Math.round((Number(rec.pendingDemotion.at) || now) + push);
+  rec.postponeCount = postponeCount + 1;
+  rec.postponeAt = now;
+  const timeoutDays = rec.pendingDemotion.from === 'long' ? DEFAULT_STAGE_CONFIG.pendingTimeoutLongDays : DEFAULT_STAGE_CONFIG.pendingTimeoutDays;
+  const daysLeft = Math.round(Math.max(0, timeoutDays + (postponeCount + 1) * Math.min(30, Math.max(0.5, Number(days) || 3))) * 10) / 10;
+  return { postponed: true, id, daysLeft, note: 'postponed' };
+}
+
 export function letGoMemoryRecord(card, recordId, { mode = 'down', now = Date.now() } = {}) {
   const id = recordId ?? null;
   const rec = (card?.records || []).find((r) => r?.id === id) ?? null;
