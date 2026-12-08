@@ -17,6 +17,27 @@
 
 ## 待发布
 
+## 批次 2026-12-08 17:01 · stage-sort：注入排序按分层优先（另一会话）
+
+- 覆盖提交：`8aa24c5`（rev v9→v10 全仓 bump 一并在这笔）
+- 建议版本：**patch**（用户可见：记忆卡注入顺序变了——重点在前、近事次之、模糊靠后）
+- case：**这笔没有新增 case 文件**（只加了 `scripts/test-memory-stage.mjs` 的断言）；发布前建议补一条
+- 改了什么：`core/memory-card.js` 的 `depthCompare` 改成
+  `pinned → stage(long>staging>quantum>archive) → W(Δ≥0.05) → clarity → raw importance → 最近被想起`，
+  时间只在同层同权重时 tiebreak；老数据无 stage 按 W≥1.6 推断（与 `stageOf` 同口径）。
+- 验证（提交时）：`test-memory-stage` 28/28；全量审计 292/319
+
+## 批次 2026-12-08 17:13 · conversation-end：收尾判定（另一会话）
+
+- 覆盖提交：`018ce02`（rev v10→v11）
+- 建议版本：**patch**（core 侧行为已变；**bridge 侧接线尚未做，见下**）
+- case：`docs/cases/2026-12-07-bridge-todo.md` 的 3h 条
+- 改了什么：`core/wake-rhythm.js` 新增 `detectConversationClose(text)` 与
+  `judgeRest({ text, rejectedStreak })`——明确收尾 / 连续被拒 ≥2 → `observeMs=0`；其余保持 300000。
+- ⚠️ 未完成：bridge 渲染【沉睡前强制等待】仍写死 300000，**没有消费 judgeRest**
+  （全仓 grep `judgeRest` 只命中 core、测试、todo）。发布前需要决定：要么接上，要么明确这笔只发 core 半截。
+- 验证（提交时）：`test-attend-gate` 18/18；全量审计 292/319
+
 ## 批次 2026-12-08 17:24 · stance-fusion：三行打脸根除（core 融合仲裁 + PC 认知块收口）
 
 - 覆盖提交：`13e0fde`（core `composeInnerStance` 融合仲裁）、`0df7500`（rev 撞名消歧）、`e423fb3`（PC 接线：认知块结论让位）
