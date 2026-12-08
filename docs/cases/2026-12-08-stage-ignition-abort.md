@@ -102,3 +102,43 @@ node scripts/test-audit.mjs                                              # 303/3
 **遗留的守卫缺口**：`test-core-rev-sync` 只查「全仓 rev 同值」，查不出「core 代码变了 rev 没变」。
 建议加一条 git 口径的检查：若 `git diff --name-only <rev提交>..HEAD` 命中 `core/*.js` 而 rev 未变，
 则报错。否则这类「改了不生效」会以「灵异抖动」的形式再出现一次。
+
+## 九、12:42 补证：插件是新的、core 是旧的（rev 缓存分裂）
+
+对运行中的插件做版本指纹（只读 POST）：
+
+```text
+{action:"keep", id:"__nope__"}  -> 400 MEMORY_NOT_FOUND     ← 12-07 22:50 的分支在
+{action:"pending"}              -> 200 {ok:true,items:[]}   ← 10:xx 的查询分支在
+{action:"__bogus__"}            -> 400 未知 action           ← 新版的拒绝逻辑在
+```
+
+结论：**插件自己的 lib 是新的，被它 import 的 core 模块实例是旧的**。这排除了「整个插件没加载新代码」，
+坐实了 `?rev=` 缓存分裂——插件在 10:xx 加载时用的 rev（v3/v2）早已把旧 core 缓存住了，
+之后 rev 升到 v4、v5 也没有触发重载。
+
+## 十、热重载不存在：必须重启 DSH
+
+`plugin_manager set_plugin include:coreecho`（关→开各一次）返回：
+
+```json
+{"stage":"enable","enabled":false,"changed":true,
+ "application":"restart-required","restartReason":"unmanaged-plugin"}
+```
+
+即：配置改了，但要 DSH 重启才生效——coreecho 走的是 profile include，不在可热管的插件表里。
+**本次没有重启**（重启会中断当前会话），所以：
+
+- 现状：`memoryCard.stage.enabled=false`、rev=`20261208-v5`（已推送 `bd21ed2`）、宿主仍跑旧 core。
+- 重启 DSH 后的验收（一条命令，6 跳≈6 分钟）：
+
+```powershell
+# 1) 在 config.json 置 memoryCard.stage.enabled=true
+# 2) 等 6 跳后看：第一跳应是 5 条 proposed，之后 0 增长
+$d="$env:USERPROFILE\.dsh\surfcore\characters\char-mw5te5m9\memory\stage-demotions.jsonl"
+(Get-Content $d | Measure-Object -Line).Lines
+Get-Content $d -Tail 5
+# 判据：新增行 kind 全是 proposed；连续两跳行数不变；卡里记录带 pendingDemotion
+```
+
+- 还有一条：桥接进程也要重启才能加载 `src/bridge/stage-pending.js`（3e 的「问她」在这一侧）。
