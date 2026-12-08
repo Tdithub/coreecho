@@ -684,3 +684,19 @@ test('cooled：normalizePurposeState 持久化 coolStreak/lastCoolAt', () => {
   assert.equal(st.lastCoolAt, NOW);
   assert.equal(normalizePurposeState({ coolStreak: 99 }).coolStreak, 9, '钳到 9');
 });
+
+test('cooled：排程走冷落退避，不是 15 分钟投递重试', () => {
+  const config = { ...DEFAULT_PURPOSE_CONFIG, gapMinMs: 100 * 60 * 1000, gapMaxMs: 100 * 60 * 1000 };
+  const s = createPurposeState(NOW);
+  s.attempts = 1; // 已投递过：被晾不是「没送到」
+  applyPurposeOutcome(s, { now: NOW, config, outcome: 'cooled', planned: { text: '想聊聊' }, random: () => 0 });
+  assert.equal(s.coolStreak, 1);
+  assert.ok(s.nextFireAt > NOW + config.retryMs,
+    `被晾要退避（${Math.round((s.nextFireAt - NOW) / 60000)} 分钟），不能 15 分钟就再来`);
+  assert.ok(s.nextFireAt >= NOW + config.gapMinMs, '至少等一个正常间隔');
+  // 投递失败仍走重试，不能被这条改动拖慢
+  const f = createPurposeState(NOW);
+  f.attempts = 1;
+  applyPurposeOutcome(f, { now: NOW, config, outcome: 'failed', planned: { text: '想聊聊' } });
+  assert.equal(f.nextFireAt, NOW + config.retryMs);
+});

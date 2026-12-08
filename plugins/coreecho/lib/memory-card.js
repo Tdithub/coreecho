@@ -16,29 +16,29 @@ import path from 'node:path';
 import { BACKUP_DIR, QQ_CONFIG, QQ_STATE_DIR, STATE_DIR, maskPath } from './paths.js';
 import {
   activeMemoryPaths, activePlatformStateDir,
-} from '../../../src/character-persona.js?rev=20261208-v15';
+} from '../../../src/character-persona.js?rev=20261208-v16';
 // [localpatch:self-model] 伙伴「自我」shadow：tick 里算一份（只算不注入），落观测行看「她对自己的认知」。
-import { buildSelfModel } from '../../../src/self-model.js?rev=20261208-v15';
+import { buildSelfModel } from '../../../src/self-model.js?rev=20261208-v16';
 import { backupFile, listBackups, readJson, readUnified, writeJsonAtomic, writeTextAtomic } from './store.js';
 import {
-  DEFAULT_MEMORY_CARD_CONFIG, addManualMemory, archiveDecayedToFull, clearFirstMeeting,
+  DEFAULT_MEMORY_CARD_CONFIG, addManualMemory, addMemoryRecord, archiveDecayedToFull, clearFirstMeeting,
   compactMemoryCard, createEmptyCard, designateFirstMeeting, fullMemoryCardStatus, loadMemoryCard,
   markOwnerNotified, memoryCardStatus, mergeMemories, normalizeMemoryCardConfig,
   readAllFullRecords, recallFullMemory, refreshInitialState, renderFullMemoryCard, renderMemoryCard,
   saveFullMemoryCard, saveMemoryCardOutputs, shouldNotifyOwner,
-} from '../../../core/index.js?rev=20261208-v15';
-import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.js?rev=20261208-v15';
-import { readMoodValence } from '../../../core/index.js?rev=20261208-v15';
-import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261208-v15';
-import { mineUserEntries } from '../../../src/user-model-miner.js?rev=20261208-v15';
-import { diaryImpulse, diaryPromptHint } from '../../../src/diary.js?rev=20261208-v15';
-import { emergencyState } from '../../../src/emergency-switch.js?rev=20261208-v15';
-import { recentDegradations } from '../../../src/degradation-log.js?rev=20261208-v15';
-import { orchestrateMemory, securityRecordFilter, tierRecordFilter } from '../../../src/memory-orchestration.js?rev=20261208-v15';
+} from '../../../core/index.js?rev=20261208-v16';
+import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.js?rev=20261208-v16';
+import { readMoodValence } from '../../../core/index.js?rev=20261208-v16';
+import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261208-v16';
+import { mineUserEntries } from '../../../src/user-model-miner.js?rev=20261208-v16';
+import { diaryImpulse, diaryPromptHint } from '../../../src/diary.js?rev=20261208-v16';
+import { emergencyState } from '../../../src/emergency-switch.js?rev=20261208-v16';
+import { recentDegradations } from '../../../src/degradation-log.js?rev=20261208-v16';
+import { orchestrateMemory, securityRecordFilter, tierRecordFilter } from '../../../src/memory-orchestration.js?rev=20261208-v16';
 // [localpatch:memory-stage-keep] 记忆自主权（keep / letGo）与分层盘点：一律走 core/index.js 门面
 // （直连 src/memory-*.js 会被 test-core-rev-sync 判为跨层裸 import）。
-import { keepMemoryRecord, letGoMemoryRecord, postponeDemotion } from '../../../core/index.js?rev=20261208-v15';
-import { stageInventory, stageOf, pendingDemotions } from '../../../core/index.js?rev=20261208-v15';
+import { keepMemoryRecord, letGoMemoryRecord, postponeDemotion } from '../../../core/index.js?rev=20261208-v16';
+import { stageInventory, stageOf, pendingDemotions } from '../../../core/index.js?rev=20261208-v16';
 import { createCoreRuntime } from '../../../runtime/index.js';
 import { DSH_HOME } from './paths.js';
 
@@ -1006,6 +1006,20 @@ export function applyMemoryCardAction(action, payload = {}, { config = memoryCar
         tags: Array.isArray(payload.tags) ? payload.tags : [],
       }, config, now);
       if (!result.added) return { ok: false, error: '内容为空或重复' };
+      changed = true;
+    } else if (action === 'ingest-record') {
+      // [localpatch:purpose-cooled-link] 3g-3：桥接送来一条「已经算好情绪」的记录，走正式入库口径。
+      // 与 add 的区别：不算手工添加、不重判情绪（input.emotion 由调用方按规则给），
+      // 去重按 sourceId —— 同一话题一天只沉淀一条，重复只刷新 lastSeenAt。
+      const record = payload?.record && typeof payload.record === 'object' ? payload.record : null;
+      if (!record || !String(record.text ?? '').trim()) return { ok: false, error: '记录为空' };
+      const result = addMemoryRecord(card, record, config, now);
+      if (!result.record) return { ok: true, added: false, skipped: String(result.skipped ?? '') };
+      outcome = {
+        added: result.added === true,
+        deduped: result.added === false,
+        recordId: result.record.id ?? null,
+      };
       changed = true;
     } else if (action === 'set-first-meet') {
       // 归档已在方法开头做过：多选合并时原记录可以从衰减卡安全移除。

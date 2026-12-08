@@ -17,6 +17,27 @@
 
 ## 待发布
 
+## 批次 2026-12-08 21:00 · purpose-cooled：被晾判定三件套接线（排程/好感/记忆）
+
+- 覆盖提交：本轮提交（rev v15→v16 全仓 bump 一并在这笔）
+- 建议版本：**patch**（用户可见：主动搭话被晾后不再 15 分钟机械重试，会退避、好感轻伤、并把「这话题聊不动」沉淀成记忆）
+- case：`docs/cases/2026-12-07-bridge-todo.md` 的 3g / 3g-2 / 3g-3（已标 ✅ 已接线）
+- 改了什么：
+  1. `src/bridge.js` 新增「被晾」观察窗：发出第一条后 30 分钟内 —— 无回应 → `cooled('silent')`；
+     主人只回单字敷衍（嗯/哦/好/行/ok/收到/1/666/哈哈…）→ `cooled('owner-dismissive')`；
+     其余任何回应（含图片/表情）算理睬。判定在入站 `isOwner && kind==='private'` 处，早于 `recordMemoryInboxEvent`。
+  2. 结算时 `applyPurposeOutcome(outcome:'cooled')` + `noteOutreachFeedback(cooledFeedbackRecord(...))` + 记忆沉淀。
+  3. `runPurposeOnce` 认知块 V_cur 由 `[pos,neg]` 数组改为标量 `moodV − frustrationOf(coolStreak)`
+     （**修复**：旧写法 `Number(数组)===NaN→0`，心境从未进过决策）。
+  4. `src/purpose-engine.js`：`applyPurposeOutcome` 尾部 cooled 原先误落进 15 分钟 retry，改走 `planNextFire` 冷落退避。
+  5. `core/index.js` 导出 `addMemoryRecord`；`plugins/coreecho/lib/memory-card.js` 新增 `action==='ingest-record'`；
+     桥接以 `sourceId = purpose-cooled:<日>:<topic>` 入库，天然做到同话题一天一条（findDuplicate 去重）。
+- 未做：`rejected` 的规则判定（目前只沉淀 cooled）；「回复延迟超阈值」不做分级，与「窗内没回」同口径。
+- 生效：**需重启 DSH 宿主 + 重载插件**（插件侧改动，无热重载，PITFALLS #161）；再重启桥接。
+- 验证：`test-purpose-engine` 21/0；`test-purpose-wiring` OK（含 3 条新用例）；`test-outreach-cognition` 5/0；
+  `test-memory-card` / `-wiring` / `test-blacklist` 全绿；`test-core-rev-sync` 通过；全量审计 **309/323，0 failed，13 跳过**。
+- 回滚：`git revert <本轮提交>`；状态字段（coolStreak/cooledCheck）缺省 0/null，向后兼容。
+
 ## 批次 2026-12-08 17:01 · stage-sort：注入排序按分层优先（另一会话）
 
 - 覆盖提交：`8aa24c5`（rev v9→v10 全仓 bump 一并在这笔）

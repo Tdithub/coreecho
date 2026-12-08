@@ -499,11 +499,14 @@ export function applyPurposeOutcome(state, {
     confidence: goal?.confidence ?? planned?.confidence ?? null,
   });
 
-  const retry = state.lastOutcome !== 'sent' && state.lastOutcome !== 'silent'
+  // [localpatch:purpose-cooled-link] cooled 不走进「投递重试」：消息已经送到了，15 分钟后再来一次
+  // 只会更烦。被晾要走 planNextFire 的冷落退避（coolStreak ×(1+0.5×streak)，封顶 4 倍）——
+  // 之前这里没传 coolStreak，退避在真实排程上从未生效过。
+  const retry = (state.lastOutcome === 'failed' || state.lastOutcome === 'delivery-failed' || state.lastOutcome === 'interrupted')
     && Number(state.attempts) < Number(config.maxAttempts);
   state.nextFireAt = retry
     ? now + Math.max(MINUTE, Number(config.retryMs) || DEFAULT_PURPOSE_CONFIG.retryMs)
-    : planNextFire({ now, config, lastRunAt: now, countToday: state.countToday, random });
+    : planNextFire({ now, config, lastRunAt: now, countToday: state.countToday, coolStreak: state.coolStreak, random });
   prunePurposeState(state, { now, config });
   return state;
 }

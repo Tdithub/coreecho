@@ -159,8 +159,58 @@ await test('反馈入口接在主人回应上：源码里必须真的调 settleO
   assert.match(src, /if \(isOwner && kind === 'private'\) settleOutreachFeedback\(text\);/,
     '主人私聊回应 → 算好感 delta 的那一行不能丢');
   assert.match(src, /noteOutreachFeedback\(pending\.cognition,/, '必须把认知快照喂给 noteOutreachFeedback');
-  assert.match(src, /import \{ cognizeOutreach, noteOutreachFeedback \} from '\.\/outreach-cognition\.js\?rev=/,
+  assert.match(src, /import \{ cognizeOutreach, cooledFeedbackRecord, frustrationOf, noteOutreachFeedback \} from '\.\/outreach-cognition\.js\?rev=/,
     'import 必须带 rev（VM harness 靠它剥 import，裸写会被 rev-sync 判 drift）');
+});
+
+// ── [localpatch:purpose-cooled-wire] 3g：被晾三件套（规则判定 / 好感轻伤 / 沉淀记忆）──
+const ownerPrivateEvent = (text) => ({
+  post_type: 'message', message_type: 'private', user_id: 123, self_id: 1, message_id: 3000 + text.length,
+  sender: { user_id: 123, nickname: '主人' },
+  message: [{ type: 'text', data: { text } }],
+});
+
+await test('被晾：主人单字敷衍 → cooled，连冷 +1，排程走退避而不是 15 分钟重试', async (h) => {
+  seedOwner(h);
+  const r = await h.runPurpose({ force: true });
+  assert.equal(r.ok, true);
+  const sid = h.state.sessions['private:123'];
+  h.notePurposeOutbound('private:123', ['主人，明天面试的事……']);
+  h.notePurposeTurnEnded(sid, { reason: { kind: 'completed' }, text: '' }, true);
+  assert.equal(h.purposeState.lastOutcome, 'sent');
+  assert.equal(h.purposeState.coolStreak, 0);
+
+  await h.handleIncoming('private', '123', ownerPrivateEvent('哦'), h.cfg);
+
+  assert.equal(h.purposeState.lastOutcome, 'cooled', '单字敷衍算被晾');
+  assert.equal(h.purposeState.coolStreak, 1, '冷落连击 +1');
+  assert.ok(h.purposeState.nextFireAt > Date.now() + h.cfg.purpose.retryMs,
+    `排程必须退避（${Math.round((h.purposeState.nextFireAt - Date.now()) / 60000)} 分钟），不能 15 分钟又来`);
+  assert.equal(h.purposeState.history.at(-1).outcome, 'cooled', '历史里要能复盘这次被晾');
+});
+
+await test('被晾：有内容的回应 → 不判冷（连击保持清零）', async (h) => {
+  seedOwner(h);
+  await h.runPurpose({ force: true });
+  const sid = h.state.sessions['private:123'];
+  h.notePurposeOutbound('private:123', ['主人，明天面试的事……']);
+  h.notePurposeTurnEnded(sid, { reason: { kind: 'completed' }, text: '' }, true);
+
+  await h.handleIncoming('private', '123', ownerPrivateEvent('我在呢，刚忙完，面试有点慌'), h.cfg);
+
+  assert.equal(h.purposeState.lastOutcome, 'sent', '理睬了就不该改判冷落');
+  assert.equal(h.purposeState.coolStreak, 0);
+});
+
+await test('被晾：写卡走正式入库口子（ingest-record 接在插件动作上）', async () => {
+  const src = fs.readFileSync(path.join(ROOT, 'src/bridge.js'), 'utf8');
+  const plugin = fs.readFileSync(path.join(ROOT, 'plugins/coreecho/lib/memory-card.js'), 'utf8');
+  assert.match(src, /callPluginMemoryAction\('ingest-record'/, '桥接要调 ingest-record');
+  assert.match(src, /purposeMemoryRecord\(\{ outcome: 'cooled'/, '记忆条目出自 purposeMemoryRecord');
+  assert.match(src, /frustrationOf\(purposeState\.coolStreak\)/, '3g-A：挫败感要压 V_cur');
+  assert.match(src, /cooledFeedbackRecord\(\{ now, coolStreak: streak, topic \}\)/, '3g-B：好感轻伤');
+  assert.match(plugin, /action === 'ingest-record'/, '插件侧要真的接住 ingest-record');
+  assert.match(plugin, /addMemoryRecord\(card, record, config, now\)/, '入库必须走 addMemoryRecord，不另造捷径');
 });
 
 console.log(`\n${failures ? 'FAILED' : 'OK'}（purpose wiring）`);

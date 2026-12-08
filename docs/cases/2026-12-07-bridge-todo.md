@@ -34,37 +34,55 @@ core 侧：src/outreach-cognition.js cognizeOutreach()
       ③ keep 的触发建议走终端（processTerminal 上下文），不要在维护器里自动 keep
 ```
 
-### 3g. 目的系统负反馈：cooled 判定接线（2026-12-08 core 已落地）
+### 3g. 目的系统负反馈：cooled 判定接线（2026-12-08 ✅ 已接线）
 ```text
 core 已备好 outcome:'cooled'（说了但被晾）三件套：
   · satisfyDrives：对应 need ×0.7、connect/confide ×0.6（比 silent 的 0.85 更疼）
   · goal 置信度 −0.05，连冷 ≥2 → status rejected（这话题主人不爱聊）
   · coolStreak 连击 → planNextFire 退避 ×(1+0.5×streak) 封顶 4 倍；sent 清零
-PC 端要接的：回合结束后判定主人回应的冷热传 outcome：
-  · 冷落信号建议口径：主人无回复 / 单字敷衍（嗯、哦）/ 回复延迟超阈值
-  · 判定要在 purpose 回合结算处（bridge 侧），规则先用简单三条件，别上模型
-  · state.coolStreak 已持久化，重启保留
+
+【实现口径（bridge 侧，2026-12-08）】
+  · 观察窗：发出后 30 分钟（COOLED_WINDOW_MS）；到点仍无主人回应 → settlePurposeCooled('silent')
+  · 单字敷衍：COOLED_TRIVIAL_RE 命中「嗯/哦/噢/啊/额/好/行/ok/收到/知道了/1/666/哈哈…」
+    → settlePurposeCooled('owner-dismissive')；别的回应一律算理睬（含回一张图/表情）
+  · 判定位置：入站 isOwner && kind==='private' 处调 noteOwnerReplyToPurpose——
+    放在 recordMemoryInboxEvent 之前，纯图片/表情也能算理睬，不被准入挡掉
+  · 结算时先还原 coolStreak=发送时快照再 applyPurposeOutcome(outcome:'cooled')，
+    避免「从发出到结算之间被别的回合改了 streak」
+  · state.coolStreak 持久化，重启保留
+  · 未做：回复延迟超阈值的冷热分级（先只按三条件里的两条落地，延迟分级留后）
+
+【排程修复】applyPurposeOutcome 尾部原先只有 failed/delivery-failed/interrupted 走 retry，
+  cooled 会误落进 15 分钟投递重试；现改为 cooled 交给 planNextFire 的冷落退避。
 ```
 
-### 3g-2. cooled 的两个联动（2026-12-08 core 已备好）
+### 3g-2. cooled 的两个联动（2026-12-08 ✅ 已接线）
 ```text
 B（好感）：cooled 结算时调
    noteOutreachFeedback(cognition, cooledFeedbackRecord({ now, coolStreak, topic }))
    → 轻负效价（0.2~0.3）→ 好感 delta 温和为负；tauLike 让旧怨自动和解
+   【已接】settlePurposeCooled 内调用，likingCfg 取配置
 A（认知）：cognizeOutreach 调用时 V_cur 传 (原值 − frustrationOf(coolStreak))
    → 0.02×streak 封顶 0.2 的挫败感 → 走 MOOD_WEIGHT → 决策偏观望
+   【已接】runPurposeOnce 认知块：moodV = mood?.V 有效值，否则 Vpos−Vneg；
+          V_cur = clamp(moodV − frustrationOf(purposeState.coolStreak), −1, 1)
+          （修复前传的是 [pos,neg] 数组，Number(数组)=NaN→0，心境从未生效）
    两函数都在 src/outreach-cognition.js 导出；分寸已在单测钉死（十次被晾好感不崩）
 ```
 
-### 3g-3. C 件：目的事件入库沉淀（2026-12-08 core 已备好）
+### 3g-3. C 件：目的事件入库沉淀（2026-12-08 ✅ 已接线）
 ```text
 purposeMemoryRecord({ outcome:'cooled'|'rejected', topic, now, coolStreak }) → 记忆条目形状，
-bridge 接线：cooled/rejected 结算时调 → addMemoryRecord ingest（走正常入库）。
-  · rejected → eLabel 中性（不投票伤好感）+ 轻负 0.15：检索/预测看得到 → 同话题候选偏弱
-  · cooled   → eLabel sad + 轻负（同 B 件分寸）：进卡后 tauLike 让旧怨自动和解
+bridge 接线：ingestCooledMemory → callPluginMemoryAction('ingest-record', ...) → addMemoryRecord。
+  · 插件侧新增 action==='ingest-record'（plugins/coreecho/lib/memory-card.js），
+    core/index.js 导出 addMemoryRecord；record 走正常 saveMemoryCardOutputs + 全卡落盘
+  · sourceId 编成 purpose-cooled:<日>:<topic>，由 findDuplicate 天然做到「同 topic 一天一条」
+  · 情绪：sad + 轻负（同 B 件分寸），emotion 显式带上、skipEmotionJudge
+  · rejected → eLabel 中性 + 轻负 0.15（规则判定未做，目前只沉淀 cooled；
+    等 rejected 有明确触发条件后再接）
   · 之后全部自动：satiation 让反复想起的翻车腻掉、遗忘曲线让它随时间淡去、
     检索负效价压同话题——「学乖」从排程短期行为变成记忆长期行为
-  · 频控归 bridge：同 topic 一天最多一条（inbox 去重纪律已有）
+⚠ 需重启 DSH 宿主 + 重载插件才生效（插件无热重载，PITFALLS #161）；本轮已 bump rev v16。
 ```
 
 ### 3d-2. 「再看看」延长窗口（2026-12-08 备用，未接线）
