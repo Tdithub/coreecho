@@ -389,3 +389,43 @@ test('pendingDemotions：挂起提议随时可查，按剩余天数升序（攒�
   keepMemoryRecord(card, 'p1', { now: NOW + 4 * DAY });
   assert.equal(pendingDemotions(card, { now: NOW + 4 * DAY }).length, 0, '表态后清空');
 });
+
+test('点火钉子：ISO 时间戳全链路 + 同批记录连续跳只许一批事件', () => {
+  // 用 ISO 字符串时间戳构造（线上存储形态），走 refreshMemoryStages 六跳：
+  // ① 挂起只发生一次；② 未超时绝不落档；③ 事件总数封顶；④ stage 全程稳定。
+  const NOW2 = Date.now();
+  const isoRec = (id, w) => ({
+    id, text: `话头${id}`, weight: w, weight0: w, confidence: 0.9,
+    stage: 'staging',
+    lastSeenAt: new Date(NOW2 - 3 * DAY).toISOString(),  // ISO 字符串（存储形态）
+    createdAt: new Date(NOW2 - 3 * DAY).toISOString(),
+    eValencePos: 0.5, eValenceNeg: 0, eLabel: 'joy', eIntensity: 0.5,
+  });
+  const card = { records: [isoRec('a', 0.42), isoRec('b', 0.59), isoRec('c', 0.61), isoRec('d', 0.74), isoRec('e', 0.77)] };
+  const cfg = normalizeMemoryCardConfig(ON);
+  let events = 0;
+  for (let hop = 1; hop <= 6; hop += 1) {
+    const s = refreshMemoryStages(card, cfg, NOW2 + hop * 60_000);
+    events += s.notices.length + s.promoted;
+    for (const r of card.records) {
+      assert.equal(r.stage, 'staging', `跳${hop} ${r.id}：挂起期间 stage 不动`);
+      assert.ok(r.pendingDemotion, `跳${hop} ${r.id}：挂起保留`);
+      assert.equal(r.pendingDemotion.from, 'staging');
+      assert.equal(r.pendingDemotion.to, 'quantum');
+    }
+  }
+  assert.equal(events, 5, `六跳总事件数 = 5（首跳挂起一批，之后零重复）——实际 ${events}`);
+  // 超时三天后：一次性落档（一批 confirmed），之后归零
+  const t3 = refreshMemoryStages(card, cfg, NOW2 + 3 * DAY + 60_000);
+  assert.equal(t3.notices.length, 5, '超时一次性落档一批');
+  assert.equal(t3.notices[0].kind, 'confirmed');
+  for (const r of card.records) {
+    assert.equal(r.stage, 'quantum', '落档生效');
+    assert.ok(!r.pendingDemotion, '挂起清空');
+    assert.ok(r.sunkAt > 0, '沉没时刻写入');
+  }
+  // 落档后再跳：ISO lastSeenAt 不触发浮起（沉默的旧记忆），stage 稳
+  const after = refreshMemoryStages(card, cfg, NOW2 + 3 * DAY + 120_000);
+  assert.equal(after.notices.length + after.promoted, 0, '落档后不再翻');
+  for (const r of card.records) assert.equal(r.stage, 'quantum', '沉没稳定');
+});

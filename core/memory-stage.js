@@ -83,10 +83,20 @@ export function stageOf(record) {
  *  导致每跳 age=0 量子层判「刚被想起」无限浮起——2026-12-07 模拟抓到的真实 bug）。 */
 export function silenceAgeDays(record, now = Date.now()) {
   const raw = record?.lastSeenAt ?? record?.createdAt ?? record?.weightAt ?? now;
-  const n = Number(raw);
-  const ref = Number.isFinite(n) ? n : Date.parse(raw);
+  const ref = tsOf(raw);
   if (!Number.isFinite(ref)) return 0; // 解析不出（防御）：当 0 天，不误判老
   return Math.max(0, (now - ref) / 86_400_000);
+}
+
+/** [localpatch:stage-ignition] 统一时间戳解析：数值毫秒 / ISO 字符串都吃，失败给 NaN。
+ *  2026-12-08 stage 点火抖动的预防性加固——线上 lastSeenAt/pendingDemotion.at 是 ISO 或数值
+ *  视写入方而定，Number(ISO)=NaN 的暗雷在浮起/超时判定里出现一次就够。 */
+export function tsOf(raw) {
+  if (raw === null || raw === undefined || raw === '') return NaN;
+  const n = Number(raw);
+  if (Number.isFinite(n) && n > 0) return n;
+  const p = Date.parse(raw);
+  return Number.isFinite(p) ? p : NaN;
 }
 
 /** 新颖度进时间线：effectiveAge = ageDays × (2 − satiationScale)。 */
@@ -143,8 +153,10 @@ export function resolveStage(record, { ageDays, now, cfg } = {}) {
   if (from === 'quantum') {
     const sunkAt = Number(record?.sunkAt) || 0;
     if (sunkAt > 0) {
-      const seenAt = Number(record?.lastSeenAt) || 0;
-      if (seenAt > sunkAt) return settle(from, 'staging', 'refloated');
+      // [localpatch:stage-ignition] seenAt 用 tsOf（ISO 兼容）——Number(ISO)=NaN||0 歪打正着
+      //   不浮，但那是巧合不是语义；显式解析后 ISO/数值都正确。
+      const seenAt = tsOf(record?.lastSeenAt);
+      if (Number.isFinite(seenAt) && seenAt > sunkAt) return settle(from, 'staging', 'refloated');
     } else {
       const letGoAt = Number(record?.letGoAt) || 0;
       const recentLetGo = letGoAt > 0 && (now ?? Date.now()) - letGoAt < c.floatDays * 86_400_000;

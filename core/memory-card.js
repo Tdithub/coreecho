@@ -3901,7 +3901,11 @@ export function refreshMemoryStages(card, config = {}, now = Date.now()) {
     const pend = record?.pendingDemotion;
     if (!pend) continue;
     const timeoutDays = pend.from === 'long' ? sc.pendingTimeoutLongDays : sc.pendingTimeoutDays;
-    if (now - (Number(pend.at) || 0) < timeoutDays * DAY_MS) continue; // 未超时：等表态
+    // [localpatch:stage-ignition] at 解析加固：数值/ISO 都吃，解析不出按 0（立即超时）
+    //   ——比把 ISO 当 0 更危险的是把它当数值永远不超时；两态都显式。
+    const pendAt = Number.isFinite(Number(pend.at)) && Number(pend.at) > 0 ? Number(pend.at)
+      : (Number.isFinite(Date.parse(pend.at)) ? Date.parse(pend.at) : 0);
+    if (now - pendAt < timeoutDays * DAY_MS) continue; // 未超时：等表态
     record.stage = pend.to;
     if (pend.to === 'staging') { delete record.promotedAt; delete record.promotedBy; }
     if (pend.to === 'quantum') record.sunkAt = now; // 沉没时刻：之后被想起（lastSeenAt>sunkAt）才浮回
