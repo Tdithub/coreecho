@@ -139,6 +139,20 @@ bridge 接线：渲染【沉睡前强制等待】那段时，用 judgeRest 的�
    · 建议挂成一个 she 可调用的工具 memory_find，名字与 dsh-world 对齐
 ```
 
+### 3k. 睡前整理 + 锚点 接线（2026-12-09 core 已备好）
+```text
+① review_write(title, body, period?, memberIds?) — 她睡前写整理稿
+   落盘建议：<char>/review/YYYY-MM-DD.md + 索引 jsonl（一条一行，别塞进记忆卡）
+② 锚点注入：selectReviewAnchors({pages, config:{enabled:true}}) 的 lines 拼进提示词
+   归 misc 预算档；默认最多 12 个锚点
+③ review_open(id, offset?) — 展开正文（expandReviewAnchor），默认 4000 字/次
+④ 睡前触发：回顾那一轮提示她「把今天零碎的整理成一段」，别让摘要替她写
+⑤ 合并提示：planReviewRetention().mergeCandidates 在下次整理时提示她合并最旧的几篇
+
+⚠️ 摘要（author:generated）与整理稿（author:her）不要混：
+   冲突时以她的为准，但原文底稿可查。
+```
+
 ### 3f. ⚠ test-memory-card-throttle 跨日伪报变更（2026-12-08 二分定位，待 PC 端修）
 ```text
 现象：跨日跳 crossDay.changed=true，期望 false（跨日只应刷日期渲染，不算内容变更）。
