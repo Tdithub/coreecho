@@ -54,6 +54,9 @@ import { tierRecordFilter } from '../src/memory-orchestration.js';
 import * as cognitionLineModule from '../src/bridge/cognition-line.js';
 // [localpatch:stage-pending-wire] 3e 触发侧：掉档攒批提问/表态落地，同样靠 context 注入。
 import * as stagePendingModule from '../src/bridge/stage-pending.js';
+// [localpatch:memory-intent-wire] 3d：自然语言表态的接线模块（与 core 的 detectMemoryIntent）。
+import * as memoryIntentWireModule from '../src/bridge/memory-intent-wire.js';
+import * as memoryIntentModule from '../src/memory-intent.js';
 // [localpatch:bridge-llm-line] 统一纯文本模型注入点（设计稿 P0-3），同样靠 context 注入。
 import * as llmLineModule from '../src/bridge/llm-line.js';
 // [localpatch:review-wiring] 角色卡审阅 / 上下文压缩的编排层（W3）。
@@ -314,6 +317,8 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
     ...coreLineModule,
     ...cognitionLineModule,
     ...stagePendingModule,
+    // [localpatch:memory-intent-wire] 3d：意图接线模块 + core 规则函数（bridge.js 顶层 import 被整段删）。
+    ...memoryIntentWireModule, ...memoryIntentModule,
     ...llmLineModule,
     ...reviewLineModule,
     inferPurpose, cognize, kgFromJSON, personaStanceSection,

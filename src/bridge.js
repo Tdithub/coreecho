@@ -73,9 +73,11 @@ import { cognizeOutreach, noteOutreachFeedback } from './outreach-cognition.js?r
 // [localpatch:stage-pending-wire] 3e 触发侧：掉档提议攒批问一次、她表态（keep/letGo）再落档。
 // 模块零 import，依赖构造时注入；VM harness 靠 context 注入 ...stagePendingModule。
 import { createStagePending } from './bridge/stage-pending.js?rev=20261208-v7';
+// [localpatch:memory-intent-wire] 3d：自然语言表态（「这条留着」「忘了吧」「你还记得什么」）。
+// 规则在 core/memory-intent.js（纯函数、过线才动作），这里只接候选池与插件动作。
+import { createMemoryIntentWire } from './bridge/memory-intent-wire.js?rev=20261208-v7';
+import { detectMemoryIntent } from './memory-intent.js?rev=20261208-v7';
 import { resolvePriceTable, isPeakAt } from './model-prices.js?rev=20261208-v7';
-import { catalogChoices, findCatalogModel, pickCatalogFallback } from './model-options.js?rev=20261208-v7';
-import { createOutbox } from './outbox.js?rev=20261208-v7';
 import {
   DEFAULT_QQ_FISH_GUARD, appendFishGuardTrigger, assessFishDensity, fishGuardPromptLine, fishGuardReasonText,
   isFishName, normalizeQqFishGuard,
@@ -13169,6 +13171,16 @@ const askWaiters = new Map(); // key -> { qq, at }
     log, appendBridgeLog,
   });
 
+  // [localpatch:memory-intent-wire] 3d：话 → keep / letGo / 盘点。
+  // 候选池 = 最近 200 条 + 长期层（按 lastSeenAt 排；长期层可能很久没见，单独补一遍）。
+  // 只在「听出表态句式」后才拉卡（MB 级快照），普通聊天零额外 IO。
+  const memoryIntentWire = createMemoryIntentWire({
+    detect: detectMemoryIntent,
+    fetchCandidates: () => fetchMemoryCandidates(),
+    applyAction: (action, payload) => callPluginMemoryAction(action, payload),
+    log, appendBridgeLog,
+  });
+
   /** 调插件侧记忆卡动作（keep / let-go / inventory）。跨进程唯一通路是 DSH 的插件 API。 */
   async function callPluginMemoryAction(action, payload = {}) {
     const base = String(cfg.dsh?.baseUrl || '').replace(/\/+$/, '');
@@ -13199,6 +13211,35 @@ const askWaiters = new Map(); // key -> { qq, at }
         hint: 'coreecho 插件没响应——重启 DSH 插件后，在会话里再说一次',
       };
     }
+  }
+
+  /**
+   * 记忆意图的候选池（只读）：GET 整张快照，取最近 200 条 + 长期层，只留 {id, text}。
+   * 只在「听出表态句式」后调用（低频），所以不为此单开插件接口——少一个需要重启插件才能生效的面。
+   */
+  async function fetchMemoryCandidates() {
+    const base = String(cfg.dsh?.baseUrl || '').replace(/\/+$/, '');
+    if (!base) return [];
+    const cookie = typeof discoverDshSessionCookie === 'function' ? discoverDshSessionCookie(base) : '';
+    if (!cookie) return [];
+    const res = await fetch(`${base}/dsh-coreecho/api/memory-card`, { headers: { cookie } });
+    if (!res.ok) throw new Error(`插件返回 HTTP ${res.status}`);
+    const data = await res.json().catch(() => ({}));
+    const records = Array.isArray(data?.records) ? data.records : [];
+    const out = [];
+    const seen = new Set();
+    const push = (rec) => {
+      const id = String(rec?.id ?? '');
+      if (!id || seen.has(id)) return;
+      const text = String(rec?.text ?? rec?.gist ?? '').trim();
+      if (!text) return;
+      seen.add(id);
+      out.push({ id, text });
+    };
+    const sorted = [...records].sort((a, b) => (Date.parse(b?.lastSeenAt) || 0) - (Date.parse(a?.lastSeenAt) || 0));
+    for (const rec of sorted.slice(0, 200)) push(rec);
+    for (const rec of records) if (rec?.stage === 'long') push(rec);
+    return out;
   }
 
   /**
@@ -14769,6 +14810,22 @@ const askWaiters = new Map(); // key -> { qq, at }
       } catch (error) {
         // 失败必须可见：记账坏了不能装作没发生，但也不能拦消息。
         try { appendBridgeLog(`[stage-pending] 表态处理失败（消息继续正常处理）：${error?.message ?? error}`); } catch {}
+      }
+    }
+    // [localpatch:memory-intent-wire] 3d：自然语言表态——「这条留着」「忘了吧」「你还记得什么」。
+    // 与上面的编号表态互补：编号回答优先（刚问过，序号无歧义），其余句子走意图识别。
+    // 匹配不到目标就 handled:false，消息照常进入对话——绝不猜着动一条。
+    // 盘点只在私聊答：长期层里可能有主人的私事，群里念出来等于公开日记。
+    if (isOwner) {
+      try {
+        const verdict = await memoryIntentWire.handle(plainContent || textContent, { allowInventory: kind === 'private' });
+        if (verdict?.handled) {
+          if (verdict.reply) await sendToQQ(key, verdict.reply);
+          appendActivity(`${key} [记忆意图] op=${verdict.op}${verdict.failed ? ' 失败' : ''}`);
+          return;
+        }
+      } catch (error) {
+        try { appendBridgeLog(`[memory-intent] 处理失败（消息继续正常处理）：${error?.message ?? error}`); } catch {}
       }
     }
     const displayName = kind === 'group'

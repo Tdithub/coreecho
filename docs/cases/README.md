@@ -244,6 +244,7 @@
 | 2026-10-27 | [桌宠 125% 缩放拖动漂移](2026-10-27-pet-drag-drift.md) | `setPosition` 在缩放屏上让窗口每帧变大 | 桌宠 v0.2.3 |
 | 2026-10-27 | [桌宠拖拽永不结束](2026-10-27-pet-drag-never-ends.md) | 指针离开窗口后收不到 `pointerup` | 桌宠 v0.2.1 |
 | 2026-12-08 | [stage 点火实测：掉档抖动，已回滚](2026-12-08-stage-ignition-abort.md) | P0 观测/3e | s/memory-stage | 上了 6 跳发现沉没不落盘、每跳重报，回滚 stage=off，留 3g |
+| 2026-12-08 | [3d 接线：自然语言表态](2026-12-08-memory-intent-wire.md) | P0 意志反哺 | s/bridge | 预筛→拉候选池→keep/let-go/盘点；匹配不到不动、群里不答盘点、失败可见 |
 
 > 更早的坑（更新检查误报、主题对比度、桌宠数据被删等）见 [`../PITFALLS.md`](../PITFALLS.md)；
 > 那份是"按坑记"，这里按"按 bug 记"，两者互补。
