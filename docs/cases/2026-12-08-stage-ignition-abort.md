@@ -81,3 +81,24 @@ node scripts/test-audit.mjs                                              # 303/3
   2. `lastSeenAt` ISO 字符串在 `resolveStage` 浮起判定里走 NaN 兜底，是否应统一 `toMs()`；
   3. 修好后重开 stage 前，加一条钉子测试：**同一批记录连续两跳只许出一条 sink 事件**。
 - **stage 现在仍然是关的**，3e 的「她参与降档决策」链路因此在实机上不会被触发（代码在，等开关）。
+
+## 八、12:40 复盘：宿主里跑的不是新 core
+
+手机侧用最新 core 直跑六跳是干净的，说明抖动不在源码。PC 端对上了两个事实：
+
+1. **进程比代码老**：DSH 宿主 `pid 54940` 启动于 **03:57:59**；三处修复分别落在
+   **09:49**（`2f7b470` 给 pendingDemotion/sunkAt 加白名单）、**11:01**（`40a8210` 三段式）、
+   **12:30**（`9a1658c` ISO 加固）——全部晚于进程启动。
+2. **rev 没 bump**：`9a1658c` 改了 `core/memory-card.js`、`core/memory-stage.js`，但全仓
+   `?rev=` 仍是 `20261208-v4`。宿主内所有 import 都写成 `core/index.js?rev=20261208-v4`，
+   `plugin_manager` 关开重载时 **Node 按同一 URL 命中模块缓存**，拿到的还是 11:01 那一版
+   —— 改了文件也不生效。这就是「字段现场消失」的真正来源：旧白名单把 `pendingDemotion`/
+   `sunkAt` 吞掉，挂起状态跨跳丢失，每跳重新结算成 `confirmed`。
+
+处置：`node scripts/bump-rev.mjs 20261208-v5`（105 文件、357 处），
+`test-core-rev-sync` / `test-memory-stage` / `test-audit`（303/316，0 失败）全绿后提交；
+随后重载插件、重开 stage 再验六跳。
+
+**遗留的守卫缺口**：`test-core-rev-sync` 只查「全仓 rev 同值」，查不出「core 代码变了 rev 没变」。
+建议加一条 git 口径的检查：若 `git diff --name-only <rev提交>..HEAD` 命中 `core/*.js` 而 rev 未变，
+则报错。否则这类「改了不生效」会以「灵异抖动」的形式再出现一次。
