@@ -27,6 +27,10 @@ export const DEFAULT_REVIEW_CONFIG = Object.freeze({
   maxPages: null,          // 整理稿条数上限（null = 不限，靠合并策略控制）
   // [localpatch:anchor-affect] 锚点带「冷/暖 + 酸甜苦辣」：让标题一行就知道这块记忆是什么滋味。
   showAffect: true,        // 关掉就只给纯标题
+  // [localpatch:anchor-meta] 是否在锚点行显示她写的场景/人物/关系。
+  // 默认 false = 保持朦胧（记忆的真实质感：先模糊印象，再展开）；
+  // 打开才显示，且只显示**她自己写的**字段——系统不推断、不补全。
+  showMeta: false,
   affectDecayDays: 45,     // 温度随时间变冷的时间常数（天）：久远的事自然凉下来
 });
 
@@ -48,6 +52,7 @@ export function normalizeReviewConfig(input) {
     maxPages: raw.maxPages === null || raw.maxPages === undefined
       ? null : clampInt(raw.maxPages, 200, 1, 100000),
     showAffect: raw.showAffect !== false,
+    showMeta: raw.showMeta === true,
     affectDecayDays: clampInt(raw.affectDecayDays, d.affectDecayDays, 1, 3650),
   };
 }
@@ -147,6 +152,12 @@ export function normalizeReviewPage(page, config = {}) {
       body,
       memberIds: (Array.isArray(src.memberIds) ? src.memberIds : []).map(String).filter(Boolean).slice(0, 200),
       tags: (Array.isArray(src.tags) ? src.tags : []).map(String).filter(Boolean).slice(0, 8),
+      // [localpatch:anchor-meta] 可选索引字段：她写才有，系统不推断（推断错了没处说理）。
+      // 只进检索与 showMeta 显示，**不进默认注入**——注入保持朦胧。
+      scene: String(src.scene ?? '').trim().slice(0, 16),
+      persons: (Array.isArray(src.persons) ? src.persons : [])
+        .map((x) => String(x ?? '').trim()).filter(Boolean).slice(0, 8),
+      relation: String(src.relation ?? '').trim().slice(0, 16),
     },
   };
 }
@@ -181,11 +192,25 @@ export function selectReviewAnchors({ pages = [], records = [], config = {}, now
       affect = summarizeReviewAffect(page, records, { now, config: cfg });
     }
     const tag = cfg.showAffect && affect && affect.label ? `（${affect.label}）` : '';
-    const line = `· ${page.period ? `${page.period} ` : ''}${page.title}${tag}`;
+    // [localpatch:anchor-meta] 元数据只在 showMeta 开时显示，且只显示她自己写的部分。
+    const meta = cfg.showMeta ? metaLabelOf(page) : '';
+    const line = `· ${page.period ? `${page.period} ` : ''}${meta ? `[${meta}] ` : ''}${page.title}${tag}`;
     used.push({ id: page.id, title: page.title, line, affect: affect ?? null });
     chars += line.length + 1;
   }
   return { lines: used.map((u) => u.line), used, omitted, chars, block: cfg.budgetBlock };
+}
+
+/** [localpatch:anchor-meta] 她写的元数据拼成短标签（场景·人物·关系），没有就空串。 */
+export function metaLabelOf(page) {
+  const parts = [];
+  const scene = String(page?.scene ?? '').trim();
+  if (scene) parts.push(scene);
+  const persons = (Array.isArray(page?.persons) ? page.persons : []).map((x) => String(x ?? '').trim()).filter(Boolean);
+  if (persons.length) parts.push(persons.slice(0, 3).join('、'));
+  const rel = String(page?.relation ?? '').trim();
+  if (rel) parts.push(rel);
+  return parts.join('·');
 }
 
 /**

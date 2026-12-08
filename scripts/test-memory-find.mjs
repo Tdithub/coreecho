@@ -74,3 +74,24 @@ test('空查询 / 空文档 / 脏输入不炸', () => {
   const dirty = findDocuments({ query: '电脑', docs: [null, {}, { kind: 'diary', text: '' }] });
   assert.equal(dirty.hits.length, 0);
 });
+
+// ── [localpatch:anchor-meta] 按场景/人物过滤（注入朦胧、回溯精确）──
+test('scenes / persons 过滤：回溯时能精确定位', () => {
+  const docs2 = [
+    { id: 'a', kind: 'review', scene: '私聊', persons: ['主人'], at: T0, text: '关于边界的那次' },
+    { id: 'b', kind: 'review', scene: '群聊', persons: ['阿哲'], at: T0 + DAY, text: '群里的边界讨论' },
+    { id: 'c', kind: 'diary', at: T0 + 2 * DAY, text: '边界这事我想了想' },
+  ];
+  // 只查私聊
+  const onlyPrivate = findDocuments({ query: '边界', docs: docs2, scenes: ['私聊'] });
+  assert.deepEqual(onlyPrivate.hits.map((h) => h.id), ['a']);
+  // 只查和主人有关
+  const withOwner = findDocuments({ query: '边界', docs: docs2, persons: ['主人'] });
+  assert.deepEqual(withOwner.hits.map((h) => h.id), ['a']);
+  // 阿哲
+  assert.deepEqual(findDocuments({ query: '边界', docs: docs2, persons: ['阿哲'] }).hits.map((h) => h.id), ['b']);
+  // 不过滤：三条都在（c 没有元数据也照常命中）
+  assert.equal(findDocuments({ query: '边界', docs: docs2 }).total, 3);
+  // 组合过滤
+  assert.equal(findDocuments({ query: '边界', docs: docs2, scenes: ['私聊'], persons: ['阿哲'] }).total, 0);
+});

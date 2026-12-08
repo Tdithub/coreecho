@@ -154,3 +154,32 @@ test('带滋味后 100 篇锚点仍很小（不会挤记忆卡）', async () => 
   assert.ok(r.chars < 500, `12 条带滋味锚点共 ${r.chars} 字`);
   assert.match(r.lines[0], /（.+·.+）$/, '每条都带滋味');
 });
+
+// ── [localpatch:anchor-meta] 注入朦胧、索引具体 ──
+test('元数据默认不进注入：只她写了、且 showMeta 开才显示', async () => {
+  const m = await import('../src/review-anchor.js');
+  const pages = [{
+    id: 'p1', title: '关于边界', period: '2026-12-08', at: T0, body: '正文',
+    scene: '私聊', persons: ['主人'], relation: '伙伴',
+  }];
+  // 默认 showMeta=false → 朦胧
+  const murky = m.selectReviewAnchors({ pages, config: { enabled: true } });
+  assert.equal(murky.lines[0], '· 2026-12-08 关于边界', '默认不带场景/人物/关系');
+  assert.equal(murky.lines[0].includes('私聊'), false);
+  // 开 showMeta → 显示她自己写的
+  const explicit = m.selectReviewAnchors({ pages, config: { enabled: true, showMeta: true } });
+  assert.match(explicit.lines[0], /^· 2026-12-08 \[私聊·主人·伙伴\] 关于边界$/);
+  // 她没写的字段不补
+  const partial = m.selectReviewAnchors({
+    pages: [{ id: 'p2', title: '随手记', period: '12-07', at: T0, body: 'b', persons: ['阿哲'] }],
+    config: { enabled: true, showMeta: true },
+  });
+  assert.equal(partial.lines[0], '· 12-07 [阿哲] 随手记', '没写场景/关系就不显示，系统不推断');
+});
+
+test('metaLabelOf：三件套任意组合，人物最多 3 个', async () => {
+  const m = await import('../src/review-anchor.js');
+  assert.equal(m.metaLabelOf({ scene: '群聊', persons: ['a', 'b', 'c', 'd'], relation: '熟人' }), '群聊·a、b、c·熟人');
+  assert.equal(m.metaLabelOf({}), '');
+  assert.equal(m.metaLabelOf({ persons: ['阿哲'] }), '阿哲');
+});

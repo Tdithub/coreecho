@@ -67,6 +67,8 @@ const normalizeDocTime = (doc) => {
  * @param {string} opts.query 查询原话
  * @param {Array<{id?,kind,title?,text,at?,source?}>} opts.docs 待查文档（宿主读好后传入）
  * @param {string[]} [opts.kinds] 限定种类（diary/self/room/digest/conversation…）
+ * @param {string[]} [opts.scenes] 限定场景（文档的 scene 字段；整理稿/会话可用）
+ * @param {string[]} [opts.persons] 限定人物（文档的 persons 数组有交集即可）
  * @param {number} [opts.from] 起始时间（ms，左闭）
  * @param {number} [opts.to] 结束时间（ms，右开）
  * @param {number} [opts.limit]
@@ -74,11 +76,14 @@ const normalizeDocTime = (doc) => {
  * @returns {{ hits: Array, total: number, remaining: number, nextCursor: string, missing: string[], terms: string[] }}
  */
 export function findDocuments({
-  query = '', docs = [], kinds = null, from = 0, to = 0, limit, cursor = '', config = {},
+  query = '', docs = [], kinds = null, scenes = null, persons = null, from = 0, to = 0, limit, cursor = '', config = {},
 } = {}) {
   const cfg = { ...DEFAULT_FIND_CONFIG, ...(config && typeof config === 'object' ? config : {}) };
   const terms = parseFindQuery(query, cfg);
   const kindSet = Array.isArray(kinds) && kinds.length ? new Set(kinds.map(String)) : null;
+  // [localpatch:anchor-meta] 按场景/人物过滤：注入时朦胧，回溯时精确。
+  const sceneSet = Array.isArray(scenes) && scenes.length ? new Set(scenes.map(String)) : null;
+  const personSet = Array.isArray(persons) && persons.length ? new Set(persons.map(String)) : null;
   const offset = decodeCursor(cursor);
   const cap = clampInt(limit, cfg.defaultLimit, 1, cfg.maxLimit);
 
@@ -92,6 +97,14 @@ export function findDocuments({
     if (!doc) continue;
     const kind = String(doc.kind ?? '');
     if (kindSet && !kindSet.has(kind)) continue;
+    if (sceneSet) {
+      const sc = String(doc.scene ?? '');
+      if (!sceneSet.has(sc)) continue;
+    }
+    if (personSet) {
+      const dp = Array.isArray(doc.persons) ? doc.persons.map(String) : [];
+      if (!dp.some((x) => personSet.has(x))) continue;
+    }
     const at = normalizeDocTime(doc);
     if (from > 0 && at && at < from) continue;
     if (to > 0 && at && at >= to) continue;
