@@ -69,6 +69,35 @@ export function pendingProposals(notices, { asked = {}, max = PENDING_MAX_PER_RO
   return out;
 }
 
+/**
+ * 把插件查询接口（action='pending'）的返回归一成提议形状。
+ * core pendingDemotions 返回 {id,gist,from,to,daysLeft}：没有 reason/weight/pendingSince，
+ * 这里按"剩余天数"反推挂起时刻，让去重（pendingSince）与超时提示都能用同一条路径。
+ */
+export function proposalsFromQuery(payload, { now = Date.now() } = {}) {
+  const items = Array.isArray(payload?.items) ? payload.items : [];
+  const out = [];
+  for (const it of items) {
+    const id = String(it?.id ?? '').trim();
+    if (!id) continue;
+    const daysLeft = Number(it.daysLeft);
+    const tail = Number.isFinite(daysLeft) ? daysLeft : 0;
+    out.push({
+      id,
+      gist: clip(it?.gist, 30),
+      from: String(it?.from ?? ''),
+      to: String(it?.to ?? ''),
+      reason: String(it?.reason ?? ''),
+      weight: Number(it?.weight) || 0,
+      // 没有真实挂起时刻时用"剩余天数"做稳定键：同一提议每晚算出的值会漂，所以取天级整数并
+      // 向下取整——一天之内问过就不会重复问，跨天才会再问一次（比没有去重好，比错问一次轻）。
+      pendingSince: Math.max(0, Math.round((now + tail * 86_400_000) / 86_400_000)) * 1000,
+      daysLeft: Number.isFinite(daysLeft) ? daysLeft : null,
+    });
+  }
+  return out;
+}
+
 /** 把一批提议渲染成一条消息（每条编号，末尾给回法）。 */
 export function renderPendingAsk(items, { max = PENDING_MAX_PER_ROUND } = {}) {
   const list = (Array.isArray(items) ? items : []).slice(0, max);
@@ -147,6 +176,8 @@ export function classifyReply(text, items) {
 export function createStagePending(deps = {}) {
   const {
     fs, path, stateDir, readStageDemotions, sendToQQ, applyAction,
+    // [localpatch:stage-pending-query] 插件查询接口（action='pending'）：跨 tick 的完整挂起清单。可选。
+    requestPending,
     ownerKey, backlogAllowed, log, appendBridgeLog,
     now = () => Date.now(),
     reAskAfterMs = DAY_MS,
@@ -182,6 +213,28 @@ export function createStagePending(deps = {}) {
     }
   }
 
+  /**
+   * 取当前该问的提议：优先插件查询（跨 tick 更完整），失败回退事件流。
+   * 查询失败不打断流程——事件流本来就够用，只是会漏掉「那一跳没记上」的少数情况。
+   */
+  async function collectPending(state) {
+    if (typeof requestPending === 'function') {
+      try {
+        const res = await requestPending();
+        if (res?.ok && Array.isArray(res.items)) {
+          return pendingProposals(proposalsFromQuery(res, { now: now() }), { asked: state.asked });
+        }
+        if (res?.ok === false) {
+          try { log?.(`[stage-pending] 查询挂起提议失败（回退事件流）：${res?.code ?? ''} ${res?.error ?? ''}`); } catch {}
+        }
+      } catch (error) {
+        try { log?.(`[stage-pending] 查询挂起提议异常（回退事件流）：${error?.message ?? error}`); } catch {}
+      }
+    }
+    const snap = typeof readStageDemotions === 'function' ? readStageDemotions() : null;
+    return pendingProposals(snap?.notices, { asked: state.asked });
+  }
+
   /** 有该问的就问一次；没有就什么都不做（零副作用、零消息）。 */
   async function maybeAsk() {
     try {
@@ -189,8 +242,7 @@ export function createStagePending(deps = {}) {
       const state = readState();
       // 上一条还没被回答：24 小时内不催，之后交给 core 超时落档。
       if (state.items.length && now() - state.askedAt < reAskAfterMs) return { asked: 0, reason: 'awaiting-answer' };
-      const snap = typeof readStageDemotions === 'function' ? readStageDemotions() : null;
-      const items = pendingProposals(snap?.notices, { asked: state.asked });
+      const items = await collectPending(state);
       if (!items.length) return { asked: 0, reason: 'nothing-pending' };
       const text = renderPendingAsk(items);
       if (!text) return { asked: 0, reason: 'empty-render' };

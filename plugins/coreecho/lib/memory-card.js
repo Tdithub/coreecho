@@ -38,7 +38,7 @@ import { orchestrateMemory, securityRecordFilter, tierRecordFilter } from '../..
 // [localpatch:memory-stage-keep] 记忆自主权（keep / letGo）与分层盘点：一律走 core/index.js 门面
 // （直连 src/memory-*.js 会被 test-core-rev-sync 判为跨层裸 import）。
 import { keepMemoryRecord, letGoMemoryRecord } from '../../../core/index.js?rev=20261208-v4';
-import { stageInventory, stageOf } from '../../../core/index.js?rev=20261208-v4';
+import { stageInventory, stageOf, pendingDemotions } from '../../../core/index.js?rev=20261208-v4';
 import { createCoreRuntime } from '../../../runtime/index.js';
 import { DSH_HOME } from './paths.js';
 
@@ -1041,6 +1041,17 @@ export function applyMemoryCardAction(action, payload = {}, { config = memoryCar
           now,
         }),
         counts: stageCountsOf(card),
+      };
+    } else if (action === 'pending') {
+      // [localpatch:stage-pending-query] 挂起提议查询（只读）：core 的 stamp.notices 只在那一跳有，
+      // 桥接攒批唤醒（可能隔天）要拿全清单就得现查。查询不结算，也不改卡。
+      return {
+        ok: true,
+        items: pendingDemotions(card, {
+          now,
+          maxItems: Math.max(1, Math.min(50, Number(payload.maxItems) || 8)),
+          cfg: config?.stage ?? {},
+        }),
       };
     } else if (action === 'clear-first-meet') {
       const result = clearFirstMeeting(card);

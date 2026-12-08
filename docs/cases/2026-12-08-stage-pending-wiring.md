@@ -63,11 +63,11 @@
 ## 6. 验证
 
 ```bash
-node scripts/test-stage-pending.mjs            # 19 passed, 0 failed
+node scripts/test-stage-pending.mjs            # 25 passed, 0 failed（含「先问插件、失败回退事件流」6 组）
 node scripts/test-cognition-line.mjs           # 21 passed, 0 failed（含「confirmed 不进认知块」）
 node scripts/test-memory-stage-demotions.mjs   # 7 组全过（按新契约重写：proposed 不改 stage / 超时才落档）
 node scripts/test-memory-stage.mjs             # 全过
-node scripts/test-audit.mjs                    # 300/315，13 跳过；唯一红是 test-memory-card-throttle（见下）
+node scripts/test-audit.mjs                    # 302/316，13 跳过；唯一红是 test-memory-card-throttle（见下）
 ```
 
 - `test-memory-card-throttle.mjs` 的「跨日刷新不应伪报变更」**在改动前的基线上同样失败**（临时 stash 后复现），
@@ -81,3 +81,27 @@ node scripts/test-audit.mjs                    # 300/315，13 跳过；唯一红
   （关掉后 core 直接返回 `skipped`，不产生提议）。
 - 残余：① 「她在对话里主动说『这条留着』」还没有自然语言入口，只有工具 + 攒批回执两条路；
   ② `ask` 的措辞固定，未做多轮追问（回「再看看」会被当非表态，消息照常发出去）。
+
+## 8. 追加：提议来源改成「先问插件，再回退事件流」
+
+**为什么改**：第一版只读 `stage-demotions.jsonl`，而 `kind=proposed` 只出现在「刚跨过阈值的**那一跳**」。
+桥接的 `purposeTick` 是一小时一次、插件维护是 60 秒一次——只要那一刻桥接没在跑（或该 tick 撞上静默/机器模式），
+这条提议就**永远丢**，她在 QQ 里也就永远等不到那句「这事还留着吗」。
+
+**改成两条腿**：
+
+| 来源 | 形状 | 命中率 | 失败时 |
+|---|---|---|---|
+| `requestPending()` → `POST /dsh-coreecho/api/memory-card {action:"pending"}` | 全量挂起清单（`daysLeft` 剩余天数） | 高（不依赖事件流时点） | `ok:false`/抛异常 → 回退下一个 |
+| `readStageDemotions()` 事件流 | 只有那一跳的 proposed | 低 | 两条都空 → 不问 |
+
+- 去重键：事件流用 `pendingSince`；查询接口没有时间戳，用 `daysLeft` 反推**天级稳定键**
+  （`proposalsFromQuery`：`Math.round((now + daysLeft*86400000)/86400000)*1000`），
+  同一天内多次调用键不变，所以「问过了就不再问」的语义在两种来源下都成立。
+- `collectPending` 是**顺序**的：查询优先，`{ok:false}` 或抛异常都回退事件流——接口挂掉不等于今天不问。
+- 插件侧 `pending` 分支只读不写（`pendingDemotions` 不结算），所以查询是幂等的，失败重试没有副作用。
+- 门面：`pendingDemotions` 经 `core/index.js` 导出，`test-core-boundary` 的 `FLAT_EXPORTS['memory-stage']`
+  快照同步加了一行（该测试就是「门面不许悄悄加口子」的闸）。
+
+**残余**：查询结果不带 `pendingSince`，若某条提议恰好跨天且桥接当天没问成，第二天会再问一次（可接受：
+最多重复一次提醒，不会丢）。

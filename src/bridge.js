@@ -13160,6 +13160,8 @@ const askWaiters = new Map(); // key -> { qq, at }
   const stagePending = createStagePending({
     fs, path, stateDir: STATE_DIR,
     readStageDemotions,
+    // [localpatch:stage-pending-query] 跨 tick 的完整挂起清单（事件流只在那一跳有）。
+    requestPending: () => callPluginMemoryAction('pending', { maxItems: 8 }),
     sendToQQ: (key, message) => sendToQQ(key, message),
     applyAction: (action, payload) => callPluginMemoryAction(action, payload),
     ownerKey: () => `private:${purposeOwnerId()}`,

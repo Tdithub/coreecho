@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  pendingProposals, renderPendingAsk, classifyReply, createStagePending, PENDING_MAX_PER_ROUND,
+  pendingProposals, renderPendingAsk, classifyReply, createStagePending, proposalsFromQuery, PENDING_MAX_PER_ROUND,
 } from '../src/bridge/stage-pending.js';
 
 let pass = 0;
@@ -111,6 +111,8 @@ const make = (opts = {}) => createStagePending({
   now: () => clock,
   log: () => {},
   appendBridgeLog: () => {},
+  requestPending: opts.requestPending,
+  stateDir: opts.stateDir || dir,
 });
 
 await t('第一次问：只问 2 条 proposed，一条消息带编号', async () => {
@@ -163,6 +165,94 @@ await t('安静时段/机器模式不打扰', async () => {
   const res = await make({ allowed: false }).maybeAsk();
   eq(res.asked, 0);
   eq(res.reason, 'not-allowed');
+});
+
+
+console.log('\n[proposalsFromQuery] 插件查询接口（跨 tick 的挂起清单）');
+t('归一：保留 id/gist/to，daysLeft 反推去重键', () => {
+  const now = Date.UTC(2026, 11, 8);
+  const out = proposalsFromQuery({
+    ok: true,
+    items: [
+      { id: 'a', gist: '楼下的猫', from: 'staging', to: 'quantum', daysLeft: 2 },
+      { id: '', gist: '没有 id 的脏数据' },
+      { id: 'b', gist: '旧事', from: 'long', to: 'staging', daysLeft: 6 },
+    ],
+  }, { now });
+  eq(out.map((i) => i.id), ['a', 'b'], '空 id 丢掉');
+  eq(out[0].gist, '楼下的猫');
+  eq(out[0].to, 'quantum');
+  assert(Number(out[0].pendingSince) > 0, '去重键必须非零');
+  assert(out[1].pendingSince > out[0].pendingSince, '剩余天数多的排后（键更大）');
+});
+t('同一条提议在同一天算出的键稳定（不会反复问）', () => {
+  const now = Date.UTC(2026, 11, 8);
+  const a = proposalsFromQuery({ items: [{ id: 'a', daysLeft: 2 }] }, { now });
+  const b = proposalsFromQuery({ items: [{ id: 'a', daysLeft: 2 }] }, { now: now + 3 * 3600_000 });
+  eq(a[0].pendingSince, b[0].pendingSince, '同一天内不漂，避免重复问');
+});
+t('查询结果能直接被 pendingProposals 去重', () => {
+  const now = Date.UTC(2026, 11, 8);
+  const items = proposalsFromQuery({ items: [{ id: 'a', gist: '猫', to: 'quantum', daysLeft: 2 }] }, { now });
+  eq(pendingProposals(items, { asked: { a: items[0].pendingSince } }).length, 0, '问过的同一提议不再问');
+});
+
+console.log('\n[collectPending] 优先查询、失败回退事件流');
+const qdir = (name) => fs.mkdtempSync(path.join(os.tmpdir(), name));
+await t('插件查询成功：连事件流里没有的提议也能问出来', async () => {
+  const d = qdir('stage-q1-');
+  const box = [];
+  const p = createStagePending({
+    fs, path, stateDir: d,
+    readStageDemotions: () => ({ notices: [] }),
+    requestPending: async () => ({ ok: true, items: [{ id: 'q1', gist: '只存在查询里的', to: 'quantum', daysLeft: 1 }] }),
+    sendToQQ: async (_k, msg) => { box.push(msg); },
+    applyAction: async () => ({ ok: true }),
+    ownerKey: () => 'private:10001',
+    backlogAllowed: () => true,
+    now: () => clock,
+    log: () => {},
+  });
+  const res = await p.maybeAsk();
+  eq(res.asked, 1);
+  assert(box[0].includes('只存在查询里的'), box[0]);
+  fs.rmSync(d, { recursive: true, force: true });
+});
+await t('查询失败回退事件流（接口挂了也不能不问）', async () => {
+  const d = qdir('stage-q2-');
+  const box = [];
+  const p = createStagePending({
+    fs, path, stateDir: d,
+    readStageDemotions: () => ({ notices }),
+    requestPending: async () => ({ ok: false, code: 'HTTP_500', error: '插件炸了' }),
+    sendToQQ: async (_k, msg) => { box.push(msg); },
+    applyAction: async () => ({ ok: true }),
+    ownerKey: () => 'private:10001',
+    backlogAllowed: () => true,
+    now: () => clock,
+    log: () => {},
+  });
+  const res = await p.maybeAsk();
+  eq(res.asked, 2, '回退事件流后照样问那两条 proposed');
+  assert(box[0].includes('一起看的电影'), box[0]);
+  fs.rmSync(d, { recursive: true, force: true });
+});
+await t('查询抛异常也回退，不中断 tick', async () => {
+  const d = qdir('stage-q3-');
+  const p = createStagePending({
+    fs, path, stateDir: d,
+    readStageDemotions: () => ({ notices }),
+    requestPending: async () => { throw new Error('boom'); },
+    sendToQQ: async () => {},
+    applyAction: async () => ({ ok: true }),
+    ownerKey: () => 'private:10001',
+    backlogAllowed: () => true,
+    now: () => clock,
+    log: () => {},
+  });
+  const res = await p.maybeAsk();
+  eq(res.asked, 2);
+  fs.rmSync(d, { recursive: true, force: true });
 });
 
 fs.rmSync(dir, { recursive: true, force: true });

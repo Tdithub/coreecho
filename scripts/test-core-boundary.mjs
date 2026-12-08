@@ -77,6 +77,8 @@ const FLAT_EXPORTS = {
     'resolveStage', 'silenceAgeDays', 'effectiveAgeDays', 'silenceLimitDays', 'settleCardStages',
     'demotionNotices', 'stageInventory', 'stageOf', 'replayCeilingFor', 'normalizeStageConfig',
     'DEFAULT_STAGE_CONFIG', 'MEMORY_STAGES',
+    // [localpatch:stage-pending-query] 3e 触发侧跨 tick 查询挂起提议（不结算，只读清单）。
+    'pendingDemotions',
   ],
   'inbox-lock': ['inboxGenerations', 'inboxLockPath', 'withLock'],
   'safe-text': ['sliceHead', 'wellFormed'],

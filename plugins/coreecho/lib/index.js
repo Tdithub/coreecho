@@ -1820,11 +1820,13 @@ ${body}`;
       json(res, 200, result);
       return;
     }
-    if (['pin', 'forget', 'ack', 'add', 'set-first-meet', 'clear-first-meet', 'merge-memories', 'keep', 'let-go', 'inventory'].includes(action)) {
+    if (['pin', 'forget', 'ack', 'add', 'set-first-meet', 'clear-first-meet', 'merge-memories', 'keep', 'let-go', 'inventory', 'pending'].includes(action)) {
       const result = await applyMemoryCardAction(action, body, { config });
       if (!result.ok) { json(res, 400, result); return; }
       // 盘点只读：把清单原样带回去（塞进整份快照会把「她记得哪些事」淹在几十个字段里）。
       if (action === 'inventory') { json(res, 200, result); return; }
+      // [localpatch:stage-pending-query] 挂起提议查询（只读）：跨 tick 都在，攒批唤醒靠它拿全清单。
+      if (action === 'pending') { json(res, 200, result); return; }
       json(res, 200, { ...memoryCardSnapshot(config), kept: result.kept, letGo: result.letGo });
       return;
     }

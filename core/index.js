@@ -231,6 +231,8 @@ export {
 export {
   resolveStage, silenceAgeDays, effectiveAgeDays, silenceLimitDays, settleCardStages,
   demotionNotices, stageInventory, stageOf, replayCeilingFor, normalizeStageConfig,
+  // [localpatch:stage-pending-query] 挂起提议查询（只读，不结算）：桥接攒批唤醒跨 tick 取全清单。
+  pendingDemotions,
   DEFAULT_STAGE_CONFIG, MEMORY_STAGES,
 } from './memory-stage.js?rev=20261208-v4';
 
