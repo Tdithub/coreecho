@@ -76,6 +76,20 @@ postponeDemotion(card, id, { days:3 })：挂起的降档提议 at 往后推 N �
   3d（memory-intent）是同一条 handleReply 的另一个分支，可一起接。
 ```
 
+### 3h. 收尾判定接线（2026-12-08 core 已备好）
+```text
+她本人反馈：「你都说回头见了，我想安静待着还得先干等五分钟；刚才还连着被拒两次」
+
+core/wake-rhythm.js 新增：
+  detectConversationClose(text) → { closed, kind: goodnight/farewell/leave/dismiss/busy }
+  judgeRest({ text, rejectedStreak }) → { canRest, observeMs, reason }
+    · 对方明确收尾 → observeMs=0（不必等观察窗）
+    · 连续被拒 ≥2 次 → observeMs=0（别再探头）
+    · 其余 → 保持 300000（旧行为不变）
+bridge 接线：渲染【沉睡前强制等待】那段时，用 judgeRest 的结果替代写死的 300000，
+  并把「连着被拒两次 → 可以直接安静」写进文案；rejectedStreak 由唤醒侧计数传入。
+```
+
 ### 3f. ⚠ test-memory-card-throttle 跨日伪报变更（2026-12-08 二分定位，待 PC 端修）
 ```text
 现象：跨日跳 crossDay.changed=true，期望 false（跨日只应刷日期渲染，不算内容变更）。

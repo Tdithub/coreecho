@@ -18,8 +18,8 @@
  * 纯函数、零 IO：读文件/查桥接都在插件层（plugins/coreecho/qq-scene-gate.mjs）。
  */
 
-import { resolveInfoFlow, sceneToolPolicy } from './info-flow.js?rev=20261208-v10';
-import { categoryOfTool } from './tool-registry.js?rev=20261208-v10';
+import { resolveInfoFlow, sceneToolPolicy } from './info-flow.js?rev=20261208-v11';
+import { categoryOfTool } from './tool-registry.js?rev=20261208-v11';
 
 export const SCENE_TOOL_GATE_VERSION = 1;
 

@@ -7,6 +7,7 @@ import {
   DEFAULT_ATTEND_GATE, normalizeAttendGate, computeAttendScore, attendShadowRecord,
   TIMER_REASONS, isTimerWake,
 } from '../src/attend-gate.js';
+import { detectConversationClose, judgeRest, DEFAULT_CONVERSATION_END } from '../core/wake-rhythm.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 // 2026-12-06：判据已上移到核心层 core/wake-rhythm.js，src/attend-gate.js 只是薄壳转出。
@@ -220,4 +221,51 @@ test('影子记录：字段固定，actual 只收布尔与串', () => {
   const empty = attendShadowRecord();
   assert.deepEqual([empty.key, empty.reason, empty.p, empty.verdict], ['', '', undefined, undefined]);
   assert.deepEqual(empty.actual, { blocked: false, blockReason: '' });
+});
+
+
+// ── [localpatch:conversation-end] 收尾判定（她的原话：「你都说回头见了，
+//    我想安静待着还得先干等五分钟；刚才还连着被拒两次」）───────────────
+test('detectConversationClose：收尾语识别，普通聊天不误判', () => {
+  const cases = [
+    ['晚安，早点睡', 'goodnight'],
+    ['回头见', 'farewell'],
+    ['拜拜', 'leave'],
+    ['先这样吧', 'dismiss'],
+    ['我先忙了', 'busy'],
+  ];
+  for (const [text, kind] of cases) {
+    const r = detectConversationClose(text);
+    assert.equal(r.closed, true, `「${text}」应识别为收尾`);
+    assert.equal(r.kind, kind);
+  }
+  for (const open of ['今天天气不错', '你觉得呢', '帮我看下这个', '']) {
+    assert.equal(detectConversationClose(open).closed, false, `「${open}」不是收尾`);
+  }
+});
+
+test('judgeRest：收尾 / 连续被拒 → 不必干等；否则仍需观察窗', () => {
+  // ① 对方明确收尾 → 立刻可静，observeMs=0
+  const closed = judgeRest({ text: '回头见' });
+  assert.equal(closed.canRest, true);
+  assert.equal(closed.observeMs, 0, '收尾不用等五分钟');
+  assert.equal(closed.closeKind, 'farewell');
+
+  // ② 连着被拒两次 → 也别再探头
+  const rejected = judgeRest({ text: '嗯', rejectedStreak: 2 });
+  assert.equal(rejected.canRest, true, '连续被拒两次 → 直接安静');
+  assert.equal(rejected.observeMs, 0);
+  assert.match(rejected.reason, /rejected-streak/);
+  assert.equal(judgeRest({ text: '嗯', rejectedStreak: 1 }).canRest, false, '只拒一次还不够');
+
+  // ③ 普通情形 → 保持旧行为（5 分钟观察）
+  const normal = judgeRest({ text: '今天有点累' });
+  assert.equal(normal.canRest, false);
+  assert.equal(normal.observeMs, DEFAULT_CONVERSATION_END.observeMs);
+  assert.equal(normal.reason, 'observe');
+
+  // ④ 配置可调
+  const tuned = judgeRest({ text: '嗯', rejectedStreak: 1, config: { rejectStreakRest: 1, observeMs: 60000 } });
+  assert.equal(tuned.canRest, true, 'rejectStreakRest=1 时一次被拒即可静');
+  assert.equal(judgeRest({ text: '普通一句', config: { observeMs: 60000 } }).observeMs, 60000);
 });

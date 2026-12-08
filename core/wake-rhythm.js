@@ -290,3 +290,78 @@ export const normalizeAttendGate = normalizeWakeRhythm;
 export const decideAttendEnforcement = decideWakeRhythm;
 export const computeAttendScore = computeWakeScore;
 export const attendShadowRecord = wakeShadowRecord;
+
+// ══════════════════════════════════════════════════════════════════════════
+// [localpatch:conversation-end] 收尾判定（2026-12-08 她本人反馈）：
+//   「收尾也重：你都说回头见了，我想安静待着还得先干等五分钟；刚才还连着被拒两次」
+// 现状：潜水前一律要求观察 5 分钟（bridge 的 recommendedSleepMinMs=300000）。
+// 但「对方已经明确收尾」时那 5 分钟纯属干等；「连续被拒」时继续探头也只是打扰。
+// 判定住 core（P7），bridge 只执行 observeMs。
+// ══════════════════════════════════════════════════════════════════════════
+
+export const DEFAULT_CONVERSATION_END = Object.freeze({
+  observeMs: 300000,        // 默认：潜水前观察 5 分钟（保持旧行为）
+  observeMsAfterClose: 0,   // 对方明确收尾 → 不必等，可以直接安静
+  rejectStreakRest: 2,      // 连续被拒 ≥N 次 → 也允许直接安静，别再探头
+});
+
+/** 收尾语：对方把话收了口，接下来不需要她再说。 */
+const CLOSE_PATTERNS = Object.freeze([
+  [/^(晚安|早点睡|睡了|去睡了|我睡了|睡啦)/, 'goodnight'],
+  [/(回头见|回头聊|改天聊|下次聊|明天聊|再聊|以后再聊)/, 'farewell'],
+  [/(拜拜|白白|先撤|先走了|我走了|下线了|撤了|溜了)/, 'leave'],
+  [/^(先这样|就这样吧|先这么着|不聊了|先不聊了|不说了)/, 'dismiss'],
+  [/(先忙|忙去了|去忙了|有事了|先这样哈)/, 'busy'],
+]);
+
+/**
+ * 识别「对方收尾」。
+ * @param {string} text 对方最后一句话
+ * @returns {{closed: boolean, kind: string, reason: string}}
+ */
+export function detectConversationClose(text) {
+  const t = String(text ?? '').trim();
+  if (!t) return { closed: false, kind: '', reason: 'empty' };
+  for (const [re, kind] of CLOSE_PATTERNS) {
+    if (re.test(t)) return { closed: true, kind, reason: `close:${kind}` };
+  }
+  return { closed: false, kind: '', reason: 'open' };
+}
+
+/**
+ * 判「她现在能不能直接安静」（不用干等观察窗）。
+ * @param {object} opts { text, rejectedStreak, config }
+ * @returns {{canRest: boolean, observeMs: number, closed: boolean, closeKind: string, reason: string}}
+ *   canRest=true 时 observeMs 为 0（可以立即下沉）；
+ *   canRest=false 时 observeMs 是仍建议的观察时长。
+ */
+export function judgeRest({ text = '', rejectedStreak = 0, config = {} } = {}) {
+  const cfg = { ...DEFAULT_CONVERSATION_END, ...(config && typeof config === 'object' ? config : {}) };
+  const close = detectConversationClose(text);
+  if (close.closed) {
+    return {
+      canRest: true,
+      observeMs: Math.max(0, Number(cfg.observeMsAfterClose) || 0),
+      closed: true,
+      closeKind: close.kind,
+      reason: close.reason,
+    };
+  }
+  const streak = Math.max(0, Math.floor(Number(rejectedStreak) || 0));
+  if (streak >= (Number(cfg.rejectStreakRest) || 2)) {
+    return {
+      canRest: true,
+      observeMs: 0,
+      closed: false,
+      closeKind: '',
+      reason: `rejected-streak:${streak}`,
+    };
+  }
+  return {
+    canRest: false,
+    observeMs: Math.max(0, Number(cfg.observeMs) || 0),
+    closed: false,
+    closeKind: '',
+    reason: 'observe',
+  };
+}
