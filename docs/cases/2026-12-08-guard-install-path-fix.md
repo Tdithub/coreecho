@@ -47,6 +47,15 @@ PID 55284，2026-12-08 03:58 起一直活着），映像名相同 → 判定「D
 修法：主进程判据改成「有不带 `--type=`、且不是 `embedding-packs` 的 DeepSeek Harness.exe 进程」。
 查询失败时保守返回「在运行」，宁可晚打也不在 App 运行时换 asar。
 
+## 四之二、第三次踩坑：冒烟判据写死旧 package.json 前缀（2026-12-08 16:29）
+
+第二轮守候真的换入了（日志 4 次「冒烟失败 → 回滚」，说明改名/换入链路本身没问题），
+但冒烟检查的是 `package.json` 前 12 个字节等于 `@deepseek-ai`。0.2.2 的 package.json 是
+格式化 JSON，前 12 字节是 `{\n  "name": `，于是**合法的补丁被连续回滚 4 次**。
+
+修法：冒烟改为 JSON.parse 后看 `name`，并读取补丁目标文件确认 `cwd mismatch` 已落地；
+失败日志补上 stdout（旧日志只有 exit/stderr，exit=0、stdout 为空时看不出原因）。
+
 ## 五、回滚
 
 只改了脚本常量，revert 即可；不涉及 app.asar 本身（换入由 --watch 独立执行，

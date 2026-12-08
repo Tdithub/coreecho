@@ -78,17 +78,29 @@ function dshRunning() {
   return true;
 }
 
-/** 换入后冒烟：Electron 用 asar 内的 fs 读一个文件。integrity fuse 若开启，这里会立刻失败。 */
+/** 换入后冒烟：Electron 用 asar 内的 fs 读两个文件——包能解析、目标模块在、补丁内容在。
+ *  2026-12-08 二次事故：旧冒烟只看 package.json 前 12 个字节是否等于 '@deepseek-ai'，
+ *  而 0.2.2 的 package.json 是格式化 JSON（前 12 字节是 `{\n  "name": `），
+ *  于是补丁明明换入成功、读文件也成功，却被判「冒烟失败」连续回滚 4 次。
+ *  现在改成 JSON.parse 后看 name，并读补丁目标文件确认 'cwd mismatch' 已落地。 */
 function smokeTest() {
   // 用实际 asar 路径（安装目录可能搬家），别把旧的 D:/deepseek 写死。
   const asarUrl = ASAR_DEFAULT.replace(/\\/g, '/');
-  const r = spawnSync(EXE, ['-e', `process.stdout.write(require('fs').readFileSync('${asarUrl}/dsh/package.json','utf8').slice(0,12))`], {
+  const code = [
+    "const fs=require('fs');",
+    `const base='${asarUrl}';`,
+    "const j=JSON.parse(fs.readFileSync(base+'/dsh/package.json','utf8'));",
+    "const src=fs.readFileSync(base+'/dsh/node_modules/@deepseek-ai/dsh-session-persistence-jsonl/lib/index.js','utf8');",
+    "process.stdout.write(String(j.name)+'|'+(src.includes('cwd mismatch')?'patched':'raw'));",
+  ].join('');
+  const r = spawnSync(EXE, ['-e', code], {
     encoding: 'utf8',
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
     timeout: 30000,
   });
-  const ok = (r.stdout ?? '').includes('@deepseek-ai');
-  if (!ok) log(`冒烟失败：exit=${r.status} stderr=${String(r.stderr ?? '').slice(0, 300)}`);
+  const out = String(r.stdout ?? '');
+  const ok = out.includes('@deepseek-ai') && out.includes('|patched');
+  if (!ok) log(`冒烟失败：exit=${r.status} stdout=${out.slice(0, 120)} stderr=${String(r.stderr ?? '').slice(0, 300)}`);
   return ok;
 }
 
