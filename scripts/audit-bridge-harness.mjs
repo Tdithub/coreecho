@@ -52,6 +52,8 @@ import * as coreLineModule from '../src/bridge/core-line.js';
 // [localpatch:core-tier-pool] bridge.js 顶层新增的唯一 import：tier 池口径（只喂遥测，不改行为）。
 import { tierRecordFilter } from '../src/memory-orchestration.js';
 import * as cognitionLineModule from '../src/bridge/cognition-line.js';
+// [localpatch:stage-pending-wire] 3e 触发侧：掉档攒批提问/表态落地，同样靠 context 注入。
+import * as stagePendingModule from '../src/bridge/stage-pending.js';
 // [localpatch:bridge-llm-line] 统一纯文本模型注入点（设计稿 P0-3），同样靠 context 注入。
 import * as llmLineModule from '../src/bridge/llm-line.js';
 // [localpatch:review-wiring] 角色卡审阅 / 上下文压缩的编排层（W3）。
@@ -311,6 +313,7 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
     // [localpatch:bridge-core-line] Phase 5 第一波：抽出的 CORE 提示词工厂靠 context 注入
     ...coreLineModule,
     ...cognitionLineModule,
+    ...stagePendingModule,
     ...llmLineModule,
     ...reviewLineModule,
     inferPurpose, cognize, kgFromJSON, personaStanceSection,

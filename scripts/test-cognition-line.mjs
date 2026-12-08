@@ -1,4 +1,4 @@
-﻿// 独立单测：src/bridge/cognition-line.js（依赖注入工厂，设计稿 v40 三支柱接线）
+// 独立单测：src/bridge/cognition-line.js（依赖注入工厂，设计稿 v40 三支柱接线）
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -200,12 +200,31 @@ test('[persona-stance] personaStanceText 抛错/返回空 → personaText 退成
 test('[stage] 长期层 + 掉层提示都进认知块（有内容才出现）', () => {
   const { deps, setSettings } = makeDeps({
     stageInventory: (card, opt) => (opt.stage === 'long' ? [{ gist: '一起吃饭' }, { gist: '她说过怕黑' }] : []),
-    readStageDemotions: () => ({ notices: [{ gist: '楼下的猫', to: 'quantum' }] }),
+    readStageDemotions: () => ({ notices: [{ kind: 'proposed', gist: '楼下的猫', to: 'quantum' }] }),
   });
   setSettings({ memoryCard: { cognition: { shadow: false, enabled: true, maxChars: 400 }, stage: { aware: true } } });
   const out = createCognitionLine(deps).cognitionPromptLine('private:10001', '在吗', null);
   assert.ok(out.includes('一直记得：一起吃饭；她说过怕黑'), out);
   assert.ok(out.includes('正在变模糊：楼下的猫'), out);
+});
+
+// [localpatch:stage-pending-wire] 只认还挂着的提议：confirmed（已落档）不再当「正在变模糊」重复念。
+test('[stage] 已落档（confirmed）不进认知块，挂起中的（proposed）才进', () => {
+  const { deps, setSettings } = makeDeps({
+    stageInventory: () => [],
+    readStageDemotions: () => ({
+      notices: [
+        { kind: 'confirmed', gist: '已经忘掉的旧事', to: 'quantum' },
+        { kind: 'proposed', gist: '楼下的猫', to: 'quantum' },
+        { gist: '老账本没 kind', to: 'quantum' },
+      ],
+    }),
+  });
+  setSettings({ memoryCard: { cognition: { shadow: false, enabled: true, maxChars: 400 }, stage: { aware: true } } });
+  const out = createCognitionLine(deps).cognitionPromptLine('private:10001', '在吗', null);
+  assert.ok(out.includes('正在变模糊：楼下的猫'), out);
+  assert.ok(!out.includes('已经忘掉的旧事'), out);
+  assert.ok(!out.includes('老账本没 kind'), '没 kind 的老账本按 confirmed 读，不重复提示');
 });
 
 test('[stage] 没有长期记忆也没有掉层 → 一个字都不加（旧行为）', () => {

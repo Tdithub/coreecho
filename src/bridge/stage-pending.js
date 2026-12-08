@@ -1,0 +1,245 @@
+// [localpatch:stage-pending-wire] 3e 触发侧：掉档提议的「攒批问一次 → 她表态 → 落档」。
+//
+// 为什么在桥接：core 的三段式（core/memory-card.js refreshMemoryStages）只写 record.pendingDemotion，
+// 不认识 QQ；插件把每条提议透传进 stage-demotions.jsonl（kind='proposed'）；**问话**发生在会话里，
+// 所以触发侧只能在这儿。切法与 src/bridge/core-line.js 同一范式：本模块零 import、零全局读取，
+// fs / 路径 / 读取器 / 发送 / 时钟全部构造时注入（可直接单测）。
+//
+// 会话形态（用户 2026-12-08 拍板）：**攒好几条、一次投递、每条各自可选**——
+// 不逐条刷屏问，也不做「全留着」一言堂；一次最多 PENDING_MAX_PER_ROUND 条，
+// 主人回「都留着」「1 留 3 放」「别的放了吧」都能解析（classifyReply）。
+//
+// 几条硬规则（都是踩过的）：
+//   · 只问 kind='proposed'：confirmed 已经落档，再问就是骗人；
+//   · 同一条提议只问一次（asked[id+pendingSince]）——挂起期有 3/7 天，不记账会每跳都问；
+//   · 24 小时内没被回答就不再重问（避免催促），超时由 core 自己落档；
+//   · 解析不了的话当没看见（主人在聊别的），绝不吃消息；
+//   · 表态本身写回 core：bridge → /dsh-coreecho/api `keep` / `let-go`（跨进程唯一通路）。
+
+export const STAGE_PENDING_VERSION = 1;
+
+/** 一轮最多问几条（用户拍板 3–5 条攒批；取上限 5）。 */
+export const PENDING_MAX_PER_ROUND = 5;
+
+const DAY_MS = 86_400_000;
+
+function clip(value, max) {
+  const text = String(value ?? '').replace(/\s+/g, ' ').trim();
+  return text.length > max ? text.slice(0, max) : text;
+}
+
+/**
+ * 从 notices 挑出「现在该问」的提议（纯函数）。
+ *
+ * @param {Array} notices stage-demotions.jsonl 的通知（可能重复：同一提议在挂起期每跳都会出现）
+ * @param {object} opt
+ * @param {object} [opt.asked] { [id]: pendingSince } 已经问过的（同 pendingSince 不再问）
+ * @param {number} [opt.max] 本轮上限
+ * @returns {Array<{id,gist,from,to,reason,pendingSince,weight}>}
+ */
+export function pendingProposals(notices, { asked = {}, max = PENDING_MAX_PER_ROUND } = {}) {
+  const latest = new Map();
+  for (const n of Array.isArray(notices) ? notices : []) {
+    if (!n || n.kind !== 'proposed') continue;
+    const id = String(n.id ?? '').trim();
+    if (!id) continue;
+    const since = Number(n.pendingSince) || 0;
+    const prev = latest.get(id);
+    // 同一条提议反复出现时取最新的那次挂起（pendingSince 更大）；没有 pendingSince 的旧行按 0。
+    if (!prev || since >= (Number(prev.pendingSince) || 0)) {
+      latest.set(id, {
+        id,
+        gist: clip(n.gist, 30),
+        from: String(n.from ?? ''),
+        to: String(n.to ?? ''),
+        reason: String(n.reason ?? ''),
+        weight: Number(n.weight) || 0,
+        pendingSince: since,
+      });
+    }
+  }
+  const out = [];
+  for (const item of latest.values()) {
+    const seen = Number(asked?.[item.id]);
+    // 问过且还是同一次挂起 → 不再问；没记过、或挂了新的一次（pendingSince 变了）→ 可以再问。
+    if (Number.isFinite(seen) && seen > 0 && seen === item.pendingSince) continue;
+    out.push(item);
+    if (out.length >= Math.max(1, Number(max) || PENDING_MAX_PER_ROUND)) break;
+  }
+  return out;
+}
+
+/** 把一批提议渲染成一条消息（每条编号，末尾给回法）。 */
+export function renderPendingAsk(items, { max = PENDING_MAX_PER_ROUND } = {}) {
+  const list = (Array.isArray(items) ? items : []).slice(0, max);
+  if (!list.length) return '';
+  const lines = list.map((it, i) => {
+    const gist = clip(it?.gist, 30) || '（没有摘要）';
+    const dir = it?.to === 'quantum' ? '快变模糊了' : '快想不起来了';
+    return `${i + 1}. ${gist} —— ${dir}`;
+  });
+  return [
+    '有几件事我有点记不清了：',
+    ...lines,
+    '还想留着的，回「1 留着」这样就行；想让我放下的，回「2 放了吧」。',
+    '一次说清也行：「都留着」「都放了吧」。',
+  ].join('\n');
+}
+
+/**
+ * 解析主人的表态（纯函数）。返回：
+ *   { keep: [id...], letGo: [id...] }（可能都空 = 没说话）
+ * 解析不了就都空 —— 上层当「不是回答」，消息继续走正常流程。
+ */
+export function classifyReply(text, items) {
+  const list = Array.isArray(items) ? items : [];
+  const raw = String(text ?? '');
+  const out = { keep: [], letGo: [], all: null };
+  if (!raw.trim() || !list.length) return out;
+  const idAt = (n) => {
+    const idx = Number(n) - 1;
+    return idx >= 0 && idx < list.length ? String(list[idx].id ?? '') : '';
+  };
+  // 「都留着」/「全都留着吧」：整批 keep。
+  if (/(都|全都|一律).{0,4}(留着|留下|记住|别忘)/.test(raw)) {
+    out.all = 'keep';
+    out.keep = list.map((i) => String(i.id ?? '')).filter(Boolean);
+    return out;
+  }
+  // 「都放了吧」/「都忘了」：整批 letGo。
+  if (/(都|全都|一律).{0,4}(放|忘|删)/.test(raw)) {
+    out.all = 'letGo';
+    out.letGo = list.map((i) => String(i.id ?? '')).filter(Boolean);
+    return out;
+  }
+  // 逐条：「1 留着 2 放了吧」「第3条留着」——按编号就近判意图。
+  const re = /(?:第\s*)?(\d{1,2})\s*(?:条|个)?\s*([^，。；,;\s]{0,6})/g;
+  let m;
+  while ((m = re.exec(raw)) !== null) {
+    const id = idAt(m[1]);
+    if (!id) continue;
+    const tail = m[2] || '';
+    const isKeep = /(留|记|别忘|要|保留)/.test(tail);
+    const isLet = /(放|忘|删|不要|不用)/.test(tail);
+    if (isKeep && !isLet) out.keep.push(id);
+    else if (isLet && !isKeep) out.letGo.push(id);
+  }
+  return out;
+}
+
+/**
+ * 触发侧实例。全部依赖注入，便于单测与「不启用时零副作用」。
+ *
+ * @param {object} deps
+ * @param {object} deps.fs
+ * @param {object} deps.path
+ * @param {string} deps.stateDir
+ * @param {Function} deps.readStageDemotions () => {notices: []} | null
+ * @param {Function} deps.sendToQQ (key, msg) => Promise
+ * @param {Function} deps.applyAction (action, payload) => Promise<{ok, ...}>  // keep / let-go
+ * @param {Function} deps.ownerKey () => 'private:<uin>'
+ * @param {Function} [deps.backlogAllowed] () => boolean    // 安静时段/机器模式闸
+ * @param {Function} [deps.log]
+ * @param {Function} [deps.appendBridgeLog]
+ * @param {Function} [deps.now]
+ * @param {number} [deps.reAskAfterMs] 未回答多久后放弃重问（默认 24h）
+ */
+export function createStagePending(deps = {}) {
+  const {
+    fs, path, stateDir, readStageDemotions, sendToQQ, applyAction,
+    ownerKey, backlogAllowed, log, appendBridgeLog,
+    now = () => Date.now(),
+    reAskAfterMs = DAY_MS,
+  } = deps;
+  const file = path.join(String(stateDir || '.'), 'stage-pending.json');
+
+  function readState() {
+    try {
+      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (data && typeof data === 'object') {
+        return {
+          v: STAGE_PENDING_VERSION,
+          askedAt: Number(data.askedAt) || 0,
+          items: Array.isArray(data.items) ? data.items : [],
+          asked: data.asked && typeof data.asked === 'object' ? data.asked : {},
+          updatedAt: Number(data.updatedAt) || 0,
+        };
+      }
+    } catch { /* 文件不存在/坏了都当空状态：这里只是触发侧记账，不承载真相 */ }
+    return { v: STAGE_PENDING_VERSION, askedAt: 0, items: [], asked: {}, updatedAt: 0 };
+  }
+
+  function writeState(state) {
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const tmp = `${file}.${process.pid}.${Math.random().toString(16).slice(2)}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify({ ...state, v: STAGE_PENDING_VERSION, updatedAt: now() }, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
+      fs.renameSync(tmp, file);
+      return true;
+    } catch (error) {
+      try { log?.('[stage-pending] 状态写入失败：', error?.message ?? error); } catch {}
+      return false;
+    }
+  }
+
+  /** 有该问的就问一次；没有就什么都不做（零副作用、零消息）。 */
+  async function maybeAsk() {
+    try {
+      if (typeof backlogAllowed === 'function' && backlogAllowed() !== true) return { asked: 0, reason: 'not-allowed' };
+      const state = readState();
+      // 上一条还没被回答：24 小时内不催，之后交给 core 超时落档。
+      if (state.items.length && now() - state.askedAt < reAskAfterMs) return { asked: 0, reason: 'awaiting-answer' };
+      const snap = typeof readStageDemotions === 'function' ? readStageDemotions() : null;
+      const items = pendingProposals(snap?.notices, { asked: state.asked });
+      if (!items.length) return { asked: 0, reason: 'nothing-pending' };
+      const text = renderPendingAsk(items);
+      if (!text) return { asked: 0, reason: 'empty-render' };
+      const key = typeof ownerKey === 'function' ? ownerKey() : '';
+      if (!key) return { asked: 0, reason: 'no-owner' };
+      if (typeof sendToQQ === 'function') await sendToQQ(key, text);
+      const asked = { ...state.asked };
+      for (const it of items) asked[it.id] = it.pendingSince;
+      writeState({ ...state, askedAt: now(), items, asked });
+      try { appendBridgeLog?.(`[stage-pending] 攒批问了一次：${items.length} 条（${items.map((i) => i.id).join(',')}）`); } catch {}
+      return { asked: items.length, items };
+    } catch (error) {
+      try { appendBridgeLog?.(`[stage-pending] 提问失败（本轮不问）：${String(error?.message || error)}`); } catch {}
+      return { asked: 0, reason: 'error', error: String(error?.message || error) };
+    }
+  }
+
+  /**
+   * 主人回话时先过一遍：是表态就执行并清账，返回 handled:true；不是就当没看见。
+   * @returns {Promise<{handled:boolean, reply?:string, keep?:number, letGo?:number}>}
+   */
+  async function handleReply(text) {
+    const state = readState();
+    if (!state.items.length) return { handled: false };
+    const pick = classifyReply(text, state.items);
+    if (!pick.keep.length && !pick.letGo.length) return { handled: false };
+    const results = { keep: 0, letGo: 0, failed: 0 };
+    for (const id of pick.keep) {
+      try {
+        const r = await applyAction?.('keep', { id });
+        if (r?.ok === false) results.failed += 1; else results.keep += 1;
+      } catch { results.failed += 1; }
+    }
+    for (const id of pick.letGo) {
+      try {
+        const r = await applyAction?.('let-go', { id, mode: 'down' });
+        if (r?.ok === false) results.failed += 1; else results.letGo += 1;
+      } catch { results.failed += 1; }
+    }
+    const remain = state.items.filter((it) => !pick.keep.includes(String(it.id)) && !pick.letGo.includes(String(it.id)));
+    writeState({ ...state, items: remain, askedAt: remain.length ? state.askedAt : 0 });
+    const bits = [];
+    if (results.keep) bits.push(`留住了 ${results.keep} 条`);
+    if (results.letGo) bits.push(`放下了 ${results.letGo} 条`);
+    if (results.failed) bits.push(`${results.failed} 条没弄成（插件那头没响应）`);
+    const reply = bits.length ? `${bits.join('，')}。` : '';
+    try { appendBridgeLog?.(`[stage-pending] 表态落地：keep=${results.keep} letGo=${results.letGo} failed=${results.failed}`); } catch {}
+    return { handled: true, reply, ...results };
+  }
+
+  return Object.freeze({ maybeAsk, handleReply, _file: file });
+}

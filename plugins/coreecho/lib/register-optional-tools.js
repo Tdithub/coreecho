@@ -13,6 +13,7 @@ export function registerOptionalTools({
   registerCoopanion,
   registerDiary,
   registerAgentTask,
+  registerMemoryAgency,
   qqbotRoot,
 }) {
   // CUA computer operation provider; disabled means no provider or tool is registered.
@@ -72,5 +73,20 @@ export function registerOptionalTools({
     }
   } catch (error) {
     pluginLog('[agent-task] 注册失败：', String(error?.message ?? error));
+  }
+
+  // [localpatch:memory-agency] 记忆自主权（P0-3c）：keep_memory / letgo_memory。
+  // 默认关：写自己记忆的权限显式给（memoryCard.agency.enabled=true 才注册）。
+  try {
+    if (typeof registerMemoryAgency === 'function') {
+      const agencyCfg = readUnified().config?.memoryCard?.agency ?? {};
+      registerMemoryAgency(ctx, {
+        enabled: agencyCfg.enabled === true,
+        config: readUnified().config ?? {},
+        log: (m) => pluginLog(m),
+      });
+    }
+  } catch (error) {
+    pluginLog('[memory-agency] 注册失败：', String(error?.message ?? error));
   }
 }

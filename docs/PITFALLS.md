@@ -5001,3 +5001,26 @@ node scripts/qq-image-mcp/server.mjs --onebot-selftest     # 选中 onebot_23005
 **怎么验证**：`node curiosity/nudge.mjs --dry` 正常打印叫醒目标；`node memory/remember.mjs --list 2` → `{total:3204, manual:2}`；`node memory/reflect.mjs --dry-run --no-vector` → `ok:true`；扫 `scripts` 全目录，活引用残留 **0 处**；12 个 `.mjs` `node --check` 全 ok。
 
 **怎么预防**：① 仓库搬家时**同时 grep 一遍 `~/.dsh` 下的脚本**（`Select-String -Pattern '<旧根>'` 递归），别只改仓库内引用；② 定时任务失败要进**可见通道**（目前只写 `scheduled.log`，等于没报）；③ `state/mood.json` 这类运行态数据在两边都有副本时，以**较新 mtime** 为准（本次 coreecho 153B/11-16 比 surfcore 126B/11-13 新，已指向新侧）。
+
+## #159 · 降档改成「先挂起再落档」后，旧测试钉的是即时落档（2026-12-08）
+
+现象：`test-memory-stage-demotions.mjs` 第 7 组、`test-cognition-line.mjs` 的 `[stage]` 两条变红——
+断言 `refreshMemoryStages` 返回后 `record.stage` 已经是 `quantum`，实际仍是 `staging`。
+
+根因：`2f7b470`（用户拍板「降档让她参与」）把掉档改成两段式：第一次结算只写
+`record.pendingDemotion = {at,from,to,reason}`，stage 不动；她 keep/letGo 或**超时**（staging→quantum 3 天、
+long→staging 7 天）才落档。测试与认知块还在按旧契约读。
+
+修法：① 测试按新契约写（提议期不改 stage、有 pendingDemotion；超时 4 天再结算才落档）；
+② 认知块只把 `kind==='proposed'` 写进「正在变模糊」，`confirmed`/无 kind 的老账本一律不念——
+否则已经忘掉的事会以「正在变模糊」永远挂在提示词里。
+
+教训：改**语义**（而不只是实现）时，凡是在读返回值的测试/消费者都要一起改；这类改动在 core 里看不出来，
+只能靠 grep `pendingDemotion` / `notices` 把读者找全。
+
+## #160 · `test-memory-card-throttle.mjs` 的跨日断言在基线上就是红的（2026-12-08）
+
+现象：`npm run test:audit` 唯一的红：`跨日刷新不应伪报记忆内容变更`（`true !== false`，行 126）。
+
+判定：临时 `git stash` 掉本轮全部改动后在本机复现同样的红 → **既有缺陷**，与 2026-12-08 的分层接线无关。
+未在本轮修（属记忆卡维护节流的地基问题，改动面比本轮大）。下次动 `runMemoryCardMaintenance` 时优先处理。

@@ -16,9 +16,9 @@ import path from 'node:path';
 import { BACKUP_DIR, QQ_CONFIG, QQ_STATE_DIR, STATE_DIR, maskPath } from './paths.js';
 import {
   activeMemoryPaths, activePlatformStateDir,
-} from '../../../src/character-persona.js?rev=20261208-v3';
+} from '../../../src/character-persona.js?rev=20261208-v4';
 // [localpatch:self-model] 伙伴「自我」shadow：tick 里算一份（只算不注入），落观测行看「她对自己的认知」。
-import { buildSelfModel } from '../../../src/self-model.js?rev=20261208-v3';
+import { buildSelfModel } from '../../../src/self-model.js?rev=20261208-v4';
 import { backupFile, listBackups, readJson, readUnified, writeJsonAtomic, writeTextAtomic } from './store.js';
 import {
   DEFAULT_MEMORY_CARD_CONFIG, addManualMemory, archiveDecayedToFull, clearFirstMeeting,
@@ -26,19 +26,19 @@ import {
   markOwnerNotified, memoryCardStatus, mergeMemories, normalizeMemoryCardConfig,
   readAllFullRecords, recallFullMemory, refreshInitialState, renderFullMemoryCard, renderMemoryCard,
   saveFullMemoryCard, saveMemoryCardOutputs, shouldNotifyOwner,
-} from '../../../core/index.js?rev=20261208-v3';
-import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.js?rev=20261208-v3';
-import { readMoodValence } from '../../../core/index.js?rev=20261208-v3';
-import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261208-v3';
-import { mineUserEntries } from '../../../src/user-model-miner.js?rev=20261208-v3';
-import { diaryImpulse, diaryPromptHint } from '../../../src/diary.js?rev=20261208-v3';
-import { emergencyState } from '../../../src/emergency-switch.js?rev=20261208-v3';
-import { recentDegradations } from '../../../src/degradation-log.js?rev=20261208-v3';
-import { orchestrateMemory, securityRecordFilter, tierRecordFilter } from '../../../src/memory-orchestration.js?rev=20261208-v3';
+} from '../../../core/index.js?rev=20261208-v4';
+import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.js?rev=20261208-v4';
+import { readMoodValence } from '../../../core/index.js?rev=20261208-v4';
+import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261208-v4';
+import { mineUserEntries } from '../../../src/user-model-miner.js?rev=20261208-v4';
+import { diaryImpulse, diaryPromptHint } from '../../../src/diary.js?rev=20261208-v4';
+import { emergencyState } from '../../../src/emergency-switch.js?rev=20261208-v4';
+import { recentDegradations } from '../../../src/degradation-log.js?rev=20261208-v4';
+import { orchestrateMemory, securityRecordFilter, tierRecordFilter } from '../../../src/memory-orchestration.js?rev=20261208-v4';
 // [localpatch:memory-stage-keep] 记忆自主权（keep / letGo）与分层盘点：一律走 core/index.js 门面
 // （直连 src/memory-*.js 会被 test-core-rev-sync 判为跨层裸 import）。
-import { keepMemoryRecord, letGoMemoryRecord } from '../../../core/index.js?rev=20261208-v3';
-import { stageInventory, stageOf } from '../../../core/index.js?rev=20261208-v3';
+import { keepMemoryRecord, letGoMemoryRecord } from '../../../core/index.js?rev=20261208-v4';
+import { stageInventory, stageOf } from '../../../core/index.js?rev=20261208-v4';
 import { createCoreRuntime } from '../../../runtime/index.js';
 import { DSH_HOME } from './paths.js';
 
@@ -606,12 +606,17 @@ function appendStageDemotions(notices, now) {
     const rows = notices.map((n) => JSON.stringify({
       v: 1,
       at,
+      // [localpatch:stage-pending] 双事件口径（3e 契约）：proposed=挂起提议，bridge 攒批问她；
+      //   confirmed=已落档。旧行没有 kind → 按 confirmed 读（历史上的都是真掉档，不该被当待办重复问）。
+      kind: n?.kind === 'proposed' ? 'proposed' : 'confirmed',
       id: n?.id ?? null,
       gist: String(n?.gist ?? '').trim().slice(0, 40),
       from: n?.from ?? '',
       to: n?.to ?? '',
       reason: String(n?.reason ?? ''),
       weight: Math.round((Number(n?.weight) || 0) * 100) / 100,
+      // 提议挂起的时间点：桥接靠它算「这条问过多久了」，不用自己维护状态。
+      pendingSince: Number(n?.pendingSince) > 0 ? Number(n.pendingSince) : undefined,
     }));
     fs.appendFileSync(file, `${rows.join('\n')}\n`, { encoding: 'utf8', mode: 0o600 });
     return rows.length;
@@ -800,7 +805,18 @@ export function runMemoryCardMaintenance({ forceDecay = false, config = memoryCa
     try {
       const stageSnapshot = diffStageDemotions(before, result.card);
       const fromCore = Array.isArray(result.stage?.notices) ? result.stage.notices : null;
-      const notices = fromCore ?? stageSnapshot.notices.map((n) => ({ ...n, reason: 'unknown' }));
+      // [localpatch:stage-pending] 双事件透传（3e 契约）：core 的 notices 已带 kind
+      //   'proposed'（挂起提议，等她表态）/ 'confirmed'（超时落档）。这里只补「提议的年龄」，
+      //   让桥接能算「她多久没理这条」——不补的话同一提议每跳都被当成新事件重复问。
+      const pendAt = new Map();
+      for (const rec of result.card?.records || []) {
+        const p = rec?.pendingDemotion;
+        if (p && rec?.id) pendAt.set(String(rec.id), Number(p.at) || 0);
+      }
+      const notices = (fromCore ?? stageSnapshot.notices.map((n) => ({ ...n, reason: 'unknown' })))
+        .map((n) => (n.kind === 'proposed' && n.id && pendAt.get(String(n.id))
+          ? { ...n, pendingSince: pendAt.get(String(n.id)) }
+          : n));
       appendStageDemotions(notices, now);
       result.stageNotices = notices;
       result.stageCounts = stageSnapshot.counts;

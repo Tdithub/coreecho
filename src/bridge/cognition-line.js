@@ -167,7 +167,11 @@ export function createCognitionLine(deps = {}) {
             : [];
           const demotions = typeof readStageDemotions === 'function' ? readStageDemotions() : null;
           const notices = Array.isArray(demotions?.notices) ? demotions.notices : [];
-          const fading = notices.slice(0, 3).map((n) => n?.gist).filter(Boolean);
+          // [localpatch:stage-pending-wire] 2026-12-08 起降档先挂起提议：只有 proposed 还「在她手里」，
+          // 才该写「正在变模糊」让她有机会表态；confirmed（已落档/已忘）再写就成了幽灵提示。
+          // 老账本没有 kind（v1 之前）→ 按 confirmed 读，宁可少提也不重复提已经落档的。
+          const proposed = notices.filter((n) => n?.kind === 'proposed');
+          const fading = proposed.slice(0, 3).map((n) => n?.gist).filter(Boolean);
           const long = (Array.isArray(longItems) ? longItems : []).map((i) => i?.gist).filter(Boolean);
           if (long.length || fading.length) stageInfo = { long, fading };
         } catch { stageInfo = null; }
