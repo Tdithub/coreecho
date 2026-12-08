@@ -46,8 +46,10 @@ export function normalizeAssocConfig(input) {
 
 const clamp01 = (v) => (Number.isFinite(Number(v)) ? Math.min(1, Math.max(0, Number(v))) : 0);
 
-/** 字符二字 bigram 集合（去空白、小写）。中文「你好吗」→ {你好, 好吗}。 */
-function bigrams(s) {
+/** 字符二字 bigram 集合（去空白、小写）。中文「你好吗」→ {你好, 好吗}。
+ *  [localpatch:schema-on2] 2026-12-08 导出：schema.js 的倒排索引要用同一份切分语义，
+ *  不导出就得复制一份，切分一旦漂移相似度就悄悄不一致。 */
+export function bigrams(s) {
   const t = String(s ?? '').toLowerCase().replace(/\s+/g, '');
   const set = new Set();
   for (let i = 0; i + 1 < t.length; i += 1) set.add(t.slice(i, i + 2));

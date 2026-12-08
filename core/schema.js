@@ -9,7 +9,7 @@
 //     bonus 垫底；只有成员数跌破 schemaNMin（成员被淘汰到 forgotten）图式才会消失。
 //     这等价于 §7「衰减 = 情节 × SCHEMA_DECAY_FACTOR」的语义（图式比情节存活更久）。
 //   · 知识来源：图式一旦形成，knowledgeSource = schema（0.8），对齐 P1 元认知预留的 schema 来源。
-import { textSimilarity } from './associative-network.js?rev=20261208-v3';
+import { textSimilarity, bigrams } from './associative-network.js?rev=20261208-v3';
 
 export const SCHEMA_VERSION = 2; // v2：新增 filterSchemasByVisible（注入块按场地过滤图式）
 
@@ -92,28 +92,58 @@ function stableHash(str) {
   return (h >>> 0).toString(36);
 }
 
-/** 聚类（贪心单遍）：把「高相似」记录聚成图式节点。返回按 weight 降序的图式列表。 */
+/**
+ * 聚类（贪心单遍）：把「高相似」记录聚成图式节点。返回按 weight 降序的图式列表。
+ *
+ * [localpatch:schema-on2] 2026-12-08 倒排索引版：旧实现每条记录 × 每个簇心算一次
+ * textSimilarity（O(n²) 次 bigram Dice），817 条 1.3s、5000 条二次方放大——记忆只增不减，
+ * 这是定时炸弹。拆法：每个簇心维护 bigram 集 + 全局倒排 bigram→簇下标；新记录的
+ * bigram 集在倒排里只命中「确有共享」的簇，共享计数就是 |A∩B|，Dice 可直接算出，
+ * 与 textSimilarity 逐位一致（同一份 bigrams 切分 + 同一 Dice 公式）。无交集的簇 sim=0，
+ * 永远不可能是 best（bestSim 初始 0 且 schemaSim>0），贪心结果与旧版完全一致。
+ * 复杂度：近似 Σ(每 bigram 的倒排命中数)，真实语料下每 bigram 只出现在少数簇心。
+ */
 export function buildSchemas(records, cfg = DEFAULT_SCHEMA_CONFIG) {
   const list = (Array.isArray(records) ? records : [])
     .filter((r) => r && r.clarity !== 'forgotten' && Number(r.weight) > 0);
   const sorted = [...list].sort((a, b) => (Number(b.weight) || 0) - (Number(a.weight) || 0));
-  const clusters = []; // { centroidBody, centroid, members }
+  const clusters = []; // { centroidBody, centroid, members, grams: Set }
+  const inverted = new Map(); // bigram -> 簇下标列表
   for (const rec of sorted) {
     const body = `${rec.title ?? ''} ${rec.text ?? ''}`;
+    const grams = bigrams(body);
+    // 倒排查共享：cand.get(ci) = |grams(rec) ∩ grams(cluster)|（记录侧 set 语义，每 bigram 计一次）。
+    const cand = new Map();
+    for (const g of grams) {
+      const hits = inverted.get(g);
+      if (!hits) continue;
+      for (const ci of hits) cand.set(ci, (cand.get(ci) || 0) + 1);
+    }
     let best = null;
     let bestSim = 0;
-    for (const cl of clusters) {
-      const sim = textSimilarity(body, cl.centroidBody);
+    for (const [ci, inter] of cand) {
+      const cl = clusters[ci];
+      // 上界剪枝：inter ≤ min(|A|,|B|)，Dice 上界 2·min/(|A|+|B|) 不到 schemaSim 的不用比。
+      const upper = (2 * Math.min(grams.size, cl.grams.size)) / (grams.size + cl.grams.size);
+      if (upper < cfg.schemaSim) continue;
+      const sim = (2 * inter) / (grams.size + cl.grams.size);
       if (sim > bestSim) { bestSim = sim; best = cl; }
     }
     if (best && bestSim >= cfg.schemaSim) {
       best.members.push(rec);
     } else {
+      const idx = clusters.length;
       clusters.push({
         centroidBody: body,
         centroid: String(rec.title || rec.text || '').slice(0, cfg.centroidMaxChars),
         members: [rec],
+        grams,
       });
+      for (const g of grams) {
+        const hits = inverted.get(g);
+        if (hits) hits.push(idx);
+        else inverted.set(g, [idx]);
+      }
     }
   }
   const schemas = [];
