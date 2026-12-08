@@ -46,6 +46,16 @@ PC 端要接的：回合结束后判定主人回应的冷热传 outcome：
   · state.coolStreak 已持久化，重启保留
 ```
 
+### 3g-2. cooled 的两个联动（2026-12-08 core 已备好）
+```text
+B（好感）：cooled 结算时调
+   noteOutreachFeedback(cognition, cooledFeedbackRecord({ now, coolStreak, topic }))
+   → 轻负效价（0.2~0.3）→ 好感 delta 温和为负；tauLike 让旧怨自动和解
+A（认知）：cognizeOutreach 调用时 V_cur 传 (原值 − frustrationOf(coolStreak))
+   → 0.02×streak 封顶 0.2 的挫败感 → 走 MOOD_WEIGHT → 决策偏观望
+   两函数都在 src/outreach-cognition.js 导出；分寸已在单测钉死（十次被晾好感不崩）
+```
+
 ### 3f. ⚠ test-memory-card-throttle 跨日伪报变更（2026-12-08 二分定位，待 PC 端修）
 ```text
 现象：跨日跳 crossDay.changed=true，期望 false（跨日只应刷日期渲染，不算内容变更）。
