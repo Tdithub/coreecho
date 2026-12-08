@@ -56,6 +56,17 @@ A（认知）：cognizeOutreach 调用时 V_cur 传 (原值 − frustrationOf(co
    两函数都在 src/outreach-cognition.js 导出；分寸已在单测钉死（十次被晾好感不崩）
 ```
 
+### 3g-3. C 件：目的事件入库沉淀（2026-12-08 core 已备好）
+```text
+purposeMemoryRecord({ outcome:'cooled'|'rejected', topic, now, coolStreak }) → 记忆条目形状，
+bridge 接线：cooled/rejected 结算时调 → addMemoryRecord ingest（走正常入库）。
+  · rejected → eLabel 中性（不投票伤好感）+ 轻负 0.15：检索/预测看得到 → 同话题候选偏弱
+  · cooled   → eLabel sad + 轻负（同 B 件分寸）：进卡后 tauLike 让旧怨自动和解
+  · 之后全部自动：satiation 让反复想起的翻车腻掉、遗忘曲线让它随时间淡去、
+    检索负效价压同话题——「学乖」从排程短期行为变成记忆长期行为
+  · 频控归 bridge：同 topic 一天最多一条（inbox 去重纪律已有）
+```
+
 ### 3f. ⚠ test-memory-card-throttle 跨日伪报变更（2026-12-08 二分定位，待 PC 端修）
 ```text
 现象：跨日跳 crossDay.changed=true，期望 false（跨日只应刷日期渲染，不算内容变更）。
