@@ -17,6 +17,30 @@
 
 ## 待发布
 
+## 批次 2026-12-08 11:00 · 降档触发侧接线（3e：攒批问 → 她表态 → 落档 + keep/letgo 工具面）
+
+- 覆盖提交：`40a8210`（`2f7b470` 之后的触发侧；含 `node scripts/bump-rev.mjs 20261208-v4`，101 文件 rev 同步）
+- 建议版本：**patch**（默认全关：`memoryCard.stage.enabled` 不打开就一分钱不花；打开后行为才变）
+- case：[docs/cases/2026-12-08-stage-pending-wiring.md](cases/2026-12-08-stage-pending-wiring.md) · 踩坑：[PITFALLS #159/#160](../PITFALLS.md)
+- 改了什么：
+  1. **桥接攒批问**：新增 `src/bridge/stage-pending.js`，只读 `stage-demotions.jsonl` 的 `proposed`，
+     `pendingSince` 未问过的每轮 ≤5 条攒批问一次；问过就不再念，重新提议才会再问。
+  2. **她表态即落地**：主人私聊回「1 留着 / 2 放了吧」在入站最前面解析 → keep/let-go →
+     `POST /dsh-coreecho/api/memory-card`（Cookie 铸签，实测无 Cookie 401 / 有 Cookie 200）；
+     解析不了返回 `handled:false`，消息一字不改继续走。
+  3. **闸门复用**：`maybeAsk` 挂在目的 tick 上，与主动搭话共用机器模式/峰时闸门；失败只记日志，不阻塞搭话。
+  4. **认知块只念还挂着的**：`kind==='proposed'` 才进「正在变模糊」，`confirmed` 与无 kind 的老账本不念。
+  5. **工具面**：`plugins/coreecho-plus/host/memory-agency.js` 新增 `keep_memory` / `letgo_memory`，
+     同进程直调 `applyMemoryCardAction`；`memoryCard.agency.enabled !== true` 不注册。
+  6. **测试按新契约重写**：`test-stage-pending`（19）、`test-cognition-line`（21）、
+     `test-memory-stage-demotions`（7 组：提议期不改 stage / 超时 4 天才落档）。
+- 生效步骤：`plugin_manager set_plugin coreecho`（关再开）→ 重启桥接；要真跑起来还需
+  `memoryCard.stage.enabled=true`（分层）+ `memoryCard.agency.enabled=true`（两支笔）。
+- 验证：`test-stage-pending` 19/19、`test-cognition-line` 21/21、`test-memory-stage*` 全过、
+  `test-core-rev-sync` ✅；`test-audit` **300/315**（13 条环境跳过；唯一红 `test-memory-card-throttle`
+  已在基线上 stash 复现，属既有缺陷，记 PITFALLS #160，与本批无关）。
+- 未做：她在对话里用自然语言主动说「这条留着」还没有入口；`ask` 措辞固定，回「再看看」按非表态处理。
+
 ## 批次 2026-12-07 22:50 · 记忆自主权接线（P0 认知链闭环 + keep/letGo/盘点 + 掉层提示）
 
 - 覆盖提交：**`20bb238`（chore rev）+ `d26e921`（feat）**（`main`，已推 origin，fast-forward 自 `af0c4ef`；本地无 `dev` 分支，只有 `main` / `origin/main` / `backup-local-1812`，
