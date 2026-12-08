@@ -259,6 +259,9 @@ test('judgeRest：收尾 / 连续被拒 → 不必干等；否则仍需观察窗
   assert.equal(judgeRest({ text: '嗯', rejectedStreak: 1 }).canRest, false, '只拒一次还不够');
 
   // ③ 普通情形 → 保持旧行为（5 分钟观察）
+  // 失败路径：被拒计数 0 / 1 时仍要等观察窗，2 次才放行（与桥接 rejectedStreak 口径一致）
+  assert.equal(judgeRest({ text: '嗯', rejectedStreak: 0 }).canRest, false, '零次被拒不放行');
+  assert.equal(judgeRest({ text: '嗯', rejectedStreak: 2 }).reason, 'rejected-streak:2');
   const normal = judgeRest({ text: '今天有点累' });
   assert.equal(normal.canRest, false);
   assert.equal(normal.observeMs, DEFAULT_CONVERSATION_END.observeMs);

@@ -152,7 +152,7 @@ import {
 } from './person-card.js?rev=20261208-v15';
 // [localpatch:attend-gate] 统一门控（shadow 记录 + enforce 真门，两个开关独立）
 // 2026-12-06：判据已上移到核心层 core/wake-rhythm.js，这里只留旧名字的转出。
-import { computeAttendScore, decideAttendEnforcement, normalizeAttendGate } from './attend-gate.js?rev=20261208-v15';
+import { computeAttendScore, decideAttendEnforcement, normalizeAttendGate, judgeRest } from './attend-gate.js?rev=20261208-v15';
 // 废弃配置只告警一次（每次启动归零），避免每条唤醒都刷日志。
 let attendDeprecationWarned = false;
 // [localpatch:wake-rhythm] 旧键 socialV2.attendGate 的迁移提示，只喊一次。
@@ -8993,6 +8993,14 @@ async function describeImageForModel(buffer, mimeType) {
     const w = cfg.socialV2?.wake ?? {};
     if (w.preSleepWaitEnabled === false) return false;
     if (hasExplicitEndV2(st)) return false;
+    // 收尾判定（core 判据，2026-12-08）：对方明确收尾，或连续被拒 ≥2 次 → 不必干等观察窗。
+    // 判据住 core（judgeRest），这里只把事实喂进去并执行 canRest。
+    const lastIncoming = [...(Array.isArray(st.recentMessages) ? st.recentMessages : [])].reverse().find((m) => m && !m.isSelf);
+    const rest = judgeRest({
+      text: String(lastIncoming?.tail || lastIncoming?.plain || lastIncoming?.text || ''),
+      rejectedStreak: Number(st.rejectedStreak) || 0,
+    });
+    if (rest.canRest) return false;
     const waitMs = Math.max(0, Number(w.preSleepWaitMs) || 300000);
     const now = Date.now();
     // 已经连续安静满观察窗口：可以直接设置潜水。
@@ -9176,6 +9184,8 @@ async function describeImageForModel(buffer, mimeType) {
             preSleepWaitSatisfiedAt: Number(val.preSleepWaitSatisfiedAt) || 0,
             preSleepWaitObservedAt: Number(val.preSleepWaitObservedAt) || 0,
             preSleepWaitAccumMs: Number(val.preSleepWaitAccumMs) || 0,
+            // 连续被拒计数（收尾判定用）：被 PRE_SLEEP_WAIT_REQUIRED 拦一次 +1，成功开口清零。
+            rejectedStreak: Math.max(0, Math.floor(Number(val.rejectedStreak) || 0)),
             lastUnreadSeq: Number(val.lastUnreadSeq) || 0,
             lastReadThroughSeq: Number.isSafeInteger(val.lastReadThroughSeq) && val.lastReadThroughSeq >= 0
               ? Math.min(val.lastReadThroughSeq, Number(val.lastUnreadSeq) || 0) : 0,
@@ -9307,6 +9317,7 @@ async function describeImageForModel(buffer, mimeType) {
           lastSendFailureAt: st.lastSendFailureAt || 0,
           channelGateLoggedAt: st.channelGateLoggedAt || 0,
           preSleepWaitAccumMs: st.preSleepWaitAccumMs || 0,
+          rejectedStreak: st.rejectedStreak || 0,
           lastUnreadSeq: st.lastUnreadSeq || 0,
           lastReadThroughSeq: st.lastReadThroughSeq || 0,
           activeTopics: Array.isArray(st.activeTopics) ? st.activeTopics.slice(-50) : [],
@@ -13335,7 +13346,7 @@ const askWaiters = new Map(); // key -> { qq, at }
     const closureLine = closureText ? `${closureText}\n\n` : '';
     const replyTiming = replyTimingV2(st);
     const replyLine = `【首回复节奏】先处理已有消息，完整的问题及时回答。需要确认对方是否继续补充时，用 qq_wait_for_messages(purpose="reply", quietMs=${replyTiming.quietMs})；从最后来信计时，合批和读提示词的耗时也算，目前还差约 ${Math.ceil(replyTiming.remainingQuietMs / 1000)} 秒静默。已安静够久可直接回，工具也会立即返回并补上思考期间的新消息。只有明确没说完、你确实要等下文时，才用普通 messages 长等待。\n\n`;
-    const preSleepLine = `【沉睡前强制等待】这是决定**潜水**时的步骤，不是首回复的前置条件，也不是自然收尾（qq_close_conversation）的前置条件。除非对方明确说“不聊了/晚安/下了/拜拜”等结束语，否则每次设置潜水/下一次唤醒前，必须先调用 qq_wait_for_messages(timeoutMs=${preSleepMs}) 完成一次沉睡前观察；回复前 purpose="reply" 的短静默不能代替这次完整观察。若 ${Math.round(preSleepMs / 60000)} 分钟内没人说话，返回 preSleepWaitSatisfied=true，可以设置下一次唤醒并沉睡；若期间有人发新消息，先查看返回的 newMessages——判断不需要你参与就可以直接沉睡，若你选择参与回复，则下次想睡时需要重新等待观察窗口。如果返回里带 preSleepWaitRemainingMs，就按剩余时间继续等待。\n\n`;
+    const preSleepLine = `【沉睡前强制等待】这是决定**潜水**时的步骤，不是首回复的前置条件，也不是自然收尾（qq_close_conversation）的前置条件。除非对方明确说“不聊了/晚安/下了/拜拜”等结束语，或你已连着被拒两次（系统会放行），否则每次设置潜水/下一次唤醒前，必须先调用 qq_wait_for_messages(timeoutMs=${preSleepMs}) 完成一次沉睡前观察；对方明确收尾时可直接安静，不必等观察窗；回复前 purpose="reply" 的短静默不能代替这次完整观察。若 ${Math.round(preSleepMs / 60000)} 分钟内没人说话，返回 preSleepWaitSatisfied=true，可以设置下一次唤醒并沉睡；若期间有人发新消息，先查看返回的 newMessages——判断不需要你参与就可以直接沉睡，若你选择参与回复，则下次想睡时需要重新等待观察窗口。如果返回里带 preSleepWaitRemainingMs，就按剩余时间继续等待。\n\n`;
     const lastMsg = [...(Array.isArray(st.recentMessages) ? st.recentMessages : [])].reverse().find((m) => m && !m.isSelf);
     const lastAiMin = st.lastAiReplyAt ? Math.max(0, Math.round((Date.now() - Number(st.lastAiReplyAt)) / 60000)) : null;
     const statusBits = [`未读 ${(st.unread || []).length} 条`];
@@ -15973,6 +15984,7 @@ const askWaiters = new Map(); // key -> { qq, at }
                     if (lastSendSucceeded(key)) {
                       st.lastActiveMessageAt = Date.now();
                       st.lastAiReplyAt = Date.now();
+                      st.rejectedStreak = 0; // 成功开口 → 被拒计数清零
                       log(`社交模式：发言完成，刷新活跃时间 (${key})`);
                     } else {
                       // 发送其实失败了（网关报错/超时/被限流）。旧代码照样刷新时间戳，

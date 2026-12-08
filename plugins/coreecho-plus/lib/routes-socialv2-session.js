@@ -641,6 +641,8 @@ export async function handleSocialV2SessionRoutes(deps) {
       const preSleepMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 300000);
       const remaining = Math.max(0, preSleepMs - ((st.lastIncomingAt || 0) ? Date.now() - st.lastIncomingAt : 0));
       const remainMin = Math.ceil(remaining / 60000);
+      // 被拒一次 +1（收尾判定：连续被拒 ≥2 次 → core judgeRest 放行，不再干等）。
+      st.rejectedStreak = (Number(st.rejectedStreak) || 0) + 1;
       sendJson({
         ok: false,
         code: 'PRE_SLEEP_WAIT_REQUIRED',
@@ -803,6 +805,7 @@ export async function handleSocialV2SessionRoutes(deps) {
       const preSleepMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 300000);
       const remaining = Math.max(0, preSleepMs - ((st.lastIncomingAt || 0) ? Date.now() - st.lastIncomingAt : 0));
       const remainMin = Math.ceil(remaining / 60000);
+      st.rejectedStreak = (Number(st.rejectedStreak) || 0) + 1; // 被拒计数（同上）
       sendJson({
         ok: false,
         error: `还不能立刻设置潜水/下一次唤醒：还需等待约 ${remainMin} 分钟无新消息，或调用 qq_wait_for_messages(timeoutMs=${preSleepMs}) 完成一次沉睡前观察。如果等待期间有人发新消息，请先查看返回的 newMessages；判断不需要你参与就可以直接设置并沉睡，若你参与了则需下次再等观察窗口。`,
