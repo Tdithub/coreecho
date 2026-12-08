@@ -124,6 +124,21 @@ bridge 接线：渲染【沉睡前强制等待】那段时，用 judgeRest 的�
   并把「连着被拒两次 → 可以直接安静」写进文案；rejectedStreak 由唤醒侧计数传入。
 ```
 
+### 3j. 自写层 + 自己翻 接线（2026-12-09 core 已备好）
+```text
+① 自写层登记（core/self-memory.js）
+   · 房间笔记写入走 normalizeSelfWrite（自动带「YYYY-MM-DD HH:mm」前缀）
+   · 超 80 条按 planSelfNoteRetention 搬最旧的进归档（现在没有上限）
+   · 注入时用 selectSelfMemoryLayers 分作者/字数，交给 prompt-budget 的 misc 档
+   · 建议补 write_self/read_self 专用工具（现在只能通用 write_file 改 self.md）
+② 自己翻（core/memory-find.js）
+   · 宿主读好 docs（日记/房间/自述/日签/会话归档）传进来：
+     findDocuments({ query, docs, kinds, from, to, limit, cursor })
+   · 结果 { hits, total, remaining, nextCursor, missing } 直接回给她
+   · missing 非空时提示她换词（不要干瞪眼）
+   · 建议挂成一个 she 可调用的工具 memory_find，名字与 dsh-world 对齐
+```
+
 ### 3f. ⚠ test-memory-card-throttle 跨日伪报变更（2026-12-08 二分定位，待 PC 端修）
 ```text
 现象：跨日跳 crossDay.changed=true，期望 false（跨日只应刷日期渲染，不算内容变更）。
