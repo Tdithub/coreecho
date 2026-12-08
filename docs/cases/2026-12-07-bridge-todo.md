@@ -76,6 +76,22 @@ postponeDemotion(card, id, { days:3 })：挂起的降档提议 at 往后推 N �
   3d（memory-intent）是同一条 handleReply 的另一个分支，可一起接。
 ```
 
+### 3i. 技能板块接线（2026-12-08 core 已备好）
+```text
+她本人诉求：人格卡是一窝大杂烩（性格+技能）。技能要按场景注入、可开可关，
+是「她把知识用起来」的板块。
+
+core/skill-panel.js selectSkills({ scene, capabilities, catalog, config })：
+  → { text, chars, used, omitted, enabled }
+接线（bridge/插件侧）：
+  ① 读角色包 skills/ 下的技能卡（形状 { id,title,scenes,requires,weight,text }）
+  ② capabilities 由插件如实上报（如 qq.send / qq.sticker / bili.comment）——
+     没上报的能力，对应技能不会注入（不教她做不到的事）
+  ③ 配置 memoryCard? 不——单独开 skills: { enabled, maxChars, maxSkills }
+  ④ 注入位置：人格块之后、记忆卡之前；与人格互不干扰
+观测：used/omitted 落日志（omitted 的 missing:* 能看出插件漏报能力）
+```
+
 ### 3h. 收尾判定接线（2026-12-08 core 已备好）
 ```text
 她本人反馈：「你都说回头见了，我想安静待着还得先干等五分钟；刚才还连着被拒两次」
