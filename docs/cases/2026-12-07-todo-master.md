@@ -3,6 +3,33 @@
 > 来源：全仓 docs/cases 核对 + 当日全部会话记录。按「谁的活 + 优先级」分五块。
 > 用法：PC 端照第一、二块推进；第三块等用户拍板；第四块开发侧排队；第五块验证闭环。
 
+## 0. 2026-12-08 13:20 复核（以本节为准，下面各节是 12-07 的历史快照）
+
+```text
+已完成（都在 main，HEAD 9e75486）：
+  · P0-1/2/3/3b/3c 全部接线（cognition-line 消费 conclusion；purpose-engine:2110 走 cognizeOutreach；
+    bridge.js:10497 调用 / :14587 反馈记账；keep / let-go / inventory 三入口）
+  · 3e 攒批问：src/bridge/stage-pending.js + 插件 pending 查询（失败回退事件流）
+  · 3f 跨日节流判据修正（d50013a）
+  · stage 点火并复验：12-08 12:48，第 1 跳 5 条 proposed、第 2–6 跳 0 增长（75d0c70）
+  · rev 指纹守卫：core 内容变了却没 bump rev 直接红（9e75486，scripts/rev-fingerprint.json）
+  · 灰度：现网 config 里 12+1 个开关已基本全开（encodeModulation/tier/schema/spontaneity/
+    memoryRoute/selectiveEncoding/consolidation/metacognition/quarantine/reconsolidation/
+    liking/orchestration/rerank/emotionWeight，stage 自 12-08 起为 true）；
+    没有 memoryCard.purpose 顶层键属正常——目的开关在 memoryCard.rerank.purpose.enabled
+
+仍未做（按建议顺序）：
+  1. 运行中：5 条 pendingDemotion 等她表态（12-11 12:46 超时按 3 天落档）
+  2. stage 首日观察（12-09 看：晋升→掉出是否抖动；长期层 72 条是否有货）
+  3. 验证闭环：stage-recalib 后用同一份一年仿真重跑（晋升上界 / 无 ping-pong）
+  4. 4b memoryCard.core 与模块开关双份控制收拢（schema/liking 双重计算）
+  5. V_cur 归属已定（卡 moodValence、插件维护单写）；剩「其他平台只读」逐平台核对
+  6. 开发侧排队：伙伴边界 / tier activeMinW 跟齐 1.6·0.8 / buildSchemas O(n²) / refreshForgetting 增量
+  7. bridge.js 拆分（16447 行；先拆目的机制 → src/bridge/purpose-runtime.js）
+  8. 审计 13 条跳过与 4 条环境失败判定（cua DLOPEN / mcp-stdio / plus-bundle / embedding）
+  9. 新守卫的实弹演练：故意改一行 core 不 bump rev，确认 rev 指纹真的红
+```
+
 ## 一、PC 端（bridge 接线）——详单见 docs/cases/2026-12-07-bridge-todo.md
 
 ```text
