@@ -138,6 +138,45 @@ test('[cognition-conclusion] 旧调用方（没有 conclusion）→ 退回只念
   assert.ok(!/结论：/.test(text));
 });
 
+test('[stance-fusion-pc] 融合行在场（非观望）→ 结论行退役，两行不再打脸', () => {
+  const text = cognitionPromptBlock({
+    purpose: 'answer',
+    recalled: ['a'],
+    lean: '趋近',
+    conclusion: { direction: '负面', reason: '回想负效价' },
+  }, { stance: { stance: '趋近', conflict: 'conclusion' } });
+  assert.ok(!/结论：/.test(text), text);
+  assert.ok(!/倾向：/.test(text), 'lean 与 stance 同向时不重复');
+});
+
+test('[stance-fusion-pc] 融合行在场但 lean 与 stance 不同 → 只补 lean', () => {
+  const text = cognitionPromptBlock({
+    purpose: 'decide',
+    recalled: ['a'],
+    lean: '回避',
+    conclusion: { direction: '正面', reason: '回想净效价' },
+  }, { stance: { stance: '趋近', conflict: '' } });
+  assert.ok(!/结论：/.test(text));
+  assert.match(text, /倾向：回避/);
+});
+
+test('[stance-fusion-pc] 观望 / 未传 stance → 结论照旧（旧行为）', () => {
+  const base = { purpose: 'answer', recalled: ['a'], conclusion: { direction: '正面', reason: '回想净效价' } };
+  assert.match(cognitionPromptBlock(base, { stance: { stance: '观望' } }), /结论：正面/);
+  assert.match(cognitionPromptBlock(base), /结论：正面/);
+});
+
+test('[stance-fusion-pc] 接线：core 块在场（第 4 参 true）才把融合结果交给认知块', () => {
+  const made = makeDeps({
+    cognize: () => ({ recalled: ['一起吃饭'], conclusion: { direction: '负面', reason: '回想负效价' }, lean: '趋近' }),
+    composeInnerStance: () => ({ stance: '趋近', text: 'x', conflict: 'conclusion' }),
+  });
+  made.setSettings({ memoryCard: { cognition: { enabled: true, shadow: false } } });
+  const { cognitionPromptLine } = createCognitionLine(made.deps);
+  assert.ok(!/结论：/.test(cognitionPromptLine('private:1', 'hi', null, true)));
+  assert.match(cognitionPromptLine('private:1', 'hi', null, false), /结论：负面/);
+});
+
 test('[cognition-conclusion] 影子记录带 conclusion 快照', () => {
   const { deps } = makeDeps({
     cognize: () => ({ recalled: ['x'], lean: '趋近', conclusion: { direction: '正面', reason: '回想净效价' } }),

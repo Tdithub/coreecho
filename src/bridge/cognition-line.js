@@ -46,7 +46,16 @@ export function cognitionPromptBlock(out, opt = {}) {
   // 同一句话就不重复（证据不足时 direction 与 lean 相同）。
   const conclusion = out.conclusion && typeof out.conclusion === 'object' ? out.conclusion : null;
   const conclusionDir = conclusion ? clip(conclusion.direction, 16) : '';
-  if (conclusionDir) {
+  // [localpatch:stance-fusion-pc] 融合行优先（2026-12-08 她反馈「三行打脸」）：
+  // corePromptBlock 的【心里的倾向】此刻已用 composeInnerStance 把 decision + 好感/结论的
+  // 矛盾合成一句；这里再单独念「结论：负面」就是 PC 侧残留的第二行。
+  // 调用方把融合结果（opt.stance）传进来且不是「观望」时：结论行退役，
+  // lean 只在和 stance 不是同一方向时补一句；没传 stance（core 块没注入）时保持旧行为，
+  // 因为那时认知块是结论的唯一出处。
+  const fused = opt.stance && typeof opt.stance === 'object' ? String(opt.stance.stance ?? '') : '';
+  if (fused && fused !== '观望') {
+    if (out.lean && String(out.lean) !== fused) parts.push(`倾向：${clip(out.lean, 24)}`);
+  } else if (conclusionDir) {
     const reason = clip(conclusion.reason, 24);
     parts.push(reason ? `结论：${conclusionDir}（${reason}）` : `结论：${conclusionDir}`);
     if (out.lean && String(out.lean) !== String(conclusion.direction)) {
@@ -98,6 +107,8 @@ export function createCognitionLine(deps = {}) {
     readCurrentCharacterStance, currentMoodValence,
     inferPurpose, cognize, getOwnerQQ, kgFromCard, personaStanceText,
     stageInventory, readStageDemotions,
+    // [localpatch:stance-fusion-pc] 融合仲裁（core/core-terminal.js）。缺省时退化为旧行为。
+    composeInnerStance,
   } = deps;
 
   let failAt = 0;
@@ -115,7 +126,9 @@ export function createCognitionLine(deps = {}) {
     }
   }
 
-  function cognitionPromptLine(key, msgText, sender = null) {
+  // 第 4 参 coreStanceShown：调用方告诉本模块「【心里的倾向】融合行这轮会不会进 prompt」。
+  // 只有它会进时，认知块才把结论让给融合行；core 关着时结论仍由认知块独挑。
+  function cognitionPromptLine(key, msgText, sender = null, coreStanceShown = false) {
     try {
       const settings = readUnifiedMemorySettings();
       const cfg = settings.memoryCard?.cognition ?? {};
@@ -204,7 +217,13 @@ export function createCognitionLine(deps = {}) {
         appendCognitionShadow(rec);
         return '';
       }
-      return cognitionPromptBlock({ ...out, purpose }, { maxChars: cfg.maxChars, stage: stageInfo });
+      // [localpatch:stance-fusion-pc] 融合行在场时，把融合结果交给 cognitionPromptBlock，
+      // 由它决定「结论」是否退役（见文件顶部说明）。
+      let fusedStance = null;
+      if (coreStanceShown && typeof composeInnerStance === 'function') {
+        try { fusedStance = composeInnerStance(out) || null; } catch { fusedStance = null; }
+      }
+      return cognitionPromptBlock({ ...out, purpose }, { maxChars: cfg.maxChars, stage: stageInfo, stance: fusedStance });
     } catch (err) {
       const now = Date.now();
       if (now - failAt > 60_000) {

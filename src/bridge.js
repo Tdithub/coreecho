@@ -134,7 +134,7 @@ import { routeDecision } from './memory-route.js?rev=20261208-v11';
 import { judgeTurnTone, affectPromptLine } from './affect.js?rev=20261208-v11';
 // [localpatch:core-wiring] 把 CORE 终端（语气/场地/图式/好感/情绪预测+决策）接进唤醒提示：
 //   以前 queryCore 只被脚本调用，真正回话时只用了 judgeTurnTone，六个引擎大半白写。
-import { queryCore, corePromptBlock, coreShadowRecord, normalizeCoreTerminalConfig } from './core-terminal.js?rev=20261208-v11';
+import { queryCore, corePromptBlock, coreShadowRecord, normalizeCoreTerminalConfig, composeInnerStance } from './core-terminal.js?rev=20261208-v11';
 // [localpatch:core-tier-pool] CORE 遥测要能算出「套上 tier 过滤会剩几条」——只用它的过滤器口径，
 //   不改终端行为（真实接线见 docs/cases/2026-12-06-core-ignition.md 的 tier 缺口一节）。
 import { tierRecordFilter } from './memory-orchestration.js?rev=20261208-v11';
@@ -13145,6 +13145,9 @@ const askWaiters = new Map(); // key -> { qq, at }
     // readStageDemotions 读插件写的快照文件（跨进程只认文件）。
     stageInventory,
     readStageDemotions,
+    // [localpatch:stance-fusion-pc] 认知块吃融合仲裁：core 块在场时结论让给【心里的倾向】，
+    // 避免 PC 侧「结论」行和融合行各说各话（2026-12-08 她反馈）。
+    composeInnerStance,
   });
   // [localpatch:bridge-llm-line] 设计稿 P0-3：persona-review / context-continuity / 知识图抽取
   // 都需要「一次纯文本补全」，以前桥接只有视觉调用，于是三处各自停摆。这里按同一条范式
@@ -13410,7 +13413,8 @@ const askWaiters = new Map(); // key -> { qq, at }
       }
     } catch {}
     // [localpatch:bridge-cognition-line] 默认 shadow：算了写观测、不进提示词。enabled 才注入。
-    const cognitionLine = cognitionPromptLine(key, lastMsgRouteText, coreSender);
+    // 第 4 参：core 块这轮是否有内容（有 → 融合行在，认知块不再重复念结论）。
+    const cognitionLine = cognitionPromptLine(key, lastMsgRouteText, coreSender, Boolean(coreLine));
     // [localpatch:memory-hybrid] hybrid = 卡（截到 1500 字）+ 向量召回
     const __memMode = memoryMode();
     const __cardFull = __memMode === 'vector' ? '' : memoryCardPromptBlock(key);
