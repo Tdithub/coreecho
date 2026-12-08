@@ -186,6 +186,9 @@ export function createPurposeState(now = Date.now()) {
     lastText: '',
     nextFireAt: 0,
     attempts: 0,
+    // [localpatch:purpose-negative] 冷落连击：主动说了但被晾的连续次数，驱动降温+退避排程。
+    coolStreak: 0,
+    lastCoolAt: 0,
     // 驱动向量：为什么今天特别想玩 / 特别想找人说话。跨天保留，随时间衰减。
     drives: { ...DEFAULT_DRIVES },
     drivesAt: now,
@@ -258,6 +261,9 @@ export function normalizePurposeState(raw, now = Date.now()) {
   base.lastSkipReason = String(raw.lastSkipReason ?? '').slice(0, 40);
   base.nextFireAt = Number(raw.nextFireAt) || 0;
   base.attempts = clampInt(raw.attempts, 0, 0, 20);
+  // [localpatch:purpose-negative] 冷落连击持久化（被晾的痕迹要跨天留着，退避才有依据）。
+  base.coolStreak = clampInt(raw.coolStreak, 0, 0, 9);
+  base.lastCoolAt = Number(raw.lastCoolAt) || 0;
   base.drives = normalizeDrives(raw.drives);
   base.drivesAt = Number(raw.drivesAt) || 0;
   base.lastEmotion = String(raw.lastEmotion ?? '').slice(0, 20);
@@ -306,11 +312,17 @@ export function planNextFire({
   config = DEFAULT_PURPOSE_CONFIG,
   lastRunAt = 0,
   countToday = 0,
+  coolStreak = 0,
   random = Math.random,
 } = {}) {
   const min = Math.max(5 * MINUTE, Number(config.gapMinMs) || DEFAULT_PURPOSE_CONFIG.gapMinMs);
   const max = Math.max(min, Number(config.gapMaxMs) || min);
-  const gap = Math.round(min + random() * (max - min));
+  let gap = Math.round(min + random() * (max - min));
+  // [localpatch:purpose-negative] 冷落退避：被晾得越多，下次主动搭话等得越久。
+  //   ×(1 + 0.5×streak) 封顶 4 倍——学会看时机：主人晾着就先安静一阵；
+  //   热情回应清零（applyPurposeOutcome sent 分支），回到正常节奏。
+  const streak = Math.max(0, Math.min(6, Number(coolStreak) || 0));
+  if (streak > 0) gap = Math.min(4 * gap, Math.round(gap * (1 + 0.5 * streak)));
   let at;
   if (config.dailyMax > 0 && countToday >= config.dailyMax) {
     at = nextDayStartAfter(now, config);
@@ -405,18 +417,32 @@ export function applyPurposeOutcome(state, {
   state.lastEmotion = String(emotion || planned?.emotion || state.lastEmotion || '').slice(0, 20);
   state.lastEmotionText = clip(memo?.emotionText || state.lastEmotionText || '', 30);
   // 目标假设记账：这次主动说了/没说，都会影响下一次的置信度；主人回复在 formGoalHypotheses 里结算。
+  // [localpatch:purpose-negative] 2026-12-08 补 'cooled'（说了但被晾）：
+  //   goal 置信度 −0.05（比 silent 的 −0.03 重——挫败比没敢说疼）；
+  //   连冷 ≥2 → status → rejected（这个话题主人不爱聊，别再猜）。
   const goalId = String(planned?.goalId || '').slice(0, 24);
   const goal = goalId ? (Array.isArray(state.goals) ? state.goals : []).find((g) => g?.id === goalId) : null;
   state.lastGoalId = goalId;
-  if (goal && (state.lastOutcome === 'sent' || state.lastOutcome === 'silent')) {
+  if (goal && (state.lastOutcome === 'sent' || state.lastOutcome === 'silent' || state.lastOutcome === 'cooled')) {
     goal.attempts = Math.min(20, (Number(goal.attempts) || 0) + 1);
     goal.lastActionAt = now;
     if (state.lastOutcome === 'sent') {
       if (goal.status === 'hypothesis') goal.status = 'active';
       goal.confidence = Math.min(0.95, (Number(goal.confidence) || 0.3) + 0.03);
+    } else if (state.lastOutcome === 'cooled') {
+      goal.confidence = Math.max(0.05, (Number(goal.confidence) || 0.3) - 0.05);
+      goal.cooled = Math.min(9, (Number(goal.cooled) || 0) + 1);
+      if (goal.cooled >= 2 && !['done', 'expired'].includes(goal.status)) goal.status = 'rejected';
     } else {
       goal.confidence = Math.max(0.05, (Number(goal.confidence) || 0.3) - 0.03);
     }
+  }
+  // [localpatch:purpose-negative] 冷落连击记账：热情回应清零，被晾 +1（跨天保留，退避排程用）。
+  if (state.lastOutcome === 'cooled') {
+    state.coolStreak = Math.min(9, (Number(state.coolStreak) || 0) + 1);
+    state.lastCoolAt = now;
+  } else if (state.lastOutcome === 'sent') {
+    state.coolStreak = 0;
   }
   // 驱动满足：真发出去了，对应的「想玩/想装/想陪」才会降；没发出去只轻微回落。
   state.drives = satisfyDrives(state.drives, { need, action, outcome: state.lastOutcome });
@@ -1050,6 +1076,11 @@ export function satisfyDrives(drives, { need = '', action = '', outcome = 'sent'
     next.share *= 0.9;
   } else if (outcome === 'silent') {
     if (need && next[need] != null) next[need] *= 0.85;
+  } else if (outcome === 'cooled') {
+    // [localpatch:purpose-negative] 挫败降权：说了但被晾。比 silent（0.85）更疼——
+    // 没敢说只是没满足，说了没人理是挫败；「找人聊被晾」最伤，connect 特判更低。
+    if (need && next[need] != null) next[need] *= 0.7;
+    if (action === 'confide' || need === 'connect') next.connect *= 0.6;
   }
   return next;
 }

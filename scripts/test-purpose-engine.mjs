@@ -2,7 +2,7 @@
 // 只测 src/purpose-engine.js，不连真 QQ / DSH，也不读写生产 state。
 import assert from 'node:assert/strict';
 import {
-  DEFAULT_DRIVES, DEFAULT_PURPOSE_CONFIG, addPendingPurpose, analyzePersona, appraiseMaterial,
+  DEFAULT_DRIVES, DEFAULT_PURPOSE_CONFIG, addPendingPurpose, analyzePersona, appraiseMaterial, satisfyDrives,
   applyPurposeOutcome, buildPurposePrompt, collectMaterials, composeIntention, createPurposeState, deriveDrives,
   ensurePurposeDay, ensurePurposeSchedule, evaluatePurposeTick, extractTopic, formGoalHypotheses,
   formatMaterialLine, inQuietHours, isDuplicateText, markPurposeDelivered, markPurposeSkip,
@@ -13,6 +13,10 @@ import {
 
 let pass = 0;
 let fail = 0;
+// [localpatch:purpose-negative] 负反馈测试用的时间基准。
+const NOW = Date.parse('2026-10-01T12:00:00+08:00');
+const HOUR = 3_600_000;
+
 function test(name, run) {
   try { run(); pass += 1; console.log('PASS', name); }
   catch (error) { fail += 1; console.error('FAIL', name, error.message); }
@@ -610,3 +614,56 @@ test('buildPurposePrompt：弱好感不表态；证据不足时不硬编方向',
 
 // 追加的用例在 555 行之后，重设一次退出码，别让后加的失败被吞掉。
 process.exitCode = fail ? 1 : 0;
+
+// ── [localpatch:purpose-negative] 负反馈三件套：cooled 挫败 / 驱动降温 / 退避排程 ──
+test('cooled：说了但被晾 → 驱动挫败降权比 silent 更疼，connect 特判', () => {
+  const base = { play: 0.8, connect: 0.9, share: 0.5, learn: 0.4 };
+  const sent = satisfyDrives({ ...base }, { need: 'connect', action: 'confide', outcome: 'sent' });
+  const silent = satisfyDrives({ ...base }, { need: 'connect', outcome: 'silent' });
+  const cooled = satisfyDrives({ ...base }, { need: 'connect', action: 'confide', outcome: 'cooled' });
+  assert.ok(cooled.connect > 0, '降权不归零（还想聊，只是学乖了）');
+  assert.ok(cooled.connect < silent.connect, `被晾(${cooled.connect}) 比没敢说(${silent.connect}) 更疼`);
+  assert.ok(silent.connect < base.connect, 'silent 也降但更轻');
+  assert.ok(sent.connect < cooled.connect, '说了且被理睬才是真满足');
+  // play 被冷落：对应 need ×0.7
+  const cooledPlay = satisfyDrives({ ...base }, { need: 'play', outcome: 'cooled' });
+  assert.ok(Math.abs(cooledPlay.play - 0.8 * 0.7) < 1e-9, `play ×0.7 = ${cooledPlay.play}`);
+});
+
+test('cooled：goal 置信度 −0.05，连冷两次 → rejected；冷落连击记账', () => {
+  const state = createPurposeState(NOW);
+  state.goals = [{ id: 'g1', status: 'active', confidence: 0.6, attempts: 0 }];
+  const planned = { goalId: 'g1', need: 'connect', action: 'confide', text: '想找你聊聊' };
+  const s1 = applyPurposeOutcome(state, { now: NOW, outcome: 'cooled', planned });
+  assert.equal(s1.coolStreak, 1, '冷落连击 +1');
+  assert.ok(Math.abs(s1.goals[0].confidence - 0.55) < 1e-9, '置信度 −0.05');
+  assert.equal(s1.goals[0].status, 'active', '第一次冷不 reject');
+  const s2 = applyPurposeOutcome(state, { now: NOW + HOUR, outcome: 'cooled', planned });
+  assert.equal(s2.coolStreak, 2);
+  assert.equal(s2.goals[0].status, 'rejected', '连冷两次 → 这个话题主人不爱聊');
+  // 热情回应清零
+  const s3 = applyPurposeOutcome(state, { now: NOW + 2 * HOUR, outcome: 'sent', planned, text: '聊起来啦' });
+  assert.equal(s3.coolStreak, 0, '被理睬 → 冷落连击清零');
+});
+
+test('cooled：planNextFire 退避——连冷越多等越久，封顶 4 倍，sent 清零', () => {
+  // lastRunAt 拉近让 gap 落在未来——否则撞上「停机补枪」钳位（at<now+2min 统一钳到 +2min），
+  // 退避因子就测不出来了。
+  const config = { ...DEFAULT_PURPOSE_CONFIG, gapMinMs: 100 * 60 * 1000, gapMaxMs: 100 * 60 * 1000 };
+  const last = NOW - 50 * 60 * 1000;
+  const r0 = planNextFire({ now: NOW, config, lastRunAt: last, coolStreak: 0, random: () => 0 });
+  const r1 = planNextFire({ now: NOW, config, lastRunAt: last, coolStreak: 1, random: () => 0 });
+  const r2 = planNextFire({ now: NOW, config, lastRunAt: last, coolStreak: 2, random: () => 0 });
+  const r9 = planNextFire({ now: NOW, config, lastRunAt: last, coolStreak: 9, random: () => 0 });
+  assert.ok(r1 > r0, `冷 1 次等更久（gap ${r1 - NOW} > ${r0 - NOW}）`);
+  assert.ok(r2 > r1, '冷 2 次更久');
+  assert.ok((r9 - last) <= 4 * (r0 - last), `封顶 4 倍：r9 gap ${r9 - last} ≤ 4×基线 gap ${r0 - last}`);
+});
+
+test('cooled：normalizePurposeState 持久化 coolStreak/lastCoolAt', () => {
+  const raw = { ...createPurposeState(NOW), coolStreak: 3, lastCoolAt: NOW };
+  const st = normalizePurposeState(raw, NOW);
+  assert.equal(st.coolStreak, 3, '冷落连击跨启动保留');
+  assert.equal(st.lastCoolAt, NOW);
+  assert.equal(normalizePurposeState({ coolStreak: 99 }).coolStreak, 9, '钳到 9');
+});
