@@ -5041,3 +5041,31 @@ long→staging 7 天）才落档。测试与认知块还在按旧契约读。
 
 **教训**：把「时间驱动的每日结算」和「写盘节流」混在一个布尔里断言，结果一定是**实现没坏、测试恒红**，
 然后被当成「既有缺陷」一挂就是几天，真回退反而看不见。写节流测试要按「同一周期内第 N 跳」分段断言。
+
+## #161 · 改了 `core/*.js` 却没 bump `?rev=`：宿主里「修好了还是坏的」，被误判成回归（2026-12-08）
+
+**症状**：stage 分层点火后，同一批 5 条记录每 60 秒被重报一次 `sink`，`stage` 在 `staging ↔ quantum`
+之间来回翻，`memory-card.json` 每分钟重写。手机侧用最新 core 直跑六跳完全干净 —— 同一份代码，两个结果。
+
+**根因（两层）**：
+1. 宿主里插件自己的 lib 是新的（`keep`/`pending` 动作都在），但它 `import` 的 core 模块实例是旧的 ——
+   `?rev=` 相同就命中同进程模块缓存，文件改了也不重新求值（#68 / #156 同源）。
+2. **本次触发点**：`9a1658c` 改了 `core/memory-card.js`、`core/memory-stage.js`，但全仓 `?rev=` 仍是
+   `20261208-v4`。只改文件不换 rev = 永远拿旧实例；再叠加 `plugin_manager` 对 include 插件只报
+   `restart-required` 不热重载，于是「修复已合并、行为没变」。
+   旧白名单吞掉 `pendingDemotion`/`sunkAt` → 挂起状态跨跳丢失 → 每跳重新结算成 `confirmed`。
+
+**怎么确认（不重启也能判）**：对运行中插件发只读 POST 做版本指纹 ——
+`{action:"keep", id:"__nope__"}`（新分支有 → `MEMORY_NOT_FOUND`）、`{action:"pending"}`（新分支有 → `items`）、
+`{action:"__bogus__"}`（新拒绝逻辑 → `未知 action`）。三者都在 = 插件 lib 新；此时若行为仍像旧版，
+就是 core 实例旧。另外看宿主进程启动时间 vs 关键提交时间：进程比提交早就一定是旧的。
+
+**修法**：`node scripts/bump-rev.mjs 20261208-v5`（105 文件 357 处）→ 重启 DSH（include 插件不热重载）
+→ 再点火。
+
+**验证（重启后）**：第 1 跳 jsonl 新增 **5 行且 `kind` 全是 `proposed`**（带 `pendingSince`），
+第 2～6 跳行数完全不变；卡里 5 条记录带 `pendingDemotion`；`pending` 接口返回 5 条 `daysLeft:3`。
+
+**教训**：① 改 `core/` 必须 bump rev，且**在同一个提交里**做，别留给下一个人；② `test-core-rev-sync`
+只查「全仓同值」，查不出「代码变了 rev 没变」—— 该补一条 git 口径的检查；
+③ 「另一台干净、这台还坏」时，先比对**进程启动时间 vs 提交时间**和**版本指纹**，再谈逻辑。

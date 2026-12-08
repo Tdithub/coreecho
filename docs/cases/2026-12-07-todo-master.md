@@ -36,7 +36,7 @@ P2 可维护性
 第二批：encodeModulation → tier → schema → liking → spontaneity → memoryRoute
 第三批：selectiveEncoding → consolidation → purpose → metacognition →
         quarantine → reconsolidation
-stage 开关拍板（2026-12-08 凌晨）：先接观测，再开。
+stage 开关拍板（2026-12-08 凌晨）：先接观测，再开。 ✅ 已点火（12-08 12:48 重启后复验：5 条 proposed 后六跳安静）
   ① PC 端先落盘 stamp.stage.notices（每条 {id,gist,from,to,reason,weight} + 时间戳，
      jsonl append、不回写，与 ops-log 同纪律）——确认能看到数字
   ② 再 memoryCard.stage.enabled=true，盯第一天 stage-demotions

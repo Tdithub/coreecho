@@ -142,3 +142,23 @@ Get-Content $d -Tail 5
 ```
 
 - 还有一条：桥接进程也要重启才能加载 `src/bridge/stage-pending.js`（3e 的「问她」在这一侧）。
+
+## 十一、12:52 重启后复验：**通过**
+
+DSH 重启（新宿主 `pid 45032`，12:45:12）→ 重新点火（`stage.enabled=true`，12:46:41）：
+
+```text
+点火前 jsonl = 30 行
+第 1 跳 = 35 行（新增 5，kind 全是 proposed，带 pendingSince）
+第 2 跳 = 35 行   ← 0 增长
+第 3 跳 = 35 行   ← 0 增长
+第 6 跳 = 35 行   ← 0 增长
+卡内 pendingDemotion = 5 条（staging → quantum / sink，at 均为 12:46:42）
+pending 接口 = 5 条，daysLeft: 3
+```
+
+与手机侧钉子测试口径一致：**5 条事件一批，然后安静**。192 秒内卡只在维护时正常写盘，
+没有每跳重报。桥接进程（pid 47684，12:47 起）已带 `src/bridge/stage-pending.js`，
+下一次 purposeTick 会把这 5 条攒成一次提问；3 天内没表态则按 `pendingTimeoutDays=3` 落档。
+
+**stage 保持开启**（`memoryCard.stage.enabled=true`）。
