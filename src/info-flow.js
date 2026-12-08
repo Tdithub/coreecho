@@ -7,9 +7,9 @@
  *
  * 纯函数、零 IO。sceneToolPolicy 是「场景 → 可用工具」的粗闸（更细的 QQ 工具面由 bridge 守卫管）。
  */
-import { resolveScene } from './scene.js?rev=20261208-v18';
-import { securityDecision } from './security-gate.js?rev=20261208-v18';
-import { categorizeTools } from './tool-registry.js?rev=20261208-v18';
+import { resolveScene } from './scene.js?rev=20261209-v1';
+import { securityDecision } from './security-gate.js?rev=20261209-v1';
+import { categorizeTools } from './tool-registry.js?rev=20261209-v1';
 
 export const INFO_FLOW_VERSION = 1;
 

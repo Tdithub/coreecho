@@ -1,6 +1,6 @@
 {
-  "rev": "20261208-v18",
-  "at": "2026-12-08T17:42:26.664Z",
+  "rev": "20261209-v1",
+  "at": "2026-12-08T18:08:31.242Z",
   "files": [
     {
       "file": "core/affect.js",
@@ -12,7 +12,7 @@
     },
     {
       "file": "core/core-terminal.js",
-      "hash": "39836eddd4ccbf14"
+      "hash": "d322e7f9af5a7a0f"
     },
     {
       "file": "core/forgetting-curve.js",
@@ -20,7 +20,7 @@
     },
     {
       "file": "core/index.js",
-      "hash": "e8725a88d56f3aa9"
+      "hash": "c872cc7a15edfdec"
     },
     {
       "file": "core/liking.js",
@@ -28,11 +28,11 @@
     },
     {
       "file": "core/memory-card.js",
-      "hash": "9fa3f1237e24acfe"
+      "hash": "38363d2dd6b25dd8"
     },
     {
       "file": "core/memory-consolidation.js",
-      "hash": "ef03ec93c018ec2c"
+      "hash": "b46a3c82f5f4ee5b"
     },
     {
       "file": "core/memory-find.js",
@@ -56,7 +56,7 @@
     },
     {
       "file": "core/mind-model.js",
-      "hash": "9626cb6ace6ecd1c"
+      "hash": "b07b8b7b5f17d69f"
     },
     {
       "file": "core/mood-valence.js",
@@ -68,7 +68,7 @@
     },
     {
       "file": "core/predict-affect.js",
-      "hash": "c21be8d1c5fa7bed"
+      "hash": "07a083336a853eee"
     },
     {
       "file": "core/prompt-budget.js",
@@ -76,19 +76,19 @@
     },
     {
       "file": "core/recall-eval.js",
-      "hash": "c0cc35d1832040d8"
+      "hash": "f3af57691a9c81fb"
     },
     {
       "file": "core/recall-purpose.js",
-      "hash": "8eb9c4c56f4aee08"
+      "hash": "dcc1e3d47133eda0"
     },
     {
       "file": "core/recall-rerank.js",
-      "hash": "fec91d017a0dd981"
+      "hash": "6886c9150bf2eaab"
     },
     {
       "file": "core/recall-sampling.js",
-      "hash": "ca4cbb628d4e6669"
+      "hash": "4d4f2acc4e5df73c"
     },
     {
       "file": "core/review-anchor.js",
@@ -96,7 +96,7 @@
     },
     {
       "file": "core/schema.js",
-      "hash": "bcc48f16cec84c20"
+      "hash": "8217fe6169c5dcb8"
     },
     {
       "file": "core/self-memory.js",
@@ -144,7 +144,7 @@
     },
     {
       "file": "core/timeline.js",
-      "hash": "43aabe96de7f5880"
+      "hash": "5feb13ca4cbe7e69"
     },
     {
       "file": "core/vector-memory.js",

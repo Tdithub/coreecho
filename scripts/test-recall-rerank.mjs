@@ -124,3 +124,37 @@ test('renderRecallBlock：超过 maxChars 会截断', () => {
   assert.ok(block.length <= 300, `实际 ${block.length}`);
   assert.ok(block.endsWith('…'));
 });
+
+// ── [localpatch:liking-recall] 好感偏置接进「翻旧事」这条链 ─────────────────
+test('localScoreOf：不传 likeIndex 时与纯权重公式逐字节等价', () => {
+  const r = rec({ weight: 2, suppression: 0.3, eValence: 0.5 });
+  const expected = 2 * (1 - 0.4 * 0.3);
+  assert.equal(localScoreOf(r, { mu: 0.4 }), Math.max(0, expected));
+  assert.equal(localScoreOf(r, { mu: 0.4, likeIndex: null, likeCfg: null }), Math.max(0, expected));
+});
+
+test('localScoreOf：net=+1 抬到 e^kappaLike、net=-1 压到 e^-kappaLike', () => {
+  const r = rec({ weight: 1, text: '主人今天很开心', tags: ['owner'] });
+  const idx = (net) => new Map([['owner', net]]);
+  const cfg = { kappaLike: 0.3 };
+  assert.ok(Math.abs(localScoreOf(r, { likeIndex: idx(1), likeCfg: cfg }) - Math.exp(0.3)) < 1e-9);
+  assert.ok(Math.abs(localScoreOf(r, { likeIndex: idx(-1), likeCfg: cfg }) - Math.exp(-0.3)) < 1e-9);
+  // 没有 target 的记录（无 tags/无 senderId）不该被任何好感牵连
+  const orphan = rec({ weight: 1, text: '无主记录' });
+  assert.equal(localScoreOf(orphan, { likeIndex: idx(-1), likeCfg: cfg }), 1);
+});
+
+test('navigateRecall：好感偏置会改变 picks 顺序（同一批记录只差 likeIndex）', () => {
+  const liked = rec({ id: 'liked', text: '和这个人的旧事', tags: ['qq'], senderId: '100', weight: 1 });
+  const disliked = rec({ id: 'disliked', text: '和那个人的旧事', tags: ['qq'], senderId: '200', weight: 1 });
+  const base = { query: '旧事', records: [liked, disliked], config: { topN: 2, maxSteps: 1 }, now };
+  const idx = new Map([['qq:100', 1], ['qq:200', -1]]); // targetOf = qq:<senderId>
+  const without = navigateRecall({ ...base });
+  const withLike = navigateRecall({ ...base, likeIndex: idx, likeCfg: { kappaLike: 0.3 } });
+  // 关着时两条同权同相关度，顺序由稳定排序决定；开了之后喜欢的那条必须排前面。
+  // 反向再验一次：把好感反过来，排在前面的人必须跟着换——否则这条断言会被稳定排序糊过去。
+  assert.equal(withLike.picks[0].rec.id, 'liked');
+  assert.ok(withLike.picks[0].local > without.picks[0].local, '喜欢的那条本地分应被抬高');
+  const flipped = navigateRecall({ ...base, likeIndex: new Map([['qq:100', -1], ['qq:200', 1]]), likeCfg: { kappaLike: 0.3 } });
+  assert.equal(flipped.picks[0].rec.id, 'disliked', '好感反过来，排第一的也必须换人');
+});

@@ -17,6 +17,39 @@
 
 ## 待发布
 
+## 批次 2026-12-09 02:00 · liking-recall：好感偏置补到「翻旧事」链（灰度最后一块）
+
+- 覆盖提交：`0c55659`（rev v16→`20261209-v2` 全仓 bump 一并在这笔）
+- 建议版本：**patch**（用户可见：她翻旧事时，好感高的人/事更容易先被想起来，和记忆卡浮上来的口径终于一致）
+- case：`docs/cases/2026-12-09-liking-recall-bias.md`
+- 改了什么：
+  1. `core/recall-rerank.js` 的 `localScoreOf` 增加可选 `likeIndex`/`likeCfg`，分数乘
+     `e^(kappaLike·net)`——**复用** `memory-card.js` 同一个 `retrievalFactor` 与 `kappaLike`（默认 0.3，
+     钳制 0~1），不另造系数。`rerankRecall`/`navigateRecall` 透传，第二层「顺着标签/说话人再翻一层」
+     的 `extra` 打分同口径，不会第一层吃好感第二层不吃。
+  2. 只乘检索排序分，**不改存储的 W/V**（好感只影响「想不想得起来」，不抬高「记得多牢」）。
+  3. `likeIndex` 为 `null` 时因子恒 1，行为与接入前逐字节一致；开关仍只有 `liking.enabled` 一个。
+  4. `src/bridge.js` 的 `recallRerankBlockV2` 按 `memCfg.liking` 算 `likeIndex` 传入（try/catch 兜底，
+     算不出来就当没开，不弄坏回想），`stats` 并入 `out.liking`。
+  5. 灰度观测：`navigateRecall` 多返回 `liking: {enabled, targets, biased, netMin, netMax}`，
+     关着时整块 `null`（返回结构不变）。「改了多少」从此可审计，不再靠猜。
+- **查出来的伪待办**：旧队列里「`liking.enabled` 灰度点火（改真配置）」这条**早就做过了**——
+  真配置 12-02 的备份还是 false、12-08 20:37 之后已是 true，中间无人记录。真正的缺口不是开关，
+  是 `navigateRecall` 这条链根本没消费好感（设计缺口，`2026-12-07-memory-agency-wiring.md:138-146`
+  当时记过「另开一轮」）。本轮补的就是那一轮。
+- 未做：单条记忆 net 饱和 ±1（真卡上 57 个好感对象里 20+ 个只有 1 条记忆，net 直接钉在 ±1.000），
+  可选按 `count/(count+k)` 做置信收缩——属参数调优，未动；好感在重排链只占一半权重
+  （`0.5·norm(local)+0.5·norm(rel)`），是否抬到 `combined` 层待真机观察。
+- 生效：**需重启 DSH 宿主 + 重载插件**（core 改动，无热重载，PITFALLS #161）；再重启桥接。
+- 验证：`test-recall-rerank` **13/13**（新增 3 条：不传 likeIndex 逐字节等价、`e^(±0.3)` 精确值
+  且无 target 不受牵连、顺序改变 + 反向验证防稳定排序糊过去）；`test-liking` 36/36；
+  `test-core-terminal` 26/26；`test-core-rev-sync` 通过；全量审计 **312/325，0 failed，13 跳过，exit 0**。
+  真卡只读 dry-run（1221 条记录、57 个好感对象）：四句 query 的 picks 顺序**全部改变**——偏置真实生效。
+- 回滚：`git revert 0c55659`；或直接 `memoryCard.liking.enabled=false`（因子恒 1，零行为变化，
+  不必回滚代码）。
+- 观察点：重启后看 `stats.liking` 的 `biased`/`netMin`/`netMax`——若长期 `biased=0`，说明好感对象
+  和「用户会问的事」几乎不重合，得回头查 `targetOf` 的归属推导。
+
 ## 批次 2026-12-08 21:00 · purpose-cooled：被晾判定三件套接线（排程/好感/记忆）
 
 - 覆盖提交：本轮提交（rev v15→v16 全仓 bump 一并在这笔）
@@ -222,7 +255,12 @@
 - 生效步骤（缺一不可）：`plugin_manager set_plugin coreecho`（关再开）→ 重启桥接。只重启桥接不会加载新插件代码。
 - 验证：`npm run test:audit` **300/313 passed，0 failed / exit 0**（13 条按环境/`COREECHO_LIVE` 跳过）；
   `test-cognition-line` 20/20、`test-memory-card-act` ✅、`test-core-boundary` 8 节全过、`test-core-rev-sync` ✅。
-- 未做 / 需用户点头：`liking.enabled` 灰度点火（改真配置）；她的对话内「留住/放下」工具（模型侧无写卡工具）；
+- 未做 / 需用户点头：~~`liking.enabled` 灰度点火（改真配置）~~ **已完成且发现是伪待办**——真配置 12-02~12-08 之间
+  已被打开、无人记录；真正的缺口是「翻旧事」链不吃好感，已于 `20261209-v2` 补上（见
+  [`cases/2026-12-09-liking-recall-bias.md`](cases/2026-12-09-liking-recall-bias.md)）。剩余需真机观察：
+  好感偏置在重排链只占一半权重（`0.5·norm(local)+0.5·norm(rel)`），是否抬到 `combined` 层；
+  单条记忆 ±1 饱和要不要做 `count/(count+k)` 置信收缩；
+  她的对话内「留住/放下」工具（模型侧无写卡工具）；
   `src/bridge.js`（16.3k 行）拆分。
 
 ## 批次 2026-12-06 11:5x · 核心点火验证：零证据不再判「趋近」

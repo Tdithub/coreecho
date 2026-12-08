@@ -15,11 +15,12 @@
 //
 // 刻意没做的：调 rerank 模型（插件用宿主 Provider，CoreEcho 没有；本地 llama.cpp 一次 ~5s 会拖垮唤醒）、
 // 图谱遍历（插件用 LLM 抽实体建 node/edge，重资产；这里先用 tags + senderId 做轻量一层）。
-import { lexicalScore } from './vector-memory.js?rev=20261208-v18';
-import { normalizeRerankConfig, recordLine } from './memory-card.js?rev=20261208-v18';
+import { lexicalScore } from './vector-memory.js?rev=20261209-v1';
+import { normalizeRerankConfig, recordLine } from './memory-card.js?rev=20261209-v1';
+import { DEFAULT_LIKING_CONFIG, normalizeLikingConfig, netOf, retrievalFactor } from './liking.js?rev=20261209-v1';
 import {
   evokedFromRecall, reactivateValence, RHO_V, G_REXP, REACTIVATE_THETA,
-} from './mood-valence.js?rev=20261208-v18';
+} from './mood-valence.js?rev=20261209-v1';
 
 const GENERIC_TAGS = new Set([
   'owner', 'private', 'group', 'pet', 'bili', 'qq', 'memory', 'manual', 'first',
@@ -29,8 +30,13 @@ const GENERIC_TAGS = new Set([
 /** 本地分：和记忆卡「现在浮上来的」那节完全同一套公式（weight 已含 recency 加权）。
  * [localpatch:v19-alignment] §29：删掉静态线性偏置 kappa·eValence，换成情绪滤镜：
  *   P ∝ W · (1 − mu·supp) · (1 + moodGain·V_cur·eValence)
- * 无 mood（V_cur）时滤镜恒为 1。 */
-export function localScoreOf(record, { mu = 0.4, moodGain = 0.3, mood = null } = {}) {
+ * 无 mood（V_cur）时滤镜恒为 1。
+ * [localpatch:liking-recall] §16 v6 通路①补到「翻旧事」这条链：记忆卡的分层检索早就按好感
+ * 偏置（memory-card.js 的 scoreBaseOf），但「顺着这句话翻旧事」走的是这个函数——两条链
+ * 打分口径不一致，同一批记录在卡片里和重排里排序会互相打架。
+ * 只乘 `e^(kappaLike·net)`（和 memory-card 同一个 retrievalFactor、同一个 kappaLike），
+ * 不改 W、不写盘；likeIndex 为 null 时恒为 1，与接入前逐字节等价。 */
+export function localScoreOf(record, { mu = 0.4, moodGain = 0.3, mood = null, likeIndex = null, likeCfg = null } = {}) {
   const weight = Number(record?.weight) || 0;
   const suppression = Math.min(1, Math.max(0, Number(record?.suppression) || 0));
   const valence = Math.min(1, Math.max(-1, Number(record?.eValence) || 0));
@@ -41,7 +47,10 @@ export function localScoreOf(record, { mu = 0.4, moodGain = 0.3, mood = null } =
     if (Number.isFinite(raw) && moodGain > 0) moodVal = Math.min(1, Math.max(-1, raw));
   }
   const moodFilter = moodVal === null ? 1 : Math.max(0, 1 + moodGain * moodVal * valence);
-  return Math.max(0, weight * (1 - mu * suppression) * moodFilter);
+  const likeFilter = likeIndex
+    ? retrievalFactor(netOf(likeIndex, record), (likeCfg && Number(likeCfg.kappaLike)) || DEFAULT_LIKING_CONFIG.kappaLike)
+    : 1;
+  return Math.max(0, weight * (1 - mu * suppression) * moodFilter * likeFilter);
 }
 
 function relevanceOf(query, record) {
@@ -94,11 +103,11 @@ export function affectFromRecall(mood, picks, cfg = {}) {
  * 一层重排：候选池 → 双通道归一化等权组合 → 按相关度门槛过滤 → 取 topN。
  * 纯函数，无 IO。
  */
-export function rerankRecall({ query = '', records = [], config = {}, mood = null, now = Date.now() } = {}) {
+export function rerankRecall({ query = '', records = [], config = {}, mood = null, now = Date.now(), likeIndex = null, likeCfg = null } = {}) {
   const cfg = normalizeRerankConfig(config);
   const q = String(query ?? '').trim();
   // [localpatch:v19-alignment] 情绪滤镜用的当前心境（V_cur）；cfg 里带 moodGain/mu 时并入。
-  const scoreCfg = { mu: cfg.mu ?? 0.4, moodGain: cfg.moodGain ?? 0.3, mood };
+  const scoreCfg = { mu: cfg.mu ?? 0.4, moodGain: cfg.moodGain ?? 0.3, mood, likeIndex, likeCfg };
   if (!cfg.enabled) return { picks: [], steps: 0, candidates: 0, reason: 'disabled' };
   if (!q) return { picks: [], steps: 0, candidates: 0, reason: 'no_query' };
   // 单字消息（「好」「嗯」「草」）词面能命中一大堆记录，全是噪声——不值得翻。
@@ -133,11 +142,11 @@ export function rerankRecall({ query = '', records = [], config = {}, mood = nul
  * 多步导航：第一层不够时，顺着已命中记录的标签 / 说话人再翻一层。
  * 只做一层扩展（maxSteps>=2 时），不加模型、不加 IO。
  */
-export function navigateRecall({ query = '', records = [], config = {}, mood = null, now = Date.now() } = {}) {
+export function navigateRecall({ query = '', records = [], config = {}, mood = null, now = Date.now(), likeIndex = null, likeCfg = null } = {}) {
   const cfg = normalizeRerankConfig(config);
   // [localpatch:v19-alignment] 第二层扩展复用同一套情绪滤镜。
-  const scoreCfg = { mu: cfg.mu ?? 0.4, moodGain: cfg.moodGain ?? 0.3, mood };
-  const first = rerankRecall({ query, records, config: { ...cfg, topN: Math.max(cfg.topN, cfg.perStep) }, mood, now });
+  const scoreCfg = { mu: cfg.mu ?? 0.4, moodGain: cfg.moodGain ?? 0.3, mood, likeIndex, likeCfg };
+  const first = rerankRecall({ query, records, config: { ...cfg, topN: Math.max(cfg.topN, cfg.perStep) }, mood, now, likeIndex, likeCfg });
   if (!first.picks.length) return { ...first, steps: first.steps, expanded: 0 };
   const picks = [...first.picks];
   let expanded = 0;
@@ -181,12 +190,25 @@ export function navigateRecall({ query = '', records = [], config = {}, mood = n
     if (finalPicks.length >= cfg.topN) break;
     finalPicks.push(p);
   }
+  // [localpatch:liking-recall] 灰度观测：这一轮好感偏置到底动了哪几条。
+  // 只在 likeIndex 存在时统计，enabled=false 时整块为 null（返回结构与接入前一致）。
+  const liking = likeIndex
+    ? {
+      enabled: true,
+      targets: likeIndex.size,
+      // 被偏置（net≠0）的 picks 数与净好感区间——「改了多少」的可审计口径。
+      biased: finalPicks.filter((p) => netOf(likeIndex, p.rec) !== 0).length,
+      netMin: finalPicks.reduce((m, p) => Math.min(m, netOf(likeIndex, p.rec)), 0),
+      netMax: finalPicks.reduce((m, p) => Math.max(m, netOf(likeIndex, p.rec)), 0),
+    }
+    : null;
   return {
     picks: finalPicks,
     steps: expanded ? 2 : 1,
     candidates: first.candidates,
     expanded,
     reason: first.reason,
+    liking,
     // [localpatch:emotion-reactivation] 第二层「顺着线索想起来」的也算进了唤起；
     // 这里按最终的 finalPicks 重算，别拿第一层的 affect 糊过去。
     affect: affectFromRecall(mood, finalPicks, cfg.reactivate),

@@ -6,6 +6,7 @@
 
 | 日期 | 案例 | 一句话 | 版本 |
 | --- | --- | --- | --- |
+| 2026-12-09 | [好感偏置补到「翻旧事」这条链（liking 灰度的最后一块）](2026-12-09-liking-recall-bias.md) | 「liking 灰度点火」这条待办其实早做过了（真配置 12-02~12-08 之间已被打开且无人记录），真正的缺口是另一条链：记忆卡按好感偏置、`navigateRecall` 不按，同一批记录两处排序打架。`localScoreOf` 接上同一个 `retrievalFactor` + `kappaLike`，只乘排序分不动 W/V，关着时逐字节等价；顺带加 `stats.liking` 灰度观测 | 未发布 |
 | 2026-12-09 | [沉睡前观察窗：三处各写一套 300000 + 被拒计数不落盘](2026-12-09-preesleep-observe-contract.md) | `core/wake-rhythm.js` 的 `judgeRest` 早把「什么时候可以休息」算清了，但提示词、收尾提醒、两条路由各自再算一次 300000 —— 判据与口径分离，等于把契约当注释（golden-wake 6 场景全漂的另一半原因：`src/bridge.js:332/:409` 直连 `os.homedir()`，夹具伪造不了，真实日记/房间漏进提示词）。修法：`preSleepRestV2(st)` 做唯一取数口，四个消费点改读它的 `observeMs`；`rejectedStreak +1` 当场 `saveSocialV2State()`、放行即清零；角色根改读 `process.env.USERPROFILE\|\|HOME` | 未发布 |
 | 2026-12-08 | [记忆自主权两支笔上线（keep_memory / letgo_memory）](2026-12-08-memory-agency-tools.md) | 工具写好了但 `memoryCard.agency.enabled` 在仓库默认值和本地配置里都缺 → `enabled !== true` 静默返回空函数，且注册成功不写日志，三重静默让人误判「没接上」。仓库明写默认 false、本地显式 true、注册成功补一行日志；重启后 `plugin.log` 确认 `[memory-agency] 已注册 keep_memory / letgo_memory` | 未发布 |
 | 2026-12-08 | [stance-fusion：三行打脸根除 + PC 端接线](2026-12-08-stance-fusion.md) | 她反馈「三行互相打脸」→ core 融合仲裁（decision 主语义 + liking/conclusion 矛盾一句注解，心里账行退役）+ PC 认知块的「结论」行只在融合行不在场时才念（core 关着时它是唯一出处）；lean 异向才补一句 | 未发布 |
