@@ -50,3 +50,43 @@ export function noteOutreachFeedback(cognition, feedback, cfg = {}) {
   const before = cognition?.liking ?? {};
   return applyLikingFeedback(before, feedback, cfg);
 }
+
+// [localpatch:purpose-cooled-link] 2026-12-08 cooled → 好感/认知联动（用户拍板 B+A）：
+// ① cooledFeedbackRecord：把「主动搭话被晾」折成一条轻负效价反馈记忆，
+//    bridge 在 cooled 结算时调 noteOutreachFeedback(cognition, cooledFeedbackRecord(...))。
+//    分寸：冷落不是吵架——负效价轻（0.2 + streak×0.02 封顶 0.3），十次被晾也只把
+//    connect 压到冷淡；tauLike 时间衰减让旧怨自动和解，主人后来热情回应写正账回来。
+// ② frustrationOf：冷落连击 → 挫败感压 V_cur（走已有 MOOD_WEIGHT 通路），
+//    bridge 在 cognizeOutreach 调用时 V_cur − frustrationOf(streak)。
+//    一次被晾影响几小时心境，自然消退（连击清零即恢复）。
+
+/**
+ * 冷落连击 → 挫败感（压 V_cur 的负向量，0~0.2）。
+ * @param {number} coolStreak 冷落连击数（state.coolStreak，钳 0~9）
+ * @returns {number} 0.02×streak 封顶 0.2——一次被晾 0.02（轻微），五次以上 0.2（明显低落）
+ */
+export function frustrationOf(coolStreak) {
+  const streak = Math.max(0, Math.min(9, Number(coolStreak) || 0));
+  return Math.round(Math.min(0.2, 0.02 * streak) * 1000) / 1000;
+}
+
+/**
+ * 「主动搭话被晾」→ 轻负效价反馈记忆（applyLikingFeedback / noteOutreachFeedback 吃的形状）。
+ * @param {object} opts { now, coolStreak, topic? }
+ * @returns 反馈记录：weight 3、confidence 0.7、eValenceNeg 轻负（0.2~0.3，随 streak 微调）
+ */
+export function cooledFeedbackRecord({ now = Date.now(), coolStreak = 1, topic = '' } = {}) {
+  const streak = Math.max(1, Math.min(9, Number(coolStreak) || 1));
+  const neg = Math.round(Math.min(0.3, 0.2 + (streak - 1) * 0.02) * 1000) / 1000;
+  const t = String(topic ?? '').trim().slice(0, 24);
+  return {
+    weight: 3,
+    confidence: 0.7,
+    eValencePos: 0,
+    eValenceNeg: neg,
+    eLabel: 'sad',
+    // 冷落是轻微的失望，不是恐惧/愤怒——label 用 sad，进 liking 聚合时自然轻。
+    text: t ? `主动提「${t}」被晾了` : '主动找主人说话被晾了',
+    at: now,
+  };
+}

@@ -34,6 +34,28 @@ core 侧：src/outreach-cognition.js cognizeOutreach()
       ③ keep 的触发建议走终端（processTerminal 上下文），不要在维护器里自动 keep
 ```
 
+### 3g. 目的系统负反馈：cooled 判定接线（2026-12-08 core 已落地）
+```text
+core 已备好 outcome:'cooled'（说了但被晾）三件套：
+  · satisfyDrives：对应 need ×0.7、connect/confide ×0.6（比 silent 的 0.85 更疼）
+  · goal 置信度 −0.05，连冷 ≥2 → status rejected（这话题主人不爱聊）
+  · coolStreak 连击 → planNextFire 退避 ×(1+0.5×streak) 封顶 4 倍；sent 清零
+PC 端要接的：回合结束后判定主人回应的冷热传 outcome：
+  · 冷落信号建议口径：主人无回复 / 单字敷衍（嗯、哦）/ 回复延迟超阈值
+  · 判定要在 purpose 回合结算处（bridge 侧），规则先用简单三条件，别上模型
+  · state.coolStreak 已持久化，重启保留
+```
+
+### 3g-2. cooled 的两个联动（2026-12-08 core 已备好）
+```text
+B（好感）：cooled 结算时调
+   noteOutreachFeedback(cognition, cooledFeedbackRecord({ now, coolStreak, topic }))
+   → 轻负效价（0.2~0.3）→ 好感 delta 温和为负；tauLike 让旧怨自动和解
+A（认知）：cognizeOutreach 调用时 V_cur 传 (原值 − frustrationOf(coolStreak))
+   → 0.02×streak 封顶 0.2 的挫败感 → 走 MOOD_WEIGHT → 决策偏观望
+   两函数都在 src/outreach-cognition.js 导出；分寸已在单测钉死（十次被晾好感不崩）
+```
+
 ### 3f. ⚠ test-memory-card-throttle 跨日伪报变更（2026-12-08 二分定位，待 PC 端修）
 ```text
 现象：跨日跳 crossDay.changed=true，期望 false（跨日只应刷日期渲染，不算内容变更）。
