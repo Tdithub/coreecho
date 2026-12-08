@@ -14,7 +14,9 @@ export const MEMORY_TIER_VERSION = 2;
 
 export const DEFAULT_TIER_CONFIG = Object.freeze({
   activeDays: 7,       // 活跃时间线窗口（天）
-  activeMinW: 0.5,     // 活跃期内权重低于此值也降层（0.5：实测 2000 条只砍 33，比 1.0 合理）
+  activeMinW: 0.5,     // 活跃期内权重低于此值也降层（0.5：实测 2000 条只砍 33，比 1.0 合理）。
+  //   2026-12-08 复测（memory-audit-actions）：真机 active 仅 5.2%，建议放宽到 0.4——
+  //   走配置层（memoryCard.tier.activeMinW: 0.4），不动 core 默认（test-core-line 钉着 0.5）。
   archiveMaxW: 0.3,    // 权重跌破此值 → 归档
 });
 

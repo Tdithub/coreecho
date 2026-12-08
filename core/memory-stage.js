@@ -262,6 +262,35 @@ export function demotionNotices(changed, { maxChars = 40, maxItems = 8 } = {}) {
 }
 
 /**
+ * [localpatch:stage-pending] 当前挂起的降档提议清单：PC 端攒批唤醒（3–5 条问一次）的查询接口。
+ * stamp.notices 只在变更那一跳有；挂起跨 tick 存在，攒批要随时能查「哪些在等她表态」。
+ * 返回轻量快照：{ id, gist, from, to, at, daysLeft（超时剩余天数）}，按剩余天数升序（快超时的排前）。
+ */
+export function pendingDemotions(card, { maxItems = 8, now = Date.now(), cfg } = {}) {
+  const c = normalizeStageConfig(cfg);
+  const DAY_MS = 86_400_000;
+  const out = [];
+  for (const rec of card?.records || []) {
+    const pend = rec?.pendingDemotion;
+    if (!pend) continue;
+    const timeoutDays = pend.from === 'long' ? c.pendingTimeoutLongDays : c.pendingTimeoutDays;
+    const age = Math.max(0, (now - (Number(pend.at) || 0)) / DAY_MS);
+    out.push({
+      id: rec.id ?? null,
+      gist: String(rec.gist ?? rec.text ?? '').trim().slice(0, 40),
+      from: pend.from,
+      to: pend.to,
+      at: Number(pend.at) || 0,
+      reason: pend.reason,
+      daysLeft: Math.round(Math.max(0, timeoutDays - age) * 10) / 10,
+    });
+    if (out.length >= maxItems) break;
+  }
+  out.sort((a, b) => a.daysLeft - b.daysLeft);
+  return out;
+}
+
+/**
  * [localpatch:memory-stage-inventory] 记忆盘点（她主动回想时看到的清单，2026-12-07 补「读」侧）：
  * 按层列出记忆摘要——「我记得哪些事」。轻量快照（id / 摘要 / W / 上次想起 / keep 次数），
  * 不含 record 引用。排序：W 降序（先看到最重要的事实）。

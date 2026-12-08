@@ -64,22 +64,32 @@ const card = (...records) => ({ records });
 }
 
 // 7) [localpatch:stage-notices-out] 维护必须把 core 的掉层明细原样放出来（观测落盘/认知块都吃这份，
-//    插件侧不再自己按前后卡 diff 猜 reason）。这里直接跑 refreshMemoryStages，钉住返回值形状。
+//    插件侧不再自己按前后卡 diff 猜 reason）。直接跑 refreshMemoryStages，钉住返回值形状。
+//    [localpatch:stage-pending] 2026-12-08 三段式改版：掉档先挂起提议（proposed），
+//    她表态或超时才落档（confirmed）——不再是「结算即写回」。
 {
   const day = 86_400_000;
   const old = new Date(Date.now() - 5 * day).toISOString();
   const live = { records: [{ id: 'j', gist: '楼下的猫', stage: 'staging', weight: 0.5, createdAt: old, lastSeenAt: old }] };
   const stamp = refreshMemoryStages(live, { stage: { enabled: true } });
   assert.equal(stamp.enabled, true);
-  assert.equal(stamp.notices.length, 1, '开启分层后必须产出掉层明细');
+  assert.equal(stamp.proposed, 1, '掉档挂起提议');
+  assert.equal(stamp.notices.length, 1);
+  assert.equal(stamp.notices[0].kind, 'proposed', '第一跳事件是提议');
   assert.equal(stamp.notices[0].id, 'j');
   assert.equal(stamp.notices[0].from, 'staging');
   assert.equal(stamp.notices[0].to, 'quantum');
   assert.equal(stamp.notices[0].reason, 'sink', 'reason 必须是 core 的真实掉层原因');
   assert.equal(stamp.notices[0].weight, 0.5);
   assert.ok(stamp.notices[0].gist.length <= 40);
-  assert.equal(live.records[0].stage, 'quantum', '结算要写回 stage');
-  assert.equal(stamp.counts.quantum, 1);
+  assert.equal(live.records[0].stage, 'staging', '挂起期间保持原层——她还有表态窗口');
+  assert.ok(live.records[0].pendingDemotion, '挂起提议已写');
+  // 超时落档（staging 档 3 天）：confirmed 事件 + 写回 stage
+  const stamp2 = refreshMemoryStages(live, { stage: { enabled: true } }, Date.now() + 4 * day);
+  assert.equal(stamp2.demoted, 1, '超时落档');
+  assert.equal(stamp2.notices[0].kind, 'confirmed', '落档事件是 confirmed');
+  assert.equal(live.records[0].stage, 'quantum', '超时才写回 stage');
+  assert.equal(stamp2.counts.quantum, 1);
 
   // 默认关（enabled:false）：不写 stage、不给提示——行为与旧版一致
   const off = { records: [{ id: 'k', gist: '旧事', stage: 'staging', weight: 0.5, createdAt: old, lastSeenAt: old }] };
