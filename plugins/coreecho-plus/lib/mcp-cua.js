@@ -18,7 +18,7 @@ import { readFileSync } from 'node:fs';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import * as cua from './cua/index.js?rev=20261208-v5';
+import * as cua from './cua/index.js?rev=20261208-v6';
 
 // 读 ~/.dsh/coreecho/config.json（用户配置）。取不到返回空对象。
 function coreechoConfig() {

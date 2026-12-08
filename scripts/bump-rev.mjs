@@ -108,8 +108,6 @@ for (const sub of TARGETS) {
 }
 console.log(`✅ bump 完成：${changedFiles} 个文件、${changedHits} 处 → ?rev=${newRev}`)
 // [localpatch:rev-fingerprint] bump 后重记 core 指纹（新 rev 对应的新内容基线）。
-const fpCount = writeFingerprint(newRev);
-console.log(`✅ 已记 core 指纹基线：${fpCount} 个文件（scripts/rev-fingerprint.json）`);
 
 // 同步门面常量 `core/index.js` 的 `const REV = '<值>'`。
 // 它是 CORE_REV 的真源，**不是** import 说明符，正则上面抓不到；漏掉会让
@@ -125,5 +123,9 @@ if (fs.existsSync(facade)) {
     console.log('⚠️ core/index.js 里没找到 `const REV = \'…\'`，CORE_REV 可能没跟着变，请人工核对');
   }
 }
+// [localpatch:rev-fingerprint] 指纹基线在 CORE_REV 同步**之后**记（index.js 内容已定稿，
+// 顺序反了会把 index.js 漏进基线——2026-12-08 自己踩过：v6 bump 后 §6 还红一个文件）。
+const fpCount = writeFingerprint(newRev);
+console.log(`✅ 已记 core 指纹基线：${fpCount} 个文件（scripts/rev-fingerprint.json）`);
 console.log(`剩余 rev 分布：${[...afterRevs.entries()].map(([k, v]) => `${k}×${v}`).join('，') || '无'}`);
 console.log('下一步：node scripts/test-core-rev-sync.mjs 复核；然后 plugin_manager set_plugin 触发插件重载。');
