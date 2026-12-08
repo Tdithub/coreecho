@@ -8,7 +8,7 @@ import {
   formatMaterialLine, inQuietHours, isDuplicateText, markPurposeDelivered, markPurposeSkip,
   minePurposeSeeds, needAffinity, normalizePurposeConfig, normalizePurposeState, parseClock,
   parsePurposeMemo, planNextFire, quietEndAfter, resolvePendingPurpose, selectPurpose,
-  summarizePurposeState, textSimilarity, outreachPurpose,
+  summarizePurposeState, textSimilarity, outreachPurpose, purposeMemoryRecord,
 } from '../src/purpose-engine.js';
 
 let pass = 0;
@@ -553,6 +553,23 @@ test('人格卡 → 动机先验：载入人格+记忆卡就能形成起始目�
   };
   const packet = collectMaterials({ now, config: c, ownerUin: '123', roleName: '小咪', conversations: [], biliEntries: [], memoryRecords: [oldPinned] });
   assert.ok(packet.items.some((m) => m.kind === 'memory' && m.text.includes('一起看')));
+});
+
+
+// ── [localpatch:purpose-cooled-link] C 件：目的事件入库沉淀 ──
+test('purposeMemoryRecord：rejected 沉淀为事实（中性不投票），cooled 沉淀为轻伤', async () => {
+  const rj = purposeMemoryRecord({ outcome: 'rejected', topic: '联机开黑', now: NOW });
+  assert.equal(rj.eLabel, '中性', '被拒是事实不是情绪——不进好感投票');
+  assert.equal(rj.eValenceNeg, 0.15, '轻负：检索看得到，好感投不进');
+  assert.ok(rj.text.includes('不感兴趣'), '可读文本');
+  assert.ok(rj.tags.includes('purpose'), '带 purpose 标记可检索/可清理');
+  const cd = purposeMemoryRecord({ outcome: 'cooled', topic: '周末露营', now: NOW, coolStreak: 2 });
+  assert.equal(cd.eLabel, 'sad', '被晾是轻微失望');
+  assert.ok(cd.eValenceNeg >= 0.2 && cd.eValenceNeg <= 0.3, `轻负分寸 ${cd.eValenceNeg}`);
+  // 中性不投票进 liking：直接喂 aggregateValence 应跳过
+  const liking = await import('../src/liking.js');
+  const agg = liking.aggregateValence([cd, rj], { minStrength: 0 });
+  assert.ok(Math.abs(agg.Ln - cd.eValenceNeg) < 0.05, `中性的 rejected 不进 Ln（Ln≈${agg.Ln.toFixed(2)} 只含 cooled 的 sad）`);
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

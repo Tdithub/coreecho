@@ -2404,3 +2404,54 @@ export function summarizePurposeState(state, { config = DEFAULT_PURPOSE_CONFIG, 
     lastSkip: state.lastSkip,
   };
 }
+
+// [localpatch:purpose-cooled-link] 2026-12-08 C 件：目的事件入库沉淀（长期学乖）。
+// cooled/rejected 不只影响排程和好感（A/B 件），还要写进记忆卡——之后检索自然避开
+// 翻车话题（负效价/中性+轻负都会压同话题候选），satiation 让「反复想起的翻车」
+// 自动腻掉。记忆走正常 ingest（addMemoryRecord），遗忘/liking/检索全部自动生效。
+
+/**
+ * 目的事件 → 记忆条目（供 addMemoryRecord ingest 的输入形状，bridge 接线）。
+ * @param {object} opts { outcome:'cooled'|'rejected', topic, now, coolStreak }
+ *  · cooled（被晾）：eLabel sad + 轻负效价（0.2~0.3，同 B 件分寸）——伤好感但 tauLike 会和解；
+ *  · rejected（话题被拒）：eLabel 中性（不投票——伤好感是 B 的事，这里只沉淀事实）+ 轻负
+ *    效价 0.15 —— liking 聚合跳过（中性不投票），检索/预测看到轻负 → 同话题候选偏弱。
+ * 频控归 bridge：同 topic 一天最多一条（inbox 侧的 isDuplicateText/inboxSeen 已有纪律）。
+ */
+export function purposeMemoryRecord({ outcome = 'cooled', topic = '', now = Date.now(), coolStreak = 1 } = {}) {
+  const t = String(topic ?? '').trim().slice(0, 24);
+  const streak = Math.max(1, Math.min(9, Number(coolStreak) || 1));
+  if (outcome === 'rejected') {
+    return {
+      source: 'qq-owner', platform: 'qq', scope: 'qq',
+      isOwner: true, isPrivate: true, direct: true,
+      senderId: '', conversationKey: 'private:owner',
+      title: '话题翻车',
+      text: t ? `主人好像对「${t}」不感兴趣（提过没接）` : '有的话题主人不感兴趣',
+      tags: ['owner', 'purpose'],
+      eLabel: '中性',          // 不投票：事实不是情绪，伤好感归 B 件的 sad 反馈管
+      eValencePos: 0,
+      eValenceNeg: 0.15,       // 轻负：检索/预测看到，同话题候选自然偏弱
+      eIntensity: 0.3,
+      confidence: 0.7,
+      weight: 3,
+      at: now,
+    };
+  }
+  // cooled：sad + 轻负（同 B 件分寸），进卡后 tauLike 让旧怨自动和解
+  return {
+    source: 'qq-owner', platform: 'qq', scope: 'qq',
+    isOwner: true, isPrivate: true, direct: true,
+    senderId: '', conversationKey: 'private:owner',
+    title: '话头被晾',
+    text: t ? `主动提「${t}」的时候主人没接话` : '主动找主人说话，主人没接话',
+    tags: ['owner', 'purpose'],
+    eLabel: 'sad',
+    eValencePos: 0,
+    eValenceNeg: Math.round(Math.min(0.3, 0.2 + (streak - 1) * 0.02) * 1000) / 1000,
+    eIntensity: 0.3,
+    confidence: 0.7,
+    weight: 3,
+    at: now,
+  };
+}
