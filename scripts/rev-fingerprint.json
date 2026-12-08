@@ -1,6 +1,6 @@
 {
-  "rev": "20261208-v14",
-  "at": "2026-12-08T10:52:32.737Z",
+  "rev": "20261208-v15",
+  "at": "2026-12-08T11:10:54.397Z",
   "files": [
     {
       "file": "core/affect.js",
@@ -12,7 +12,7 @@
     },
     {
       "file": "core/core-terminal.js",
-      "hash": "7257624d62e3e8fd"
+      "hash": "13ae54d3588d4906"
     },
     {
       "file": "core/forgetting-curve.js",
@@ -20,7 +20,7 @@
     },
     {
       "file": "core/index.js",
-      "hash": "fa932fb768a65987"
+      "hash": "478380b28bfdf126"
     },
     {
       "file": "core/liking.js",
@@ -28,11 +28,11 @@
     },
     {
       "file": "core/memory-card.js",
-      "hash": "bb26ec8455ba5e33"
+      "hash": "880cf43cde4f99b6"
     },
     {
       "file": "core/memory-consolidation.js",
-      "hash": "82c42bf16729ba96"
+      "hash": "c5b262991ed2487f"
     },
     {
       "file": "core/memory-intent.js",
@@ -52,7 +52,7 @@
     },
     {
       "file": "core/mind-model.js",
-      "hash": "c8ac87a9c5d76af7"
+      "hash": "f1d700fc3948807f"
     },
     {
       "file": "core/mood-valence.js",
@@ -64,7 +64,7 @@
     },
     {
       "file": "core/predict-affect.js",
-      "hash": "376aedde9e4e7002"
+      "hash": "00b86d31031a466f"
     },
     {
       "file": "core/prompt-budget.js",
@@ -72,23 +72,23 @@
     },
     {
       "file": "core/recall-eval.js",
-      "hash": "29321c66083b30db"
+      "hash": "54fbbab363db6a74"
     },
     {
       "file": "core/recall-purpose.js",
-      "hash": "dd4de0bb88045ba0"
+      "hash": "c22c5d9f9ba4a329"
     },
     {
       "file": "core/recall-rerank.js",
-      "hash": "45c380777ea71d64"
+      "hash": "5eda84fa09e09d75"
     },
     {
       "file": "core/recall-sampling.js",
-      "hash": "b76aa8ab1799c277"
+      "hash": "10716c3f8781da81"
     },
     {
       "file": "core/schema.js",
-      "hash": "3ff38b392af49495"
+      "hash": "403b12cd056c21c7"
     },
     {
       "file": "core/skill-panel.js",
@@ -123,12 +123,16 @@
       "hash": "94efa2072fc8035f"
     },
     {
+      "file": "core/support/text-repair.js",
+      "hash": "bf5b87ac545cfca9"
+    },
+    {
       "file": "core/support/venue-gate.js",
       "hash": "061cd3392fdd2609"
     },
     {
       "file": "core/timeline.js",
-      "hash": "dba89015d147c9bc"
+      "hash": "19d184680068b4c7"
     },
     {
       "file": "core/vector-memory.js",

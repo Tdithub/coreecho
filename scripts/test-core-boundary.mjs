@@ -51,7 +51,8 @@ const MECHANISM = [
 const PENDING = ['memory-route', 'recall-eval'];          // 文稿里检索不到明确章节，Stage G 前清零
 // 文稿 场地/venue/脱敏/隐私/锁 = 0 命中；[localpatch:review-wiring] 2026-12-02 增 persona-review / context-continuity 两个对话工程模块
 // （审阅/角色卡/连续性/压缩/自述 同样 0 命中，且原住 src/ 实体违反 R1）
-const SUPPORT = ['safe-text', 'venue-gate', 'inbox-lock', 'privacy', 'persona-review', 'context-continuity'];
+// [localpatch:text-repair] 2026-12-08 增 text-repair（提示词文本修复：去重复/折标点/截断）。
+const SUPPORT = ['safe-text', 'venue-gate', 'inbox-lock', 'privacy', 'persona-review', 'context-continuity', 'text-repair'];
 const CORE = [...MECHANISM, ...PENDING, ...SUPPORT];
 // rev 是**全仓同值**的设计不变式（见 docs/PITFALLS.md #156）：这里不能硬编码，
 // 否则每次 bump 都会让「⑥rev 单实例」误判成模块分裂（2026-12-07 撞过：bump 到 v15 后 296/310、本条红）。
@@ -106,7 +107,7 @@ const files = readdirSync(coreDir).filter((f) => f.endsWith('.js')).sort();
 const moduleFiles = files.filter((f) => f !== 'index.js').map((f) => f.replace(/\.js$/, ''));
 assert.deepEqual(moduleFiles, [...MECHANISM, ...PENDING].sort(), 'core/ 顶层必须正好是机制 + 待定这些模块（多一个少一个都要显式改清单）');
 const supportFiles = readdirSync(supportDir).filter((f) => f.endsWith('.js')).map((f) => f.replace(/\.js$/, '')).sort();
-assert.deepEqual(supportFiles, [...SUPPORT].sort(), 'core/support/ 必须正好是这六个工程支撑（文稿 0 命中，不许再塞）');
+assert.deepEqual(supportFiles, [...SUPPORT].sort(), 'core/support/ 必须正好是这些工程支撑（文稿 0 命中，不许再塞）');
 // [localpatch:three-pillars] 上限 20 → 25：加 3 个机制（recall-purpose/mind-model/stance）到 22 文件，
 // 留 3 个余量。上限的本意是「别把外围代码塞回核心」，不是卡在这些具体数字上——真要再加，显式改这行。
 // [localpatch:memory-intent] 上限 25 → 26：加 1 个机制（memory-intent 意图触发端）到 25 文件。

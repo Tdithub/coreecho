@@ -19,8 +19,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { rankVectorMemories } from './vector-memory.js?rev=20261208-v14';
-import { normalizeCard, recallFullMemory, renderMemoryCard, resolveMemoryCardPaths } from './memory-card.js?rev=20261208-v14';
+import { rankVectorMemories } from './vector-memory.js?rev=20261208-v15';
+import { normalizeCard, recallFullMemory, renderMemoryCard, resolveMemoryCardPaths } from './memory-card.js?rev=20261208-v15';
 
 export const RECALL_EVAL_VERSION = 1;
 /** 默认 k：和向量记忆的 topK 一致，够看「浮上来的前几条」。 */

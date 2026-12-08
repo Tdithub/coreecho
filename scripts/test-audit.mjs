@@ -215,6 +215,8 @@ const tests = [
   'test-persona-priority.mjs',
   // [localpatch:prompt-budget] 注入预算分配：封顶/保底/注水/截断。
   'test-prompt-budget.mjs',
+  // [localpatch:text-repair] 提示词文本修复：重复压缩/标点折叠/截断。
+  'test-text-repair.mjs',
   // [localpatch:memory-intent-wire] 3d 接线：预筛不拉卡、匹配到才动、群里不答盘点、失败可见。
   'test-memory-intent-wire.mjs',
   // 2026-12-07：掉层提示的功能断言（diffStageDemotions/stageCountsOf 真实调用，不是源码字符串）

@@ -29,8 +29,28 @@
 ② 记忆卡按日期堆、抓错重点      → 已修：depthCompare 改 stage→W→clarity（core）
 ③ 三行打脸（倾向/心里账/结论）   → 已修：composeInnerStance 融合行（core）+
                                  PC 侧 e423fb3 认知块吃融合行
-④ 「昨天」同一句循环重复        → **bug**，bridge 的 latestDailyLine/digest 生成器
+④ 「昨天」同一句循环重复        → **已加 core 侧修复（text-repair）**；写入方仍待查
                                  实测原文：「土豆昨天跟他说了昨天跟他说了昨天跟他说了…」
+```
+
+### ④ 的处置（2026-12-08）
+
+```text
+定位结论：坏数据在 <character>/memory/digests/*-daily.json 的 line 字段里，
+   而写入方（该 json 的生成器）**不在本仓库**——全仓 grep 无写入点，
+   src/bridge.js 的 latestDailyLine 只是纯透传（读第一个有新行的文件）。
+   所以根因要么在外部脚本、要么是模型自己写日签时自重复。
+
+core 侧已加防线（不猜原意，只修形状）：
+   core/support/text-repair.js
+   · collapseInnerRepeat 压段内三连重复
+   · compactRepetition 跨段近似重复只留一份（包含/高重合/短句覆盖率）
+   · tidyPunctuation 折叠重复标点（「。。」→「。」）
+   · repairPromptText 一站式：压缩 → 折标点 → 按预算断在句读处
+   真机那行实测：75 字 → 22 字，dropped=1
+
+PC 端接线：拼提示词前对 digest 行调一次 repairPromptText(text, { maxChars: 110 })；
+   建议同时把 dropped>0 落日志——dropped 非零说明上游还在产坏文本。
 ```
 
 ## 三、core 侧已备好的机制（P7：判据住 core）
