@@ -198,6 +198,58 @@ export function queryCore({ message = '', context = {}, card = null, config = {}
 export const CORE_PROMPT_BLOCK_VERSION = 1;
 
 /**
+ * [localpatch:stance-fusion] 三行打脸的仲裁（2026-12-08 她本人反馈）：
+ * 「【心里的倾向】偏回避 +【心里的账】偏亲近 +【认知结论】正面」同贴一份提示，
+ * 三个模块各打各的分没人合——她只能挑一个信，另两行白占地方。
+ * 融合原则：decision（本就吃了 liking/mood/立场的综合判定）说了算；
+ * 矛盾不掩盖而是讲明白（「心里亲近但想退一步」本身就是信息）；
+ * 一致时一句话直说。最多带一个矛盾注解，不啰嗦。
+ * @returns {{stance:'趋近'|'回避'|'观望', text:string, conflict:''|'liking'|'conclusion'}}
+ */
+export function composeInnerStance(out) {
+  const decision = String(out?.decision ?? '').trim();
+  const p = out?.prediction;
+  const approach = Number.isFinite(Number(p?.approach)) ? Number(p.approach) : 0.5;
+  const intensity = Number.isFinite(Number(p?.I)) ? Number(p.I) : 0;
+  // 对眼前这个人的好感底色：corePromptBlock 同款取法（meta.who 精确匹配优先）
+  const likeCandidates = Array.isArray(out?.liking)
+    ? out.liking.filter((l) => l && Number.isFinite(Number(l.net)) && Math.abs(Number(l.net)) >= 0.2)
+    : [];
+  const whoKey = String(out?.meta?.who ?? '').trim();
+  const like = whoKey ? likeCandidates.find((l) => String(l.target ?? '').trim() === whoKey) : likeCandidates[0];
+  const likeNet = like ? Number(like.net) : null;
+  const conclusionDir = String(out?.conclusion?.direction ?? '').trim();
+
+  // 无证据：交给调用方的 evidence-gate 分支（这里只处理有立场的情形）
+  if (!decision || decision === '观望') {
+    return { stance: '观望', text: '', conflict: '' };
+  }
+  const close = decision === '趋近';
+  let text = close ? `对着眼前这个人，你偏「趋近」——想靠近一点` : `对着眼前这个人，你偏「回避」——想退一步`;
+  let conflict = '';
+  // 矛盾注解（最多一条，优先关系底色）：回避但心里亲近 / 趋近但心里别扭
+  if (likeNet !== null && (close ? likeNet < 0 : likeNet > 0)) {
+    conflict = 'liking';
+    text += close
+      ? `（虽然心里对你还有点别扭，这会儿还是想靠近）`
+      : `（心里对你是亲近的，但这会儿想退一步静一静）`;
+  } else {
+    // 认知结论与行为倾向矛盾：趋近但结论负面 / 回避但结论正面
+    const conBad = ['负面', '回避', '悲观', '共情'].includes(conclusionDir);
+    const conGood = ['正面', '趋近', '乐观', '安抚'].includes(conclusionDir);
+    if ((close && conBad) || (!close && conGood)) {
+      conflict = 'conclusion';
+      text += close
+        ? `（虽然想到的事有点负面，整体还是想靠近）`
+        : `（想到的事还算正面，但这会儿想先退一步）`;
+    }
+  }
+  // 数字括号：一致时才带（她要的是「说清靠近还是退」，数字是辅助）
+  text += `（趋近度 ${Math.round(approach * 100) / 100}，情绪强度 ${Math.round(intensity * 100) / 100}）。`;
+  return { stance: decision, text, conflict };
+}
+
+/**
  * @param {object} out       queryCore 的返回值
  * @param {{maxChars?:number}} options  默认 400 字，太长的旧事直接截
  * @returns {string} 空字符串 = 不注入
@@ -225,10 +277,11 @@ export function corePromptBlock(out, options = {}) {
         ? '【心里的倾向】这回没浮上来旧事，你对眼前这个人还谈不上偏向——按眼前实情自己判断。'
         : '【心里的倾向】浮上来的旧事都没带上情绪分量，你还谈不上偏哪边——按眼前实情自己判断。');
     } else {
-      const approach = Number.isFinite(Number(p.approach)) ? Number(p.approach) : 0.5;
-      const intensity = Number.isFinite(Number(p.I)) ? Number(p.I) : 0;
-      const hint = decision === '趋近' ? '想靠近一点' : decision === '回避' ? '想退一步' : '还没拿定主意';
-      parts.push(`【心里的倾向】对着眼前这个人，你偏「${decision}」——${hint}（趋近度 ${approach}，情绪强度 ${intensity}）。`);
+      // [localpatch:stance-fusion] 融合行：decision 为主语义 + liking/conclusion 矛盾注解，
+      //   替代旧「倾向行 + 心里账行」两处各说各话（她反馈三行打脸）。
+      //   【心里的账】不再独立成行——好感底色已在矛盾注解里讲清，一致时无需重复。
+      const fused = composeInnerStance(out);
+      if (fused.text) parts.push(`【心里的倾向】${fused.text}`);
     }
   }
 
@@ -282,11 +335,9 @@ export function corePromptBlock(out, options = {}) {
     : [];
   const whoKey = String(out.meta?.who ?? '').trim();
   const like = whoKey ? likeCandidates.find((l) => String(l.target ?? '').trim() === whoKey) : likeCandidates[0];
-  if (like) {
-    const t = String(like.target ?? '').trim();
-    const label = t === 'owner' ? '你' : (/^qq:\d+$/.test(t) || /^\d+$/.test(t) || !t ? '这个人' : t);
-    parts.push(`【心里的账】对${label}，${Number(like.net) >= 0 ? '偏亲近' : '有点别扭'}。`);
-  }
+  // [localpatch:stance-fusion] 【心里的账】独立行退役 2026-12-08：好感底色进融合行的矛盾注解，
+  //   不再单独成行——「倾向说回避、心里账说亲近」的两行打脸从这里根除。
+  //   like 仍计算（上面 likeCandidates 一段保持不动），供诊断接口与融合函数用，不再渲染成行。
 
   if (!parts.length) return '';
   parts.push('（这是心里的倾向，判断用，不是必须照做，也别念出来。）');

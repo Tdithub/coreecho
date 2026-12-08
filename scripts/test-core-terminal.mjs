@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CORE_TERMINAL_VERSION,
+  composeInnerStance,
   corePromptBlock,
   normalizeCoreTerminalConfig,
   queryCore,
@@ -380,32 +381,77 @@ test('corePromptBlock 渲染图式：最多 2 条，各截 24 字', () => {
   assert.equal(long.includes('一'.repeat(25)), false);
 });
 
-test('corePromptBlock 好感只讲眼前这个人：self 不参与，who 不匹配宁可不写', () => {
+test('corePromptBlock 好感只讲眼前这个人：self 不参与，who 不匹配宁可不写（融合行口径）', () => {
   const base = {
     meta: { enabled: true, who: 'owner' },
     decision: '', prediction: null, memories: [], schemas: [],
   };
-  // self 的账再浓也不顶替眼前这个人
+  // [localpatch:stance-fusion] 【心里的账】独立行已退役（她反馈三行打脸）——
+  //   好感底色进 composeInnerStance 的矛盾注解。独立行不再出现。
+  //   有 decision 时：回避 + 心里亲近 → 融合行讲明矛盾；无 decision 时无行。
+  // self 的账再浓也不顶替眼前这个人（composeInnerStance 同款取法）
   const ownerLine = corePromptBlock({ ...base, liking: [{ target: 'self', net: -0.855 }, { target: 'owner', net: 0.42 }] });
-  assert.match(ownerLine, /【心里的账】对你，偏亲近。/);
   assert.equal(ownerLine.includes('self'), false);
+  assert.equal(ownerLine.includes('心里的账'), false, '独立账行退役');
 
-  // who 匹配不上 → 不写这一行（不拿别人的账凑数）
+  // 无决策 → 无倾向行，也不出独立账行
   const mismatch = corePromptBlock({ ...base, meta: { enabled: true, who: 'qq:999' }, liking: [{ target: 'self', net: -0.9 }, { target: 'owner', net: 0.5 }] });
   assert.equal(mismatch.includes('心里的账'), false);
+  assert.equal(mismatch.includes('心里的倾向'), false);
 
-  // 群友键渲染成「这个人」，不暴露 QQ 号
+  // 群友键不暴露 QQ 号
   const friend = corePromptBlock({ ...base, meta: { enabled: true, who: 'qq:12345' }, liking: [{ target: 'qq:12345', net: -0.5 }] });
-  assert.match(friend, /【心里的账】对这个人，有点别扭。/);
   assert.equal(friend.includes('12345'), false);
+  assert.equal(friend.includes('心里的账'), false);
 
-  // 没给 who（旧调用方）→ 退回「第一条非 self」，保持向后兼容
+  // 没给 who / 中性感：均无行（旧口径一致）
   const legacy = corePromptBlock({ ...base, meta: { enabled: true }, liking: [{ target: 'self', net: -0.9 }, { target: 'owner', net: -0.4 }] });
-  assert.match(legacy, /【心里的账】对你，有点别扭。/);
-
-  // |net| < 0.2 的中性感 → 不写
+  assert.equal(legacy.includes('心里的账'), false);
   const neutral = corePromptBlock({ ...base, liking: [{ target: 'owner', net: 0.1 }] });
   assert.equal(neutral.includes('心里的账'), false);
+});
+
+// [localpatch:stance-fusion] 她报的三行打脸——融合仲裁单测（她念的原话就是用例）
+test('composeInnerStance：三行打脸根除，矛盾讲明白不掩盖', () => {
+  // 用例 1（她念的第一行）：偏回避 + 对你亲近 → 融合行讲清「心里亲近但想退一步」
+  const f1 = composeInnerStance({ decision: '回避', prediction: { approach: 0.3, I: 0.4 }, liking: [{ target: 'owner', net: 0.6 }], meta: { who: 'owner' }, conclusion: { direction: '正面' } });
+  assert.equal(f1.stance, '回避');
+  assert.equal(f1.conflict, 'liking');
+  assert.ok(f1.text.includes('心里对你是亲近的'), '矛盾注解讲明白');
+  assert.ok(f1.text.includes('想退一步'), '主语义是 decision');
+
+  // 用例 2：偏趋近 + 心里别扭 → 「虽然有点别扭还是想靠近」
+  const f2 = composeInnerStance({ decision: '趋近', prediction: { approach: 0.7, I: 0.3 }, liking: [{ target: 'owner', net: -0.5 }], meta: { who: 'owner' } });
+  assert.equal(f2.stance, '趋近');
+  assert.equal(f2.conflict, 'liking');
+  assert.ok(f2.text.includes('这会儿还是想靠近'));
+
+  // 用例 3（她说最离谱的）：认知结论与倾向矛盾 → conclusion 注解
+  const f3 = composeInnerStance({ decision: '趋近', prediction: { approach: 0.6, I: 0.5 }, liking: [], meta: { who: 'owner' }, conclusion: { direction: '负面' } });
+  assert.equal(f3.conflict, 'conclusion');
+  assert.ok(f3.text.includes('想到的事有点负面'));
+
+  // 用例 4：全一致 → 一句话直说，无矛盾注解
+  const f4 = composeInnerStance({ decision: '趋近', prediction: { approach: 0.8, I: 0.6 }, liking: [{ target: 'owner', net: 0.7 }], meta: { who: 'owner' }, conclusion: { direction: '正面' } });
+  assert.equal(f4.conflict, '');
+  assert.ok(!f4.text.includes('虽然'), '一致时无矛盾注解');
+
+  // 观望：无立场不出行（evidence-gate 管措辞）
+  const f5 = composeInnerStance({ decision: '观望', prediction: { approach: 0.5, I: 0 } });
+  assert.equal(f5.text, '');
+
+  // 端到端：corePromptBlock 只出一行融合行，不再两行打架
+  const block = corePromptBlock({
+    meta: { enabled: true, who: 'owner' },
+    decision: '回避', prediction: { approach: 0.3, I: 0.4 },
+    evidenceCount: 5, affectMass: 0.8,
+    liking: [{ target: 'owner', net: 0.6 }],
+    conclusion: { direction: '正面' },
+    memories: [], schemas: [],
+  });
+  assert.equal(block.includes('心里的账'), false, '独立账行没了');
+  assert.match(block, /【心里的倾向】对着眼前这个人，你偏「回避」/);
+  assert.match(block, /心里对你是亲近的/);
 });
 
 test('queryCore 透传 meta.who（好感绑定用的对象键）', () => {

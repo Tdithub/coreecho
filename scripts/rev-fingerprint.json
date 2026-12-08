@@ -1,6 +1,10 @@
 {
   "rev": "20261208-v8",
+<<<<<<< HEAD
   "at": "2026-12-08T07:19:44.461Z",
+=======
+  "at": "2026-12-08T07:55:36.869Z",
+>>>>>>> 7d41ec3 (feat(stance-fusion): 三行打脸根除——融合仲裁一行说清该靠近还是退)
   "files": [
     {
       "file": "core/affect.js",
@@ -12,7 +16,11 @@
     },
     {
       "file": "core/core-terminal.js",
+<<<<<<< HEAD
       "hash": "328e4c635a4fc455"
+=======
+      "hash": "5289b725383da760"
+>>>>>>> 7d41ec3 (feat(stance-fusion): 三行打脸根除——融合仲裁一行说清该靠近还是退)
     },
     {
       "file": "core/forgetting-curve.js",
@@ -20,7 +28,11 @@
     },
     {
       "file": "core/index.js",
+<<<<<<< HEAD
       "hash": "cbb81330cd1ebc81"
+=======
+      "hash": "6831d842bfda0149"
+>>>>>>> 7d41ec3 (feat(stance-fusion): 三行打脸根除——融合仲裁一行说清该靠近还是退)
     },
     {
       "file": "core/liking.js",
