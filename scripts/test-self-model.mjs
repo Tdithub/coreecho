@@ -32,25 +32,39 @@ test('buildSelfModel：聚合世界观/价值观/身份/状态 + 可注入文本
   assert.deepEqual(m.values.map((v) => v.key), ['loyalty', 'creativity']);
   assert.equal(m.state.mood.Vcp, 0.3);
   assert.deepEqual(m.state.purposes, ['想了解你改了构图的原因']);
-  assert.ok(m.text.includes('我是你的伙伴'), '文本应含伙伴身份');
+  // [localpatch:self-model-dedup] 身份宣言已移出（归人格卡），本模块只出算出来的东西
+  assert.equal(m.text.includes('我是你的伙伴'), false, '不再输出身份宣言');
   assert.ok(m.text.includes('我信：忠诚、创造'), '文本应含显著价值观');
   assert.ok(m.text.includes('我看世界：主人爱吃辣'), '文本应含世界观');
 });
 
-test('buildSelfModel 空输入：伙伴身份仍在，其余为空', () => {
+test('buildSelfModel 空输入：身份字段仍在（供决策用），文本为空', () => {
   const m = buildSelfModel({});
-  assert.equal(m.identity.role, '伙伴');
+  assert.equal(m.identity.role, '伙伴', 'identity 字段用于决策，不用于注入');
   assert.equal(m.identity.persona, '');
   assert.deepEqual(m.worldview, []);
   assert.deepEqual(m.values, []);
-  assert.equal(m.text, '我是你的伙伴（不是被监管的助手或宠物）。');
+  // [localpatch:self-model-dedup] 身份宣言不进文本（归人格卡）；没数据就不硬凑句子
+  assert.equal(m.text, '', '空模型文本为空');
 });
 
 test('renderSelfText：无价值观/世界观时只出身份句', () => {
-  assert.equal(renderSelfText({ worldview: [], values: [], state: {} }), '我是你的伙伴（不是被监管的助手或宠物）。');
+  assert.equal(renderSelfText({ worldview: [], values: [], state: {} }), '', '没数据就是空串，不硬凑身份句');
 });
 
 test('summarizePersona：取第一行 + 截断', () => {
   assert.equal(summarizePersona('第一行\n第二行', 10), '第一行');
   assert.equal(summarizePersona('', 10), '');
+});
+
+// ── [localpatch:self-model-dedup] 数据附注：不单独成块 ──
+test('renderSelfAside：一句括注，没有数据给空串', async () => {
+  const m = await import('../src/self-model.js');
+  const aside = m.renderSelfAside({ values: [{ label: '诚实' }, { label: '关心' }], state: { mood: { Vcp: 0.6, Vcn: 0.1 } } });
+  assert.match(aside, /^（最近的我：偏向诚实、关心；心境偏正）$/, aside);
+  assert.equal(m.renderSelfAside({ values: [], state: {} }), '', '空模型不出括注');
+  // 负心境
+  assert.match(m.renderSelfAside({ values: [], state: { mood: { Vcp: 0.1, Vcn: 0.7 } } }), /心境偏负/);
+  // 中性不写
+  assert.equal(m.renderSelfAside({ values: [], state: { mood: { Vcp: 0.5, Vcn: 0.5 } } }), '');
 });

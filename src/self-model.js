@@ -79,13 +79,42 @@ export function buildSelfModel({
 }
 
 /** 渲染成一段可注入文本：我是谁 / 我信什么 / 我看世界 / 我现在怎样。 */
+/**
+ * [localpatch:self-model-dedup] 数据附注：给认知块用的一小句，**不单独成块**。
+ * 为什么：self-model 和认知卡都讲「我」，各占一段会读成两个人在说话；
+ * 附注形式（括注）保持「她的话为主、算的为辅」。
+ * @returns {string} 如「（最近的我：偏向诚实、关心；心境偏正）」；没数据给空串
+ */
+export function renderSelfAside(model, { maxValues = 3 } = {}) {
+  const m = model && typeof model === 'object' ? model : {};
+  const vals = Array.isArray(m.values) ? m.values : [];
+  const st = m.state && typeof m.state === 'object' ? m.state : {};
+  const bits = [];
+  const valLine = vals.slice(0, Math.max(0, Math.floor(Number(maxValues) || 3))).map((v) => v.label).filter(Boolean).join('、');
+  if (valLine) bits.push(`偏向${valLine}`);
+  const mood = st.mood || null;
+  if (mood) {
+    const vcp = Number(mood.Vcp) || 0;
+    const vcn = Number(mood.Vcn) || 0;
+    if (vcp - vcn > 0.15) bits.push('心境偏正');
+    else if (vcn - vcp > 0.15) bits.push('心境偏负');
+  }
+  if (!bits.length) return '';
+  return `（最近的我：${bits.join('；')}）`;
+}
+
 export function renderSelfText(model) {
   const m = model && typeof model === 'object' ? model : {};
   const vals = Array.isArray(m.values) ? m.values : [];
   const wv = Array.isArray(m.worldview) ? m.worldview : [];
   const st = m.state && typeof m.state === 'object' ? m.state : {};
 
-  const parts = ['我是你的伙伴（不是被监管的助手或宠物）。'];
+  // [localpatch:self-model-dedup] 2026-12-09：删掉原来的首句「我是你的伙伴（不是被监管的助手或宠物）」。
+  //   它是**身份宣言**，属于人格卡（persona）——一旦本模块接线，注入里会和人格卡/认知卡
+  //   出现两个「我不是助手」，既费字又可能措辞打架。
+  //   本模块只出「算得出来的东西」：我信什么 / 我看世界 / 我现在怎样。
+  //   原则：写的归写（人格卡、认知卡），算的归算（本模块、认知块），互不冒充。
+  const parts = [];
   const valLine = vals.slice(0, 4).map((v) => v.label).filter(Boolean).join('、');
   if (valLine) parts.push(`我信：${valLine}。`);
   const wvLine = wv.slice(0, 3).map((w) => w.text).filter(Boolean).join('；');
