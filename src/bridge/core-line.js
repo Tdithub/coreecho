@@ -158,7 +158,11 @@ let reactivationLoggedAt = 0;
         const rec = relDb && focus && relDb.people ? relDb.people[focus.uin] : null;
         if (rec) {
           const pts = Number(rec.points) || 0;
-          const TH = [0, 5, 12, 22, 40];
+          // 这里是**第四份**档位门槛副本，以前就这么写死的。2026-12-09 抬阈值
+          // ([0,5,12,22,40] → [0,12,30,55,100]) 时它被漏掉过：人格卡、工具描述、
+          // venue-gate 全改了，唯独终端收到的 relation 还是按旧门槛算的，
+          // 于是「私密记录在低好感者面前可见性」用的还是旧档位。跟着改，别再漂。
+          const TH = [0, 12, 30, 55, 100];
           let tier = 0;
           for (let i = 0; i < TH.length; i++) if (pts >= TH[i]) tier = i;
           relation = tier >= 4 && !rec.ownerApproved ? 3 : tier;

@@ -137,20 +137,27 @@ test('group: → semi-public；无记忆卡 → records 空但不崩', () => {
 
 test('好感档位阈值 + 自己人未批准压到亲近(3)', () => {
   const { deps, calls, setSettings } = makeDeps();
-  let people = { '999': { points: 45 } }; // tier 4，未批准
+  // 档位门槛 2026-12-09 抬到 [0,12,30,55,100]，自己人 100。
+  // 这里的数字跟着门槛走，别再写死 45/12——写死过一次就碎过一次。
+  let people = { '999': { points: 60 } }; // tier 3 亲近，未批准
   deps.personRelations = () => ({ people });
   deps.personFocusV2 = () => ({ uin: '999' });
   setSettings({ memoryCard: { core: { shadow: true } } });
   const { corePromptLine } = createCoreLine(deps);
   corePromptLine('private:999', 'hi', {});
-  assert.equal(calls.query[0].context.relation, 3);
+  assert.equal(calls.query[0].context.relation, 3, '60 份是亲近（55~99）');
+  // 到 100 份但没批准：压在亲近
+  people = { '999': { points: 100 } };
+  calls.query.length = 0;
+  corePromptLine('private:999', 'hi', {});
+  assert.equal(calls.query[0].context.relation, 3, '100 份但未批准，必须压到亲近');
   // 批准后保留 4
-  people = { '999': { points: 45, ownerApproved: true } };
+  people = { '999': { points: 100, ownerApproved: true } };
   calls.query.length = 0;
   corePromptLine('private:999', 'hi', {});
   assert.equal(calls.query[0].context.relation, 4);
-  // 阈值边界：points 12 → tier 2
-  people = { '999': { points: 12 } };
+  // 阈值边界：points 30 → tier 2
+  people = { '999': { points: 30 } };
   calls.query.length = 0;
   corePromptLine('private:999', 'hi', {});
   assert.equal(calls.query[0].context.relation, 2);
