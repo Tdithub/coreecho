@@ -291,6 +291,9 @@ export function activePersonaLayers() {
     tone: p.personaTone,
     scenesDir: p.personaScenesDir,
     scenes: p.personaScenes,
+    // [localpatch:skill-catalog] 技能层（叶）：读盘侧在 src/skill-catalog.js，
+    //   选段/预算/用进退废在 core/skill-panel.js。这里只交出目录。
+    skillsDir: p.skillsDir,
   };
 }
 

@@ -186,10 +186,13 @@ import {
   scoreVectorHits, vectorIndexRevision,
 } from './vector-memory.js?rev=20261210-v1';
 import {
-  activeMemoryPaths, activePersonaFile, activePlatformStateDir, characterPaths, readCurrentCharacter,
+  activeMemoryPaths, activePersonaFile, activePersonaLayers, activePlatformStateDir, characterPaths, readCurrentCharacter,
   readCurrentCharacterStance, readPersonaLayerText,
 } from './character-persona.js?rev=20261210-v1';
 import { composePersonaLayers, personaSceneFromKey } from './persona-layers.js?rev=20261210-v1';
+// [localpatch:skill-catalog] 技能层（叶）：读盘在 src/skill-catalog.js，选段在 core/skill-panel.js。
+import { loadSkillCatalog } from './skill-catalog.js?rev=20261210-v1';
+import { selectSkills } from './skill-panel.js?rev=20261210-v1';
 import { isHardDirectWakeReason, hasStrictDirectUnread } from './wake-policy.js?rev=20261210-v1';
 import { DEFAULT_GROUP_POLICY, normalizeGroupPolicy, groupTier, shouldSkipTriggerForTier } from './group-policy.js?rev=20261210-v1';
 import { buildContextSnapshot, DEFAULT_SNAPSHOT_CAPS } from './context-snapshot.js?rev=20261210-v1';
@@ -11915,6 +11918,53 @@ async function describeImageForModel(buffer, mimeType) {
     } catch { return 'full'; }
   }
 
+  // [localpatch:skill-catalog] 能力清单：只说「这条通道今天真能做」的事——技能卡里的
+  // requires 就是对着这张表写的；没写进去的能力，那条技能根本不会注入（否则她会照
+  // 说明书假装会用，正是人格卡里「没做不假装」要防的）。
+  // 加了新通道只改 config.skillPanel.capabilities，不用改代码。
+  const SKILL_CAPS_CORE = Object.freeze([
+    'core.relation', 'core.mood', 'core.world', 'core.reminder', 'core.knowledge', 'core.diary', 'core.memory',
+  ]);
+  const SKILL_CAPS_QQ = Object.freeze([
+    ...SKILL_CAPS_CORE,
+    'qq.send', 'qq.image', 'qq.sticker', 'qq.voice', 'qq.transcribe', 'qq.poke', 'qq.card',
+    'bili.comment', 'bili.danmaku', 'bili.diary', 'bili.watch',
+  ]);
+  const SKILL_CAPS_BY_SCENE = Object.freeze({
+    'qq-group': SKILL_CAPS_QQ,
+    'qq-private': SKILL_CAPS_QQ,
+    bili: Object.freeze([...SKILL_CAPS_CORE, 'bili.comment', 'bili.danmaku', 'bili.diary', 'bili.watch']),
+    pet: Object.freeze([...SKILL_CAPS_CORE, 'pet.say']),
+  });
+
+  /**
+   * 技能块（叶）：按「当前场景 + 手上真有的能力」选段，默认关（config.skillPanel.enabled）。
+   * 关着连盘都不读——灰度纪律和 promptBudget 一致：先整理好卡，再一起开。
+   */
+  function skillBlockForScene(sceneId) {
+    const raw = (cfg.skillPanel && typeof cfg.skillPanel === 'object') ? cfg.skillPanel : {};
+    if (raw.enabled !== true) return '';
+    const layers = activePersonaLayers();
+    if (!layers?.skillsDir) return '';
+    const scene = String(sceneId ?? '').toLowerCase();
+    try {
+      const catalog = loadSkillCatalog(layers.skillsDir);
+      if (!catalog.length) return '';
+      const capabilities = (Array.isArray(raw.capabilities) && raw.capabilities.length)
+        ? raw.capabilities
+        : (SKILL_CAPS_BY_SCENE[scene] ?? SKILL_CAPS_CORE);
+      const picked = selectSkills({ scene, capabilities, catalog, config: raw });
+      if (!picked.used?.length) return '';
+      // 观测：选了哪几条、占多少字——回看时不用猜「她今天为什么这么做」。
+      log(`[skill-panel] 场景 ${scene || 'common'} 技能 ${picked.used.length} 条（${picked.chars} 字）：${picked.used.map((u) => u.id).join('、')}`);
+      return picked.text || '';
+    } catch (error) {
+      logThrottled(`skill-panel:${scene}`, 10 * 60_000,
+        `[skill-panel] 技能层失败（${error?.code ?? 'skill.catalog-failed'}）：${error?.message ?? error}`);
+      return '';
+    }
+  }
+
   function roleHintForMode(mode, key = '', personaMode = '', opts = {}) {
     const resolvedMode = personaMode || (personaInjectionMode() === 'split' ? 'tone' : 'full');
     const split = resolvedMode === 'tone';
@@ -11953,8 +12003,10 @@ async function describeImageForModel(buffer, mimeType) {
     // 和记忆卡同归 memory 一档，但**排在记忆卡前面**：这一档被预算压时是从尾部截，
     // 该截掉的是久远记忆，不该先截掉「眼前是谁」。（personCard 自带尾部空行，可直接拼）
     const memoryText = personCardBlockV2(key) + memoryCardPromptBlock(key);
-    const texts = { persona: personaText, misc: miscText, tools: toolsText, memory: memoryText };
-    const joinBlocks = (b) => [b.persona, b.misc, b.tools, b.memory].filter(Boolean).join('\n\n');
+    // [localpatch:skill-catalog] 技能层（叶）：默认关，开了才按「场景 + 能力」选段。
+    const skillsText = skillBlockForScene(sceneId);
+    const texts = { persona: personaText, misc: miscText, skills: skillsText, tools: toolsText, memory: memoryText };
+    const joinBlocks = (b) => [b.persona, b.misc, b.skills, b.tools, b.memory].filter(Boolean).join('\n\n');
     // 开关默认关（不是漏了）：这档的 weight 表是按「人格核心已拆成 ≤3000 字」设计的
     // （见 core/prompt-budget.js:DEFAULT_PROMPT_BLOCKS.persona.max）。现在人格卡还是
     // 整篇 14k 字，直接按默认权重开，会在任意字符处把她的性格砍掉七成——先由 B

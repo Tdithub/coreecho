@@ -37,8 +37,10 @@ assert.match(bridge, /personCard: lastPersonCardStats/, 'lastWakePromptMeta 没�
 assert.match(bridge, /const memoryText = personCardBlockV2\(key\) \+ memoryCardPromptBlock\(key\);/, 'roleHintForMode 没有注入人物卡');
 assert.match(
   bridge,
-  /const joinBlocks = \(b\) => \[b\.persona, b\.misc, b\.tools, b\.memory\]\.filter\(Boolean\)\.join\('\\n\\n'\)/,
-  'roleHintForMode 的四块次序不对（persona→misc→tools→memory；人物卡+记忆卡同归 memory）',
+  // 2026-12-09 [localpatch:skill-catalog]：技能层（叶）插在 misc 之后、tools 之前
+  // （「怎么做」贴着操作性说明，且永远排在 memory 前面——记忆该被截时先截它）。
+  /const joinBlocks = \(b\) => \[b\.persona, b\.misc, b\.skills, b\.tools, b\.memory\]\.filter\(Boolean\)\.join\('\\n\\n'\)/,
+  'roleHintForMode 的块次序不对（persona→misc→skills→tools→memory；人物卡+记忆卡同归 memory）',
 );
 
 // 4) 眼前这个人怎么认：私聊取对方，群聊取最近一条非自己的消息；没 QQ 号就放弃（不猜）。

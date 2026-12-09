@@ -211,6 +211,10 @@ const tests = [
   'test-memory-intent.mjs',
   // [localpatch:skill-panel] 技能板块：开关/场景/能力门槛/预算。
   'test-skill-panel.mjs',
+  // [localpatch:skill-catalog] 技能卡读盘：front-matter/目录/坏文件隔离/与 core 拼接。
+  'test-skill-catalog.mjs',
+  // [localpatch:skill-catalog] 技能层接线：bridge 真的读盘并按场景选段、默认关不读盘。
+  'test-skill-catalog-wiring.mjs',
   // [localpatch:persona-priority] 撞车让路顺序：五轴仲裁（旧人格卡「芯骨叶」接入）。
   'test-persona-priority.mjs',
   // [localpatch:prompt-budget] 注入预算分配：封顶/保底/注水/截断。
