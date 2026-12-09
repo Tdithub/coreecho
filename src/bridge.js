@@ -11959,7 +11959,11 @@ async function describeImageForModel(buffer, mimeType) {
       // （「改名片」聊到名片才出现；没聊到就让位给别人的卡）。取尾部 600 字够了，不必全文。
       const recent = recentChat.get(key) ?? [];
       const context = recent.slice(-8).map((m) => String(m?.text ?? '')).join('\n').slice(-600);
-      const picked = selectSkills({ scene, capabilities, catalog, config: raw, context });
+      // [localpatch:skill-budget-name] 配置里叫 maxTextChars（宿主口径），core 里叫 maxChars。
+      //   名字不同 → 漏映射时 normalizeSkillConfig 会静默回落到默认 1200，
+      //   以为配了 3000 其实一直按 1200 选（真机验证抓到：3000 预算只用了 1193 字）。
+      const panelCfg = { ...raw, maxChars: raw.maxChars ?? raw.maxTextChars };
+      const picked = selectSkills({ scene, capabilities, catalog, config: panelCfg, context });
       if (!picked.used?.length) return '';
       // 观测：选了哪几条、占多少字、哪几条是话题命中——回看时不用猜「她今天为什么这么做」。
       const hit = picked.used.filter((u) => u.hit > 0).map((u) => u.id);

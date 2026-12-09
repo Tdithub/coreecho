@@ -75,6 +75,15 @@ check('角色层交出 skillsDir（读盘入口）', () => {
   assert(/skillsDir:\s*p\.skillsDir/.test(persona), 'activePersonaLayers 没交出 skillsDir');
 });
 
+check('预算口径映射：配置的 maxTextChars 必须传给 core 的 maxChars', () => {
+  // 名字不同是历史（宿主叫 maxTextChars、core 叫 maxChars），裸传 config: raw 会让
+  // normalizeSkillConfig 静默回落 1200 —— 配了 3000 也一直按 1200 选（真机抓到：只用 1193 字）。
+  assert(/maxChars:\s*raw\.maxChars\s*\?\?\s*raw\.maxTextChars/.test(bridge),
+    '没找到 maxChars ← raw.maxChars ?? raw.maxTextChars 的映射');
+  assert(/selectSkills\(\{ scene, capabilities, catalog, config: panelCfg, context \}\)/.test(bridge),
+    'selectSkills 没吃到映射后的 panelCfg');
+});
+
 let failed = 0;
 for (const [name, ok, msg] of cases) {
   if (ok) console.log(`✅ ${name}`);
