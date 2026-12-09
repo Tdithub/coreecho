@@ -222,6 +222,8 @@ const tests = [
   // [localpatch:prompt-budget-wire] 预算接线：bridge 真的调它、默认关时不改输出。
   'test-prompt-budget-wiring.mjs',
   // [localpatch:text-repair] 提示词文本修复：重复压缩/标点折叠/截断。
+  // [localpatch:cases-index] docs/cases 索引守卫：修完 bug 必须登记（README 的规矩）。
+  'cases-index-check.mjs',
   'test-text-repair.mjs',
   // [localpatch:self-memory] 她自己写的记忆层登记 / 归整 / 上限。
   'test-self-memory.mjs',
