@@ -330,3 +330,43 @@ test('退后原因可观测：从没打开过 vs 打开过但冷了', async () =
   assert.equal(m.resolveReviewStage(never, { now: T0 }).reason, 'never-opened-cold');
   assert.equal(m.resolveReviewStage(wasHot, { now: T0 }).reason, 'cold-after-opens', '曾经热过又冷了，原因要能分开');
 });
+
+// ── [localpatch:review-pick] 睡前整理的候选清单：她挑，不是全写 ──
+test('候选清单：只摆今天的事，按 W 降序，归档/旧事不出现', async () => {
+  const m = await import('../src/review-anchor.js');
+  const H = 3_600_000;
+  const DAY = 86_400_000;
+  const now = T0 + 10 * DAY;
+  const card = { records: [
+    { id: 'a', text: '他今天加班到很晚，我有点心疼', weight: 1.8, stage: 'long', lastSeenAt: now - 2 * H },
+    { id: 'b', text: '聊到边界那次', weight: 1.5, stage: 'staging', lastSeenAt: now - 5 * H },
+    { id: 'c', text: '中午吃了麻辣烫', weight: 0.4, stage: 'staging', lastSeenAt: now - 8 * H },
+    { id: 'd', text: '几个月前的旧事', weight: 2.0, stage: 'staging', lastSeenAt: now - 100 * DAY },
+    { id: 'e', text: '已归档的', weight: 0.2, stage: 'archive', lastSeenAt: now - H },
+    { id: 'f', text: '', weight: 1, stage: 'staging', lastSeenAt: now - H },
+  ] };
+  const list = m.reviewCandidates(card, { since: now - DAY, now });
+  assert.deepEqual(list.map((x) => x.id), ['a', 'b', 'c'], 'W 降序；旧事/归档/空文本都不摆');
+  assert.equal(list[0].gist.startsWith('他今天加班'), true);
+  assert.ok(list[0].weight >= list[1].weight);
+  // 限量
+  assert.equal(m.reviewCandidates(card, { since: now - DAY, maxItems: 2 }).length, 2);
+});
+
+test('候选渲染：编号 + 日期；空清单给 empty 而不是空块', async () => {
+  const m = await import('../src/review-anchor.js');
+  const DAY = 86_400_000;
+  const now = T0 + 10 * DAY;
+  const items = [
+    { id: 'a', gist: '他加班到很晚', at: now - 3600_000, weight: 1.8 },
+    { id: 'b', gist: '聊到边界', at: now - 7200_000, weight: 1.5 },
+  ];
+  const r = m.renderReviewCandidates(items);
+  assert.match(r.text, /^1\. 他加班到很晚（\d\d-\d\d）$/m);
+  assert.match(r.text, /^2\. 聊到边界（\d\d-\d\d）$/m);
+  assert.equal(r.empty, false);
+  assert.equal(r.items.length, 2);
+  const empty = m.renderReviewCandidates([]);
+  assert.equal(empty.empty, true);
+  assert.equal(empty.text, '', '空清单不产出空块，由调用方给「今天没什么要留的」');
+});

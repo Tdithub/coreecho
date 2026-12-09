@@ -131,9 +131,23 @@ PC 接线（**关键：认知惯性，只推动不翻盘**）：
 | 5 | 昨天重复 | `repairPromptText` | digest 行拼提示词前过一遍，dropped>0 落日志 |
 | 6 | 收尾判定 | `judgeRest({text, rejectedStreak})` | 替换写死的 300000ms |
 | 7 | 记忆操作意图 | `detectMemoryIntent` | handleReply 里 keep/letgo/盘点 |
-| 8 | 睡前整理 | `review_write` / `review_open`（待建工具） | 睡前那一轮提示她整理，别让摘要替她写 |
+| 8 | 睡前整理 | `review_write` / `review_open` + **`reviewCandidates` / `renderReviewCandidates`** | 睡前那一轮**先摆候选清单让她挑**，再提示整理；别让摘要替她写 |
 
 ---
+
+### 4.1 睡前整理：让她挑，不是全写
+
+```text
+用户要求：一些不怎么重要的事，让她可以选择记和不记。
+
+core 已备好：
+  reviewCandidates(card, { since: 今天0点, now })       → 今天可整理的候选（W降序）
+  renderReviewCandidates(candidates, { maxItems: 12 })  → 渲染「1. xx（12-09）」
+
+流程：摆候选 → 注入睡前话术 → 她挑（挑中的进 memberIds）→ review_write
+不记 ≠ 删除：没挑中的原文仍在记忆卡里按 W/分层正常衰减。
+今天一件都不值得留 → 允许空着，不要报错、不要催她写。
+```
 
 ## 五、这批改动的两个「不要」
 

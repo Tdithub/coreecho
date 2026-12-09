@@ -15,6 +15,8 @@
 //
 // 纯函数零 IO：整理稿正文存在哪（jsonl / md / sqlite）由宿主决定，这里只给结构与判据。
 
+import { stageOf } from './memory-stage.js?rev=20261211-v3';
+
 export const REVIEW_ANCHOR_VERSION = 1;
 
 export const DEFAULT_REVIEW_CONFIG = Object.freeze({
@@ -409,6 +411,64 @@ export function reviewPagesToSchemas(pages = [], { config = {}, now = Date.now()
   }
   out.sort((a, b) => b.weight - a.weight);
   return out;
+}
+
+/**
+ * [localpatch:review-pick] 睡前整理的**候选清单**（2026-12-09 用户提：让她自己挑记不记）。
+ *
+ * 为什么要有：整理不是「把今天全写下来」，是先看一遍、再挑值得留的。
+ * 没有清单，她要么全写（凑数）、要么不知道有什么可写。
+ * 有了清单，她的动作就变成「从这几条里挑」——选择权在她，系统只负责摆出来。
+ *
+ * 清单只是候选：她挑中的通过 review_write 的 memberIds 回传，没挑的就**不记**
+ * （原文仍在记忆卡里按 W/分层正常衰减，不会被删——「不记」不是「删除」）。
+ *
+ * @param {object} card 记忆卡
+ * @param {object} [opts] { since, now, maxItems, maxChars, includeStages }
+ * @returns {Array<{id, at, gist, weight, stage}>} 按 W 降序、其次时间倒序
+ */
+export function reviewCandidates(card, {
+  since = 0, now = Date.now(), maxItems = 40, maxChars = 40,
+  includeStages = ['staging', 'long'],
+} = {}) {
+  const stages = new Set(Array.isArray(includeStages) ? includeStages : ['staging', 'long']);
+  const from = Number(since) || 0;
+  const out = [];
+  for (const rec of card?.records || []) {
+    if (!rec) continue;
+    const at = Number(rec.lastSeenAt) || Date.parse(rec.createdAt ?? '') || 0;
+    if (from > 0 && at && at < from) continue;
+    const stage = stageOf(rec);
+    if (!stages.has(stage)) continue;            // 归档/量子层不摆出来：那些已经不是「今天的事」
+    const text = String(rec.gist ?? rec.text ?? '').trim();
+    if (!text) continue;
+    out.push({
+      id: rec.id ?? '',
+      at,
+      gist: text.length > maxChars ? `${text.slice(0, maxChars - 1)}…` : text,
+      weight: Math.round((Number(rec.weight) || 0) * 100) / 100,
+      stage,
+    });
+  }
+  out.sort((a, b) => (b.weight - a.weight) || (b.at - a.at));
+  return out.slice(0, Math.max(1, Math.floor(Number(maxItems) || 40)));
+}
+
+/**
+ * [localpatch:review-pick] 把候选清单渲染成给她看的一段（带编号与日期，便于她挑）。
+ * 返回 { text, items, chars }；空清单给一句「今天没什么要留的」，而不是空块。
+ */
+export function renderReviewCandidates(candidates = [], { maxItems = 12, now = Date.now() } = {}) {
+  const list = (Array.isArray(candidates) ? candidates : []).slice(0, Math.max(1, Math.floor(Number(maxItems) || 12)));
+  if (!list.length) return { text: '', items: [], chars: 0, empty: true };
+  const lines = list.map((c, i) => {
+    const d = c.at ? new Date(c.at) : null;
+    const p = (n) => String(n).padStart(2, '0');
+    const day = d && !Number.isNaN(d.getTime()) ? `${p(d.getMonth() + 1)}-${p(d.getDate())}` : '';
+    return `${i + 1}. ${c.gist}${day ? `（${day}）` : ''}`;
+  });
+  const text = lines.join('\n');
+  return { text, items: list, chars: text.length, empty: false };
 }
 
 /**
