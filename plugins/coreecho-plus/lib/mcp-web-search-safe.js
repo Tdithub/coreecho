@@ -16,8 +16,8 @@
 // - 搜索结果/抓取结果仅作为“候选解释”，最终是否入库仍由控制台人工确认。
 import path from 'node:path';
 import { appendFileSync, existsSync as fsExistsSync, mkdirSync as fsMkdirSync, readFileSync as fsReadFileSync } from 'node:fs';
-import { safeFetch } from '../../../src/safe-fetch.js?rev=20261209-v7';
-import { webSearch } from './web-search.js?rev=20261209-v7';
+import { safeFetch } from '../../../src/safe-fetch.js?rev=20261209-v8';
+import { webSearch } from './web-search.js?rev=20261209-v8';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';

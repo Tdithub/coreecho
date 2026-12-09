@@ -446,11 +446,21 @@ export function describePerson(p, { ownerUin = '', now = Date.now() } = {}) {
 
 /** 全部档案的一行式清单（relation_get 不带参数时用）。 */
 export function describeRelationsOverview(db, { ownerUin = '' } = {}) {
-  const people = Object.values(db?.people ?? {}).sort((a, b) => (Number(b.tier) || 0) - (Number(a.tier) || 0));
-  const groups = Object.values(db?.groups ?? {}).sort((a, b) => (Number(b.tier) || 0) - (Number(a.tier) || 0));
+  // 档位一律从份数现算，**不信档案里存的 tier 字段**——那个字段是写档案那一刻的快照，
+  // 阈值一变它就过期了（2026-12-09 抬阈值后真机出过：同一个人 describePerson 说「陌生」、
+  // 总览还说「眼熟」，一份档案两种结论）。这里跟 describePerson 保持同一个口径。
+  // 不调 ensurePoints 是因为它会改写 rec（排序比较器里改对象不合适），纯函数算更稳。
+  const tierOf = (rec) => {
+    const pts = Number.isFinite(Number(rec?.points))
+      ? decayedPoints(rec)
+      : RELATION_TIER_THRESHOLDS[Math.max(0, Math.min(4, Number(rec?.tier) || 0))];
+    return effectiveTier(rec, pts);
+  };
+  const people = Object.values(db?.people ?? {}).sort((a, b) => tierOf(b) - tierOf(a));
+  const groups = Object.values(db?.groups ?? {}).sort((a, b) => tierOf(b) - tierOf(a));
   if (!people.length && !groups.length) return '档案还是空的——遇到值得记的人再用 relation_update 记';
   const lines = ['你心里的人际档案：'];
-  for (const p of people) lines.push(`· ${p.name || '（没记名字）'} ${p.uin} · ${tierLabelFor(p.tier, { uin: p.uin, ownerUin })}`);
-  for (const g of groups) lines.push(`· 群 ${g.name || g.uin} · ${tierLabelFor(g.tier, {})}`);
+  for (const p of people) lines.push(`· ${p.name || '（没记名字）'} ${p.uin} · ${tierLabelFor(tierOf(p), { uin: p.uin, ownerUin })}`);
+  for (const g of groups) lines.push(`· 群 ${g.name || g.uin} · ${tierLabelFor(tierOf(g), {})}`);
   return lines.join('\n');
 }

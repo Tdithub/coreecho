@@ -14,7 +14,7 @@
 // 刻意没做的：不给 ε 做「按条数自适应」、不做温度退火、不在这里做最终渲染/排序 ——
 // 抽样只决定「谁进来」，排序与注入格式仍由 recall-rerank / memory-card 负责。
 
-import { textSimilarity } from './associative-network.js?rev=20261209-v7';
+import { textSimilarity } from './associative-network.js?rev=20261209-v8';
 
 /** 熟悉度门槛：低于它的候选池视为「线索没对上」，直接返回空（§7.5，FAM_THETA）。 */
 export const FAM_THETA = 0.3;

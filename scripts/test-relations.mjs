@@ -387,6 +387,29 @@ test('describeRelationsOverview：空档案给出下一步；有人时按档位�
   assert.match(lines[3], /群 台账群 · 熟人/);
 });
 
+test('describeRelationsOverview：档位按份数现算，不信档案里过期的 tier 字段', () => {
+  // 真机事故（2026-12-09 抬阈值后）：Daleth 档案 points=5 但 tier 还留着旧算法写的 1，
+  // describePerson 按份数说「陌生」、总览却照抄 tier 说「眼熟」——一份档案两种结论。
+  // 总览必须和 describePerson 同一口径：份数说了算。
+  const db = {
+    people: { '1574517932': { uin: '1574517932', name: 'Daleth', points: 5, tier: 1 } },
+    groups: {},
+  };
+  const text = describeRelationsOverview(db, {});
+  assert.match(text, /Daleth 1574517932 · 陌生/, `总览该按 5 份判成陌生：${text}`);
+  assert.doesNotMatch(text, /Daleth.*眼熟/);
+  // 同一份档案，两处口径必须对上
+  assert.match(describePerson(db.people['1574517932'], {}), /Daleth（1574517932）· 陌生/);
+});
+
+test('describeRelationsOverview：只读不写（不就地改对象）', () => {
+  // 排序/判档都是在读，不能顺手把 points 补进调用方的对象里（那是写者的活）。
+  const rec = { uin: '1', name: '小五', tier: 2 };
+  const snapshot = JSON.stringify(rec);
+  describeRelationsOverview({ people: { '1': rec }, groups: {} }, {});
+  assert.equal(JSON.stringify(rec), snapshot, '总览不该就地改写档案对象');
+});
+
 test('relationsPathForDir：就是 <角色目录>/relations.json', () => {
   assert.equal(relationsPathForDir('C:\\x\\char-1'), path.join('C:\\x\\char-1', 'relations.json'));
 });
