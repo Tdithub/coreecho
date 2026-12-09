@@ -36,6 +36,17 @@ export const DEFAULT_LIKING_CONFIG = Object.freeze({
   // 真数据上 761 条几乎全是 |效价|≈0.06 的弱信号，分母只有 0.073，于是算出「对主人好感 −0.68」。
   // 只把 max(V⁺,V⁻) ≥ minStrength 的记录算进分母：弱信号不再投票，没方向就是没看法（net=0）。
   minStrength: 0.15,
+  // [localpatch:liking-confidence-shrink] 证据量置信收缩：net × n/(n+k)。
+  // 起因（2026-12-09 实测 1222 条记录 / 73 个好感对象）：net 是加权平均，
+  //   一条 eIntensity=1.0、eValence=∓1 的记忆，均值就直接是 ∓1——一条记忆和三十条记忆权重一样。
+  //   实测 48 个对象（66%）只有 1 条记忆，23 个（32%）的 net 钉死在 ±1.000。
+  //   于是 retrievalFactor = e^(0.3·net) 让这类对象永久偏 1.35× / 0.74×（±35%）。
+  //   「一条证据就该只有一点分量，三十条才该 Solid」——加 count/(count+k) 后：
+  //   单条 -1.000 → -0.250（偏置从 ±35% 收到 ±8%），30 条那条 -0.804 → -0.735（几乎不变）。
+  // 为什么 k=3：n=1 收缩到 0.25、n=3 到 0.5、n=9 到 0.75——两三句可观察的评价才有半信半疑的分量。
+  // 为什么默认开：饱和是 bug 不是偏好；但它确实是行为变更，所以留开关，可随时关回旧口径。
+  confidenceShrink: true,
+  shrinkK: 3,
 });
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -74,6 +85,9 @@ export function normalizeLikingConfig(input) {
     // [localpatch:liking-time-decay] tauLike 钳到正数（要当除数）；decayPositive 只有显式 true 才开。
     tauLike: num(raw.tauLike, d.tauLike, 0.001, 36500),
     decayPositive: raw.decayPositive === true,
+    // [localpatch:liking-confidence-shrink] 只有显式 false 才关（默认开），k 钳到正数（要当分母）。
+    confidenceShrink: raw.confidenceShrink !== false,
+    shrinkK: num(raw.shrinkK, d.shrinkK, 0.001, 100),
   };
 }
 
@@ -113,6 +127,12 @@ export function aggregateValence(records, cfg) {
     ? Number(cfg.tauLike)
     : DEFAULT_LIKING_CONFIG.tauLike;
   const decayPositive = !!(cfg && cfg.decayPositive === true);
+  // [localpatch:liking-confidence-shrink] 证据量置信收缩：net × n/(n+k)，n = 参与投票的记录条数。
+  // 关掉（confidenceShrink=false）时 k 不生效，net 与旧口径逐位一致。
+  const shrinkOn = !(cfg && cfg.confidenceShrink === false);
+  const shrinkK = (cfg && Number.isFinite(Number(cfg.shrinkK)) && Number(cfg.shrinkK) > 0)
+    ? Number(cfg.shrinkK)
+    : DEFAULT_LIKING_CONFIG.shrinkK;
   let wp = 0;
   let wn = 0;
   let sum = 0;
@@ -152,9 +172,14 @@ export function aggregateValence(records, cfg) {
   if (sum <= 0) return { Lp: 0, Ln: 0, net: 0, count: 0, skipped, evidence: [], wp: 0, wn: 0, sum: 0 };
   const Lp = wp / sum;
   const Ln = wn / sum;
-  const net = clamp((Lp - negBias * Ln) / (Lp + Ln + 1e-6), -1, 1);
+  const rawNet = clamp((Lp - negBias * Ln) / (Lp + Ln + 1e-6), -1, 1);
+  // [localpatch:liking-confidence-shrink] 一条证据只能有一点分量：n=1 → ×0.25，n=3 → ×0.5，n→∞ → ×1。
+  const n = evidence.length || 0;
+  const shrink = shrinkOn && n > 0 ? n / (n + shrinkK) : 1;
+  const net = clamp(rawNet * shrink, -1, 1);
   // [localpatch:liking-feedback-trace] 累计量随结果返回：供 applyLikingFeedback 做增量记账。
-  return { Lp, Ln, net, count: evidence.length, skipped, evidence, wp, wn, sum };
+  // netRaw / shrink 一并带出：调参的人要看得出「是他真的这么想，还是证据太少被收着了」。
+  return { Lp, Ln, net, netRaw: rawNet, shrink, count: evidence.length, skipped, evidence, wp, wn, sum };
 }
 
 /**
@@ -178,6 +203,14 @@ export function applyLikingFeedback(before, feedback, cfg) {
     ? Number(cfg.tauLike)
     : DEFAULT_LIKING_CONFIG.tauLike;
   const decayPositive = !!(cfg && cfg.decayPositive === true);
+  // [localpatch:liking-confidence-shrink] 与 aggregateValence 同一口径。
+  // 增量记账（不重扫全表）要收缩「n 条投票」，而 n 在 before 里是累计的——
+  // 谁手里有完整记录就用 before.count 传进来；没有就只按「这次新增的那条」估，
+  // 结果是保守的（收缩得更狠），delta 仍是同号、不会把好人记成坏人。
+  const shrinkOn = !(cfg && cfg.confidenceShrink === false);
+  const shrinkK = (cfg && Number.isFinite(Number(cfg.shrinkK)) && Number(cfg.shrinkK) > 0)
+    ? Number(cfg.shrinkK)
+    : DEFAULT_LIKING_CONFIG.shrinkK;
 
   const w = Number(feedback?.weight) || 0;
   const conf = (feedback?.confidence === undefined || feedback?.confidence === null || feedback?.confidence === '')
@@ -209,14 +242,22 @@ export function applyLikingFeedback(before, feedback, cfg) {
   const wn = (Number(before?.wn) || 0) + contribution.wn;
   const sum = (Number(before?.sum) || 0) + contribution.c;
   const beforeNet = clamp(Number(before?.net) || 0, -1, 1);
-  let after = { Lp: 0, Ln: 0, net: 0 };
+  // [localpatch:liking-confidence-shrink] 证据条数：before.count 优先（完整记录），
+  // 否则按「历史里这条反馈之外还有没有投票」估 1：b.sum > 0 说明 before 里至少有一条投过票。
+  const beforeCount = Number.isFinite(Number(before?.count))
+    ? Math.max(0, Number(before.count))
+    : ((Number(before?.sum) || 0) > 0 ? 1 : 0);
+  const nAfter = beforeCount + (contribution.voted ? 1 : 0);
+  const shrinkAfter = shrinkOn && nAfter > 0 ? nAfter / (nAfter + shrinkK) : 1;
+  let after = { Lp: 0, Ln: 0, net: 0, netRaw: 0 };
   if (sum > 0) {
     const Lp = wp / sum;
     const Ln = wn / sum;
-    after = { Lp, Ln, net: clamp((Lp - negBias * Ln) / (Lp + Ln + 1e-6), -1, 1) };
+    const rawNet = clamp((Lp - negBias * Ln) / (Lp + Ln + 1e-6), -1, 1);
+    after = { Lp, Ln, net: clamp(rawNet * shrinkAfter, -1, 1), netRaw: rawNet };
   }
   const delta = Math.round((after.net - beforeNet) * 1000) / 1000;
-  return { before: beforeNet, after: after.net, delta, contribution };
+  return { before: beforeNet, after: after.net, delta, contribution, shrink: shrinkAfter, count: nAfter };
 }
 
 // 对单个 target 的好感。

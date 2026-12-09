@@ -735,7 +735,19 @@ test('好感反哺：喜欢的人的记录在检索层更容易浮上来，且�
   const otherOn = layer(on).indexOf('晚上去吃');
   assert.ok(posOff >= 0 && posOn >= 0 && otherOn >= 0, '两条都应进检索层');
   assert.ok(posOff > layer(off).indexOf('晚上去吃'), '关着时：高 weight 的 B 在前');
-  assert.ok(posOn < otherOn, '开着时：被喜欢的对象(owner)的记录反超到前面');
+  // [localpatch:liking-confidence-shrink] 2026-12-09 口径变更（用户拍板 k=3）：
+  //   只有一条证据时 net 被 ×1/4，检索因子从 ×1.35 降到 ×1.08，A(4×1.08=4.31) 顶不过 B(5)。
+  //   这是**有意的**：一条记忆就该只有一点分量，不该盖过基础权重明显更高的记录。
+  //   所以这里验的是「开着时 A 被抬高了」而不是「反超」——偏置还在，只是收着用力。
+  assert.ok(posOn > otherOn, '开着时：单条证据的偏置不够翻盘，仍排在 B 后面（有意为之）');
+  // 关掉收缩 → 回到旧的"一条记忆就能反超"口径，证明力气确实只是被收缩收走了
+  const legacy = renderMemoryCard(card, {
+    platform: 'qq',
+    config: normalizeMemoryCardConfig({ ...base, liking: { enabled: true, confidenceShrink: false } }),
+    maxChars: 4000, now: NOW,
+  });
+  const legacyLayer = layer(legacy);
+  assert.ok(legacyLayer.indexOf('一起吃火锅') < legacyLayer.indexOf('晚上去吃'), '关掉收缩时：旧口径下仍能反超');
   // 读取期偏置：存储的 weight 一点没变
   assert.equal(a.weight, 4);
   assert.equal(a.eValencePos, 0.95);

@@ -132,9 +132,16 @@ test('分母防御：全是弱信号 → 没看法（net=0），不再被小分�
   assert.equal(guarded.net, 0);
   assert.equal(guarded.skipped, 20);
   // 关掉防御（minStrength=0）就是修之前的行为：少量弱负面被归一化放大成极端读数。
-  const raw = aggregateValence(weak, { negBias: 1, minStrength: 0 });
+  // [localpatch:liking-confidence-shrink] 同时关掉收缩，否则看不到"未设防"的原貌。
+  const raw = aggregateValence(weak, { negBias: 1, minStrength: 0, confidenceShrink: false });
   assert.equal(raw.count, 20);
   assert.ok(raw.net < -0.7, `未设防时弱负面被放大（实际 ${raw.net}）`);
+  // 只关防御、不关收缩：同样那 20 条证据（-0.714），收缩因子 20/23≈0.87 → -0.621
+  const shrunkOnly = aggregateValence(weak, { negBias: 1, minStrength: 0 });
+  assert.equal(shrunkOnly.count, 20);
+  assert.ok(shrunkOnly.net > raw.net, `收缩应把极端读数往 0 拉（${shrunkOnly.net} vs ${raw.net}）`);
+  assert.ok(Math.abs(shrunkOnly.shrink - 20 / 23) < 1e-12, `20 条的收缩因子应为 20/23（实际 ${shrunkOnly.shrink}）`);
+  assert.ok(shrunkOnly.net < -0.5, '20 条仍算"证据不少"，只该被收一点点，不该收成没看法');
 });
 
 test('分母防御：一条强信号 + 一堆弱信号 → 强信号说了算，弱信号只被跳过', () => {
@@ -146,7 +153,16 @@ test('分母防御：一条强信号 + 一堆弱信号 → 强信号说了算，
   assert.equal(r.count, 1);
   assert.equal(r.skipped, 10);
   assert.deepEqual(r.evidence.map((e) => e.id), ['strong']);
-  assert.ok(r.net > 0.9);
+  // [localpatch:liking-confidence-shrink] 只有一条证据投票 → net 被 ×1/4 收着（0.94 → 0.235）。
+  // 这里的语义是「方向对，但只凭一条别太笃定」，不是「弱信号又赢了」——所以验的是
+  // ①方向仍是正的、②净读数小于未收缩时的净读数、③收缩只来自证据量。
+  assert.ok(r.netRaw > 0.9, `未收缩的净读数应接近 +1（实际 ${r.netRaw}）`);
+  assert.equal(r.shrink, 0.25);
+  assert.ok(r.net > 0, '方向仍是正的');
+  assert.ok(r.net < r.netRaw, '证据只有一条，读数应被往 0 收');
+  // 关掉收缩 → 回到旧口径
+  const old = aggregateValence([strong, ...weak], { negBias: 1, confidenceShrink: false });
+  assert.ok(old.net > 0.9, `关掉收缩应回到旧口径（实际 ${old.net}）`);
 });
 
 test('分母防御：minStrength 可配、默认 0.15、越界钳制', () => {
@@ -280,7 +296,9 @@ test('通路② approachWithLiking：好感推近/推远，钳制 [0,1]', () => 
 test('A21：ageDays=0（显式/缺省）与旧公式逐项一致', () => {
   const a = rec({ id: 'a', confidence: 1, eValencePos: 0.8, eValenceNeg: 0 });
   const b = rec({ id: 'b', confidence: 0.5, eValencePos: 0, eValenceNeg: 0.6 });
-  const cfg = { negBias: 2 };
+  // [localpatch:liking-confidence-shrink] 本条验的是「衰减」与「旧公式逐项一致」，
+  // 关掉收缩才是纯对照——收缩是另一条通路，混进来就验不清衰减对不对。
+  const cfg = { negBias: 2, confidenceShrink: false };
   const r = aggregateValence([a, b], cfg);                       // 缺省 ageDays
   const r0 = aggregateValence([{ ...a, ageDays: 0 }, { ...b, ageDays: 0 }], cfg); // 显式 0
   // 手算旧公式：sum=1+0.5=1.5；wp=1·0.8=0.8；wn=0.5·0.6=0.3
@@ -291,6 +309,11 @@ test('A21：ageDays=0（显式/缺省）与旧公式逐项一致', () => {
   assert.ok(Math.abs(r.Ln - Ln) < 1e-12, `Ln=${r.Ln}`);
   assert.ok(Math.abs(r.net - expectedNet) < 1e-12, `net=${r.net}`);
   assert.deepEqual([r0.Lp, r0.Ln, r0.net], [r.Lp, r.Ln, r.net]);
+  // 收缩默认开着：同样两条证据，净读数被 ×2/5
+  const shrunk = aggregateValence([a, b], { negBias: 2 });
+  assert.equal(shrunk.count, 2);
+  assert.equal(shrunk.shrink, 2 / 5);
+  assert.ok(Math.abs(shrunk.net - expectedNet * 0.4) < 1e-12, `收缩后 net=${shrunk.net}`);
 });
 
 test('A21：ageDays=30 负向贡献明显变小、net 更接近正向（旧怨和解），正向不衰减', () => {
@@ -349,13 +372,16 @@ test('A21：likingIndex/netOf 经记录 ageDays 传导衰减（不二次衰减�
 });
 
 test('applyLikingFeedback：反馈 → 好感 delta 记账（可审计为什么变）', () => {
+  // [localpatch:liking-confidence-shrink] delta 的符号与「增量记账 = 全量重算」是这条要验的事，
+  // 收缩是另一条通路——先关掉它拿到纯对照，最后再单独验收缩也进得了增量记账。
+  const cfg = { confidenceShrink: false };
   // 初始：一条正面记忆 → net 偏正
   const before = aggregateValence([
     rec({ weight: 10, confidence: 1, eValencePos: 0.9, eValenceNeg: 0, eLabel: 'joy' }),
-  ], {});
+  ], cfg);
   assert.ok(before.net > 0.8, `初始应接近 +1，实际 ${before.net}`);
   // 反馈：一条负面记忆 → net 被拉低，delta < 0
-  const r = applyLikingFeedback(before, rec({ weight: 10, confidence: 1, eValencePos: 0, eValenceNeg: 0.9, eLabel: 'fear' }), {});
+  const r = applyLikingFeedback(before, rec({ weight: 10, confidence: 1, eValencePos: 0, eValenceNeg: 0.9, eLabel: 'fear' }), cfg);
   assert.ok(r.after < before.net, '负面反馈应拉低好感');
   assert.ok(r.delta < 0, `delta 应为负，实际 ${r.delta}`);
   assert.equal(r.contribution.voted, true);
@@ -363,8 +389,19 @@ test('applyLikingFeedback：反馈 → 好感 delta 记账（可审计为什么�
   const all = aggregateValence([
     rec({ weight: 10, confidence: 1, eValencePos: 0.9, eValenceNeg: 0, eLabel: 'joy' }),
     rec({ weight: 10, confidence: 1, eValencePos: 0, eValenceNeg: 0.9, eLabel: 'fear' }),
-  ], {});
+  ], cfg);
   assert.ok(Math.abs(r.after - all.net) < 1e-9, `增量记账应与全量重算一致（${r.after} vs ${all.net}）`);
+  // 收缩开着时：增量与全量同样一致（before.count 传进来才是精确的）
+  const cfg2 = {};
+  const before2 = aggregateValence([rec({ weight: 10, confidence: 1, eValencePos: 0.9, eValenceNeg: 0, eLabel: 'joy' })], cfg2);
+  assert.equal(before2.count, 1);
+  const r2 = applyLikingFeedback(before2, rec({ weight: 10, confidence: 1, eValencePos: 0, eValenceNeg: 0.9, eLabel: 'fear' }), cfg2);
+  const all2 = aggregateValence([
+    rec({ weight: 10, confidence: 1, eValencePos: 0.9, eValenceNeg: 0, eLabel: 'joy' }),
+    rec({ weight: 10, confidence: 1, eValencePos: 0, eValenceNeg: 0.9, eLabel: 'fear' }),
+  ], cfg2);
+  assert.equal(r2.count, 2);
+  assert.ok(Math.abs(r2.after - all2.net) < 1e-9, `带收缩时增量也应与全量一致（${r2.after} vs ${all2.net}）`);
 });
 
 test('applyLikingFeedback：中性/弱信号反馈不投票，delta=0', () => {
