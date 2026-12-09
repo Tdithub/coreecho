@@ -337,9 +337,13 @@ test('relationSlotOf：全档位输出稳定可读（真机三例的形状）', 
   assert.equal(stranger.line, '这个人：没有打过交道的记录');
 });
 
-test('档位标签/提示语与 src/relations.js 同源（防第四份定义漂移）', async () => {
+test('档位标签/提示语/门槛只有 core 一份，src/relations.js 只转出不另抄', async () => {
   const rel = await import('../src/relations.js');
-  assert.deepEqual([...RELATION_TIER_LABELS], rel.RELATION_TIER_LABELS);
-  assert.deepEqual([...RELATION_TIER_HINTS], rel.RELATION_TIER_HINTS);
-  assert.deepEqual([...RELATION_POINTS_THRESHOLDS], rel.RELATION_TIER_THRESHOLDS);
+  // [localpatch:tier-single-source] 以前这里比的是「两份各自写的数组内容相等」——
+  // 那种断言能过，却拦不住 2026-12-09 那次漏改（core-line.js 的第四份根本没进这条断言）。
+  // 现在 relations.js 直接 re-export core 的常量，所以断言改成**同一对象**：
+  // 一旦有人又在 relations.js 里写一份字面量，这里立刻红。
+  assert.equal(rel.RELATION_TIER_LABELS, RELATION_TIER_LABELS, '标签必须是同一个数组对象（re-export，不是复制）');
+  assert.equal(rel.RELATION_TIER_HINTS, RELATION_TIER_HINTS, '提示语必须是同一个数组对象');
+  assert.equal(rel.RELATION_TIER_THRESHOLDS, RELATION_POINTS_THRESHOLDS, '门槛必须是同一个数组对象');
 });

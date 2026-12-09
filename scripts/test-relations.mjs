@@ -483,3 +483,20 @@ test('[tool-doc] 文案里的档位数字和 tierFromPoints 的推导必须自�
     }
   }
 });
+
+test('[tier-single-source] MCP 里 relation_update 的兜底文案不许写死档位数字', () => {
+  // [localpatch:tier-single-source] 那份兜底文案以前手写过 3/8/15/25，又改成 5/12/22/40，
+  // 再改成 12/30/55/100——每次都靠人记得改。现在一律不写数字，这条测试钉死这个约定：
+  // 兜底里出现「眼熟 数字」这种配对就是漂移，红。
+  const src = fs.readFileSync(path.join(import.meta.dirname, 'qq-image-mcp', 'server.mjs'), 'utf8');
+  const m = src.match(/name:\s*'relation_update',[\s\S]{0,1600}?description:\s*'([^']*)'/);
+  assert.ok(m, '没找到 relation_update 的兜底 description');
+  const desc = m[1];
+  for (let i = 1; i < RELATION_TIER_LABELS.length; i += 1) {
+    const label = RELATION_TIER_LABELS[i];
+    assert.ok(
+      !new RegExp(label + '\\s*\\d').test(desc),
+      `兜底文案里不该出现「${label} <数字>」——数字由 relationToolDoc() 现算：${desc}`,
+    );
+  }
+});

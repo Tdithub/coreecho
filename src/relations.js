@@ -16,23 +16,27 @@
 //   3. 任何失败都抛错或写进 `warnings`，**不静默吞掉**（AGENTS.md §1.7）。
 import fs from 'node:fs';
 import path from 'node:path';
+// [localpatch:tier-single-source] 档位这件事（标签 / 提示语 / 份数门槛）的真源在
+// core/support/venue-gate.js，**本文件不再自己写一份**。以前这里和 venue-gate 各抄一份、
+// 靠测试钉住相等；可 2026-12-09 抬阈值时还是漏了 core-line.js 那第四份（见下），
+// 证明「多份 + 断言」拦不住人。现在改成单向依赖：core 定义，src 只读。
+// 依赖方向是安全的——core 从不 import src（全仓 0 处），src 引 core 有 51 处。
+import {
+  RELATION_POINTS_THRESHOLDS as RELATION_TIER_THRESHOLDS,
+  RELATION_TIER_LABELS,
+  RELATION_TIER_HINTS,
+} from '../core/support/venue-gate.js?rev=20261210-v1';
 
-export const RELATION_TIER_LABELS = ['陌生', '眼熟', '熟人', '亲近', '自己人'];
-export const RELATION_TIER_HINTS = [
-  '客气、不主动、只答不问',
-  '会接梗、偶尔反问一句',
-  '开始叫名字、记得上次聊的事',
-  '嘴硬心软、会主动分享',
-  '会松懈、露出小女孩那一面；娇还是会撒，傲娇也还在',
-];
-// 好感用「份数」累计，档位由份数推导。
+export { RELATION_TIER_THRESHOLDS, RELATION_TIER_LABELS, RELATION_TIER_HINTS };
+
+// 好感用「份数」累计，档位由份数推导。门槛值见 core/support/venue-gate.js 的
+// RELATION_POINTS_THRESHOLDS（本文件第 24-30 行以 RELATION_TIER_THRESHOLDS 之名转出）。
 //
 // 2026-12-09 调过一次：原来 [0,5,12,22,40]，主人觉得「40 份到自己是太容易了」，
 // 自己人抬到 100，其余按 2.5 倍同比放大取整后微调到整十附近 → [0,12,30,55,100]。
 // **不做旧数据缩放**：门槛提高了，现有档案就按新标准重算，该掉档就掉档——
 // 那才是「提高门槛」的本意，偷偷把份数乘上去等于没提。主人走 isOwner 特判恒为自己人，
 // 不受影响。
-export const RELATION_TIER_THRESHOLDS = [0, 12, 30, 55, 100]; // 陌生 / 眼熟 / 熟人 / 亲近 / 自己人
 export const RELATION_SELF_TIER = 4;
 export const RELATION_CHAT_MIN_GAP_MS = 4 * 3600 * 1000; // 同一个人的 chat 加分至少隔 4 小时
 export const RELATION_EVENT_POINTS = { helped: 3, tender: 2, chat: 1, miss: -1, hurt: -3, boundary: -5, overset: 0 };

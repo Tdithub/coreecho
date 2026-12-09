@@ -50,7 +50,18 @@ export function createCoreLine(deps = {}) {
     //   刻意做成可选依赖（不给就不记 pool 字段）——harness 里没注入时行为必须退回旧样，
     //   否则一个观测字段能把整条唤醒链路带崩。
     tierRecordFilter,
+    // [localpatch:tier-single-source] core 的档位口径（core/support/venue-gate.js 导出）。
+    //   core 从不 import src（全仓 0 处），所以门槛只能由 bridge.js 注入进来；
+    //   本模块零 import 的约束见文件头。按本文件一贯的约定，**缺了就是 TypeError**——
+    //   宁可构造时报错，也不能悄悄按 0 档算（那会让私密记录对所有人可见）。
+    relationTierOfPoints,
   } = deps;
+
+  if (typeof relationTierOfPoints !== 'function') {
+    throw new TypeError('createCoreLine: deps.relationTierOfPoints 必须是函数（传 core/support/venue-gate.js 的导出）');
+  }
+  // 最高档下标是结构常量（五档里的第 5 个），不跟着门槛变，不算副本，所以本模块自己写。
+  const SELF_TIER = 4;
 
   // [localpatch:core-tier-shadow] 阈值影子：tier.activeMinW 换一个值，池子会多/少几条？
   //   2026-12-06 的一年压测给出静态分布（0.5→6.3%、0.4→15.3%），但那是仿真语料；
@@ -158,14 +169,15 @@ let reactivationLoggedAt = 0;
         const rec = relDb && focus && relDb.people ? relDb.people[focus.uin] : null;
         if (rec) {
           const pts = Number(rec.points) || 0;
-          // 这里是**第四份**档位门槛副本，以前就这么写死的。2026-12-09 抬阈值
-          // ([0,5,12,22,40] → [0,12,30,55,100]) 时它被漏掉过：人格卡、工具描述、
-          // venue-gate 全改了，唯独终端收到的 relation 还是按旧门槛算的，
-          // 于是「私密记录在低好感者面前可见性」用的还是旧档位。跟着改，别再漂。
-          const TH = [0, 12, 30, 55, 100];
-          let tier = 0;
-          for (let i = 0; i < TH.length; i++) if (pts >= TH[i]) tier = i;
-          relation = tier >= 4 && !rec.ownerApproved ? 3 : tier;
+          // [localpatch:tier-single-source] 这里曾经是**第四份**档位门槛副本（写死的 TH 数组）。
+          // 2026-12-09 抬阈值时它被漏掉过：人格卡、工具描述、venue-gate 全改了，
+          // 唯独终端收到的 relation 还按旧门槛算。现在不再自己算——用 core 的唯一口径
+          // relationTierOfPoints，依赖由 bridge.js 注入（本模块零 import 的约束见文件头，
+          // 所以不能直接 import core）。
+          const tier = relationTierOfPoints(pts);
+          relation = tier >= SELF_TIER && !rec.ownerApproved
+            ? SELF_TIER - 1
+            : tier;
         }
       } catch {}
       const out = queryCore({

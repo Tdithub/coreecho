@@ -8,6 +8,9 @@ import path from 'node:path';
 import { createCoreLine, CORE_LINE_VERSION } from '../src/bridge/core-line.js';
 import { tierRecordFilter } from '../src/memory-orchestration.js';
 import { DEFAULT_TIER_CONFIG } from '../src/memory-tier.js';
+// [localpatch:tier-single-source] 档位口径的真源。以前 core-line 自己写死门槛数组，
+// 抬阈值时漏改过一次；现在它只拿着注入进来的这个函数算，测试也就拿同一个来对账。
+import { relationTierOfPoints, RELATION_POINTS_THRESHOLDS } from '../src/venue-gate.js';
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'core-line-')); }
 
@@ -29,6 +32,8 @@ function makeDeps(overrides = {}) {
     queryCore: (env) => { calls.query.push(env); return { decision: '趋近', affect: { tone: 'warm' } }; },
     coreShadowRecord: (rec) => { calls.shadow.push(rec); return { v: 2, ...rec }; },
     corePromptBlock: (out, opt) => { calls.prompt.push({ out, opt }); return '【判断倾向】趋近'; },
+    // [localpatch:tier-single-source] core-line 不再自己算档位，靠注入。
+    relationTierOfPoints,
     ...overrides,
   };
   return { deps, calls, setSettings: (s) => { settings = s; } };
@@ -161,6 +166,54 @@ test('好感档位阈值 + 自己人未批准压到亲近(3)', () => {
   calls.query.length = 0;
   corePromptLine('private:999', 'hi', {});
   assert.equal(calls.query[0].context.relation, 2);
+});
+
+test('[tier-single-source] 缺 relationTierOfPoints 必须构造期 TypeError（不静默按 0 档算）', () => {
+  // 静默退回 0 档的后果：私密记录对所有人可见。宁可早炸。
+  const { deps } = makeDeps();
+  delete deps.relationTierOfPoints;
+  assert.throws(() => createCoreLine(deps), /relationTierOfPoints/);
+  // 传了但不是函数，同样要炸
+  const bad = makeDeps({ relationTierOfPoints: 'nope' });
+  assert.throws(() => createCoreLine(bad.deps), /relationTierOfPoints/);
+});
+
+test('[tier-single-source] 档位真的来自注入的函数，不是本地另写一份', () => {
+  // 换一个「全都算成 1 档」的假口径：如果 core-line 还偷偷自己算，这个测试会红。
+  const fakeTier = () => 1;
+  const { deps, calls, setSettings } = makeDeps({ relationTierOfPoints: fakeTier });
+  deps.personRelations = () => ({ people: { '999': { points: 999, ownerApproved: true } } });
+  deps.personFocusV2 = () => ({ uin: '999' });
+  setSettings({ memoryCard: { core: { shadow: true } } });
+  const { corePromptLine } = createCoreLine(deps);
+  corePromptLine('private:999', 'hi', {});
+  assert.equal(calls.query[0].context.relation, 1, '注入口径说了算，999 份也得是 1 档');
+});
+
+test('[tier-single-source] 每档边界都跟 core 的 RELATION_POINTS_THRESHOLDS 对得上', () => {
+  // 注意：createCoreLine 在**构造时**就把 personRelations 解构成闭包了，之后再改
+  // deps.personRelations 不会生效——所以这里改的是闭包里的可变变量。
+  let people = { '999': { points: 0, ownerApproved: true } };
+  const { deps, calls, setSettings } = makeDeps({
+    personRelations: () => ({ people }),
+    personFocusV2: () => ({ uin: '999' }),
+  });
+  setSettings({ memoryCard: { core: { shadow: true } } });
+  const { corePromptLine } = createCoreLine(deps);
+  RELATION_POINTS_THRESHOLDS.forEach((th, tier) => {
+    // 自己人不批准会被压一档，所以这里统一给 ownerApproved，专测「份数→档位」本身
+    people = { '999': { points: th, ownerApproved: true } };
+    calls.query.length = 0;
+    corePromptLine('private:999', 'hi', {});
+    assert.equal(calls.query[0].context.relation, tier, `${th} 份应为 ${tier} 档`);
+    // 差一份就该退回上一档（tier 0 没有上一档）
+    if (tier > 0) {
+      people = { '999': { points: th - 1, ownerApproved: true } };
+      calls.query.length = 0;
+      corePromptLine('private:999', 'hi', {});
+      assert.equal(calls.query[0].context.relation, tier - 1, `${th - 1} 份还不该是 ${tier} 档`);
+    }
+  });
 });
 
 test('失败返回空 + 60 秒节流（不刷日志、不崩链路）', () => {
