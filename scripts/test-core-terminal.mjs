@@ -263,7 +263,7 @@ test('[core-evidence-gate] 召回得到旧事但没情绪分量 → 观望 + 注
   assert.equal(out.decision, '观望');
   const block = corePromptBlock(out);
   assert.ok(block.includes('没带上情绪分量'), block);
-  assert.ok(!block.includes('趋近'), '无证据不得出现「趋近」');
+  assert.ok(!/想靠近|想退一步/.test(block), '无证据不得出现任何倾向语');
   assert.ok(!block.includes('趋近度'), '无证据不写趋近度数字');
 });
 
@@ -275,7 +275,7 @@ test('[core-evidence-gate] 没召回 → 注入块说「没浮上来旧事」，
   });
   const block = corePromptBlock(out);
   assert.ok(block.includes('没浮上来旧事'), block);
-  assert.ok(!block.includes('趋近'), '无证据不得出现「趋近」');
+  assert.ok(!/想靠近|想退一步/.test(block), '无证据不得出现任何倾向语');
 });
 
 test('[core-evidence-gate] 有情绪证据时照旧写数字行（不误伤真倾向）', () => {
@@ -291,7 +291,9 @@ test('[core-evidence-gate] 有情绪证据时照旧写数字行（不误伤真�
   assert.ok(out.affectMass > 0.9, `affectMass=${out.affectMass}`);
   assert.equal(out.decision, '趋近');
   const block = corePromptBlock(out);
-  assert.ok(block.includes('趋近度') && block.includes('趋近'), block);
+  // [localpatch:first-person-stance] 数字不再进句子（仪表归 trace），改钉第一人称 + 立场
+  assert.ok(block.includes('我') && block.includes('靠近'), block);
+  assert.equal(block.includes('趋近度'), false, '数字不再进提示词');
 });
 
 test('queryCore liking = 面向对象的效价聚合（owner/群友分开）', () => {
@@ -417,8 +419,8 @@ test('composeInnerStance：三行打脸根除，矛盾讲明白不掩盖', () =>
   const f1 = composeInnerStance({ decision: '回避', prediction: { approach: 0.3, I: 0.4 }, liking: [{ target: 'owner', net: 0.6 }], meta: { who: 'owner' }, conclusion: { direction: '正面' } });
   assert.equal(f1.stance, '回避');
   assert.equal(f1.conflict, 'liking');
-  assert.ok(f1.text.includes('心里对你是亲近的'), '矛盾注解讲明白');
-  assert.ok(f1.text.includes('想退一步'), '主语义是 decision');
+  assert.ok(f1.text.includes('心里其实是亲近的'), '矛盾注解讲明白（第一人称）');
+  assert.ok(f1.text.includes('我想退一步'), '主语义是 decision（第一人称）');
 
   // 用例 2：偏趋近 + 心里别扭 → 「虽然有点别扭还是想靠近」
   const f2 = composeInnerStance({ decision: '趋近', prediction: { approach: 0.7, I: 0.3 }, liking: [{ target: 'owner', net: -0.5 }], meta: { who: 'owner' } });
@@ -429,7 +431,7 @@ test('composeInnerStance：三行打脸根除，矛盾讲明白不掩盖', () =>
   // 用例 3（她说最离谱的）：认知结论与倾向矛盾 → conclusion 注解
   const f3 = composeInnerStance({ decision: '趋近', prediction: { approach: 0.6, I: 0.5 }, liking: [], meta: { who: 'owner' }, conclusion: { direction: '负面' } });
   assert.equal(f3.conflict, 'conclusion');
-  assert.ok(f3.text.includes('想到的事有点负面'));
+  assert.ok(f3.text.includes('想到的事不太舒服'));
 
   // 用例 4：全一致 → 一句话直说，无矛盾注解
   const f4 = composeInnerStance({ decision: '趋近', prediction: { approach: 0.8, I: 0.6 }, liking: [{ target: 'owner', net: 0.7 }], meta: { who: 'owner' }, conclusion: { direction: '正面' } });
@@ -450,8 +452,8 @@ test('composeInnerStance：三行打脸根除，矛盾讲明白不掩盖', () =>
     memories: [], schemas: [],
   });
   assert.equal(block.includes('心里的账'), false, '独立账行没了');
-  assert.match(block, /【心里的倾向】对着眼前这个人，你偏「回避」/);
-  assert.match(block, /心里对你是亲近的/);
+  assert.match(block, /【心里的倾向】对着眼前这个人，我想退一步/);
+  assert.match(block, /心里其实是亲近的/);
 });
 
 test('queryCore 透传 meta.who（好感绑定用的对象键）', () => {

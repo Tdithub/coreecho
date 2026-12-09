@@ -38,11 +38,15 @@ const rich = corePromptBlock({
   liking: [{ target: '10001', net: 0.4, count: 3 }],
 });
 assert.ok(rich.startsWith('\n\n'), '引导块以空行开头（跟 affectLine 一致）');
-assert.ok(rich.includes('【心里的倾向】') && rich.includes('趋近'), '带决策倾向');
+// [localpatch:first-person-stance] 2026-12-09：渲染句改第一人称（想靠近/想退一步），
+// 「趋近」这个规范词只留在 out.decision / stance 字段里，不再出现在提示词文本中。
+assert.ok(rich.includes('【心里的倾向】') && rich.includes('想靠近'), '带决策倾向（第一人称）');
 assert.ok(rich.includes('【跟着浮上来的】'), '带浮上来的旧事');
 assert.ok(rich.includes('（暖）') && rich.includes('（刺）'), '旧事带情绪正负标记');
-assert.ok(rich.includes('不是必须照做'), '明确声明是倾向不是命令（数据是引导不是锁）');
-assert.ok(rich.includes('别念出来'), '明确不要念出来');
+// [localpatch:first-person-stance] 2026-12-09：导演式指示「判断用/不是必须照做/别念出来」
+// 换成她自己的注脚「心里的事，不用说出口」——功能（别念出来）保留，语气归她。
+assert.ok(rich.includes('不用说出口'), '保留「别念出来」的功能，但改成她自己的注脚');
+assert.equal(rich.includes('不是必须照做'), false, '导演式指示已退役');
 
 // [core-evidence-gate] 零证据的两种措辞：没召回 / 召回到了但没情绪分量。都不能出现「趋近」。
 const noneRecalled = corePromptBlock({
@@ -54,7 +58,7 @@ const noneRecalled = corePromptBlock({
   memories: [],
 });
 assert.ok(noneRecalled.includes('没浮上来旧事'), '没召回时的措辞');
-assert.ok(!noneRecalled.includes('趋近'), '零证据不得出现「趋近」');
+assert.ok(!/想靠近|想退一步/.test(noneRecalled), '零证据不得出现任何倾向语');
 assert.ok(!noneRecalled.includes('趋近度'), '零证据不写趋近度数字');
 
 const recalledNoAffect = corePromptBlock({
@@ -67,11 +71,14 @@ const recalledNoAffect = corePromptBlock({
 });
 assert.ok(recalledNoAffect.includes('没带上情绪分量'), '有召回但没情绪时的措辞');
 assert.ok(recalledNoAffect.includes('【跟着浮上来的】'), '旧事照旧浮上来（不许撒谎说没想起）');
-assert.ok(!recalledNoAffect.includes('趋近'), '零情绪分量不得出现「趋近」');
+assert.ok(!/想靠近|想退一步/.test(recalledNoAffect), '零情绪分量不得出现任何倾向语');
 
 // 字段缺失（老宿主 / 仅字面 prediction）→ 按 v5 原样渲染，保持向后兼容
 const legacy = corePromptBlock({ meta: { enabled: true }, decision: '趋近', prediction: { approach: 0.6, I: 0.4 } });
-assert.ok(legacy.includes('趋近度 0.6'), '缺 evidenceCount 时维持旧渲染');
+// [localpatch:first-person-stance] 字段缺失时照旧渲染（向后兼容）——但同样走第一人称，
+// 不再吐「趋近度」数字（数字归 trace，不进提示词）。
+assert.ok(legacy.includes('想靠近'), '缺 evidenceCount 时仍渲染倾向（第一人称）');
+assert.equal(legacy.includes('趋近度'), false, '数字不进提示词');
 
 // maxChars 截断
 const clipped = corePromptBlock({
@@ -169,7 +176,9 @@ assert.ok(!onEmpty.includes('【心里的倾向】'), '只开总开关、子引�
 const on = await wakeWithCore({ enabled: true, predict: true, liking: true, venueGate: true });
 assert.ok(on.length > 0, '开启配置后唤醒提示仍能正常生成');
 assert.ok(on.includes('【心里的倾向】'), '开总开关后 CORE 块必须出现在唤醒提示词里');
-assert.ok(on.includes('不是必须照做'), 'CORE 块要带「判断用不是命令」的边界声明');
+// [localpatch:first-person-stance] 边界声明改成她自己的注脚：功能是「别念出来」，
+// 语气从「导演指示」变成「她心里的一句」。
+assert.ok(on.includes('不用说出口'), 'CORE 块保留边界声明（别念出来），语气归她');
 assert.ok(!on.includes('undefined'), '接线不得把 undefined 拼进提示词');
 
 // ── 4. shadow 模式：只记不注入 ─────────────────────────────────────────────
