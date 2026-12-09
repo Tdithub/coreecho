@@ -2,6 +2,8 @@
 // 用例直接取真机注入里那行坏掉的【昨天】。
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   isNearDuplicate, tidyPunctuation, compactRepetition, repairPromptText,
 } from '../src/text-repair.js';
@@ -62,4 +64,23 @@ test('空输入不炸', () => {
   assert.deepEqual(compactRepetition(''), { text: '', dropped: 0, segments: 0 });
   assert.equal(repairPromptText('').text, '');
   assert.equal(compactRepetition(null).text, '');
+});
+
+// [localpatch:text-repair] 接线断言（2026-12-09）：这个模块曾经「实现好了但没人调」——
+// core 有判据、有单测，src 里却一次都没调用，坏文本照样进提示词。单测全绿也发现不了这种事，
+// 所以这里直接盯桥接源码：必须 import 它，且【昨天】那行必须过它。
+test('接线：【昨天】那行必须过 repairPromptText（不是只 import 就算）', () => {
+  const bridgeSrc = fs.readFileSync(path.resolve('src/bridge.js'), 'utf8');
+  assert.ok(
+    /import \{[^}]*repairPromptText[^}]*\} from '\.\/text-repair\.js/.test(bridgeSrc),
+    'src/bridge.js 必须 import repairPromptText',
+  );
+  assert.ok(
+    /repairPromptText\(daily\.join/.test(bridgeSrc),
+    '【昨天】的拼装必须真的调它（daily.join 的结果喂进去）',
+  );
+  assert.ok(
+    !/daily\.join\("；"\)\.slice\(0, 110\)/.test(bridgeSrc),
+    '旧的「先 join 再 slice」写法必须消失（它会横切半句话）',
+  );
 });

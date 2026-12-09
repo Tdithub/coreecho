@@ -154,6 +154,10 @@ import {
 // [localpatch:cognition-relation-slot] 关系栏的唯一口径出口（core 层）。
 // 认知块「关系：…」这一行由它拼装，人物卡/场地闸共用同一套档位与提示语，不各造一份。
 import { relationSlotOf } from '../core/support/venue-gate.js?rev=20261210-v1';
+// [localpatch:text-repair] 拼提示词前的文本整形（2026-12-09 接线）。判据住 core：
+// 写入方（*-daily.json 生成器，不在本仓库）会吐出「昨天跟他说了」×3 + 尾部「。。」这种坏文本，
+// 读取侧原来纯透传，坏行原样进提示词。这里压重复 → 折标点 → 按预算断在句读处。
+import { repairPromptText } from './text-repair.js?rev=20261210-v1';
 // [localpatch:attend-gate] 统一门控（shadow 记录 + enforce 真门，两个开关独立）
 // 2026-12-06：判据已上移到核心层 core/wake-rhythm.js，这里只留旧名字的转出。
 import { computeAttendScore, decideAttendEnforcement, normalizeAttendGate, judgeRest } from './attend-gate.js?rev=20261210-v1';
@@ -439,7 +443,16 @@ function digestPromptLine() {
     // [localpatch:digest-format] 分成「昨天 / 这周」两行，别糊成一句
     const segs = [];
     const daily = latestDailyLine(2);
-    if (daily.length) segs.push("【昨天】" + daily.join("；").slice(0, 110) + "。");
+    if (daily.length) {
+      // [localpatch:text-repair] 先整形再拼：原来直接 join + slice(0,110)，既不压重复、
+      // 又可能把半句话从中截断。repairPromptText 会压掉三连重复、折标点、断在句读处。
+      const body = repairPromptText(daily.join("；"), { maxChars: 110 });
+      if (body.dropped > 0) {
+        // 可观测：dropped>0 说明上游 daily 生成器又吐了坏文本（不是本层的锅）
+        log(`【昨天】整形：压掉 ${body.dropped} 段重复（${daily.join("；").length} → ${body.chars} 字）`);
+      }
+      if (body.text) segs.push("【昨天】" + body.text + (body.truncated ? "" : "。"));
+    }
     if (week) segs.push("【这周】" + week.slice(0, 90));
     else if (month) segs.push("【这个月】" + month.slice(0, 90));
     const text = segs.length ? "\n\n" + segs.join("\n") : "";
