@@ -1472,7 +1472,11 @@ const TOOLS = [
   },
   {
     name: 'relation_update',
-    description: '改你对某个人的好感（份数制，档位由份数自动推导：眼熟 3 / 熟人 8 / 亲近 15 / 自己人 25）。只在真有分量的事上用；每天最多涨 3 份、降 6 份；连续 21 天没互动会慢慢掉。',
+    // 注意：这行只是**兜底**文案（关系库没加载起来时才用）。真正发出去的是
+    // withGeneratedRelationDocs() 按 src/relations.js 常体现算的版本——
+    // 手写过的旧数字（眼熟 3 / 熟人 8 / 亲近 15 / 自己人 25）全比真源低一档多，
+    // 让她按说明判断「我们挺熟了吧」时每次都高估，已按真源 [0,5,12,22,40] 更正。
+    description: '改你对某个人的好感（份数制，档位由份数自动推导：眼熟 5 / 熟人 12 / 亲近 22 / 自己人 40）。只在真有分量的事上用；每天最多涨 3 份、降 6 份；连续 21 天没互动会慢慢掉。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1654,14 +1658,43 @@ function toolGroupRules() {
   }
 }
 
+/**
+ * 把 TOOLS 里那几段「本来该由常量生成」的手写文案就地换成真源生成的版本。
+ *
+ * 为什么不在 TOOLS 数组里直接调：那个数组是模块级 const，在 `loadRelationLib()`
+ * 之前就求值了，那时关系库还没 import 进来。而且工具列表只在 tools/list 时发一次，
+ * 所以放在这里现算——既不拖启动，也不会和常量对不上。
+ *
+ * 兜底：关系库没加载起来就原样返回手写文案（工具本身还能列出来，relation_* 调用时
+ * 会明确报去哪儿修），不能因为一个描述就整排工具消失。
+ */
+function withGeneratedRelationDocs(tools) {
+  const REL = RELATION_LIB
+  if (!REL || typeof REL.relationToolDoc !== 'function') return tools
+  let patched = 0
+  const out = tools.map((t) => {
+    if (t.name !== 'relation_update') return t
+    patched += 1
+    const props = { ...(t.inputSchema?.properties ?? {}) }
+    if (props.event) props.event = { ...props.event, description: REL.relationEventDoc() }
+    return {
+      ...t,
+      description: REL.relationToolDoc(),
+      inputSchema: { ...t.inputSchema, properties: props },
+    }
+  })
+  if (patched) log('tools/list: relation_update 的档位/分值文案按 src/relations.js 常量现算')
+  return out
+}
+
 function visibleTools() {
   const { prefixes, names } = toolGroupRules()
-  if (!prefixes.length && !names.size) return TOOLS
+  if (!prefixes.length && !names.size) return withGeneratedRelationDocs(TOOLS)
   const kept = TOOLS.filter((t) => !names.has(t.name) && !prefixes.some((p) => t.name.startsWith(p)))
   if (kept.length !== TOOLS.length) {
     log(`tools/list: 按 tool-groups.json 裁剪 ${TOOLS.length - kept.length} 个工具（剩 ${kept.length}）`)
   }
-  return kept
+  return withGeneratedRelationDocs(kept)
 }
 
 const LEAF_LABELS = {

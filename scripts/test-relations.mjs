@@ -12,6 +12,7 @@ import path from 'node:path';
 import {
   RELATION_CHAT_MIN_GAP_MS,
   RELATION_EVENT_KEEP,
+  RELATION_EVENT_POINTS,
   RELATION_MAX_DAILY_GAIN,
   RELATION_MAX_DAILY_LOSS,
   RELATION_SELF_TIER,
@@ -35,6 +36,9 @@ import {
   relationsPathForDir,
   tierFromPoints,
   tierLabelFor,
+  relationToolDoc,
+  relationEventDoc,
+  relationTierLadderText,
   updateRelations,
   writeRelations,
 } from '../src/relations.js';
@@ -380,4 +384,67 @@ test('describeRelationsOverview：空档案给出下一步；有人时按档位�
 
 test('relationsPathForDir：就是 <角色目录>/relations.json', () => {
   assert.equal(relationsPathForDir('C:\\x\\char-1'), path.join('C:\\x\\char-1', 'relations.json'));
+});
+
+// ---------------------------------------------------------------------------
+// 工具文案必须由常量生成
+//
+// 事故背景：relation_update 的 description 手写死在仓库外那份 server.mjs 里，写着
+// 「眼熟 3 / 熟人 8 / 亲近 15 / 自己人 25」，真源却是 [0,5,12,22,40]。她按说明判断
+// 「我们挺熟了吧」时**每次都高估一档**——而且过期的是用来引导行为的文字，最难发现。
+// 这组用例钉住：文案里的每个数字都得跟常量对得上，谁再手写一遍就红。
+// ---------------------------------------------------------------------------
+test('[tool-doc] 档位阶梯文案里的份数逐个来自 RELATION_TIER_THRESHOLDS', () => {
+  const ladder = relationTierLadderText();
+  for (let i = 1; i < RELATION_TIER_LABELS.length; i += 1) {
+    const expected = `${RELATION_TIER_LABELS[i]} ${RELATION_TIER_THRESHOLDS[i]}`;
+    assert.ok(ladder.includes(expected), `文案里应有「${expected}」，实际：${ladder}`);
+  }
+  // 陌生是 0 份的默认态，不单独列出，但它的数字更不能冒充别的档位
+  assert.ok(!ladder.includes(`${RELATION_TIER_LABELS[0]} `), '陌生不该出现在阶梯里');
+});
+
+test('[tool-doc] 曾经写错的四个数字一个都不许再出现', () => {
+  // 3/8/15/25 是旧手写文案里的错值（全部比真源低一档多）
+  const doc = relationToolDoc();
+  for (const wrong of ['眼熟 3', '熟人 8', '亲近 15', '自己人 25']) {
+    assert.ok(!doc.includes(wrong), `文案里不该再有「${wrong}」：${doc}`);
+  }
+  // 真值必须在
+  for (const right of ['眼熟 5', '熟人 12', '亲近 22', '自己人 40']) {
+    assert.ok(doc.includes(right), `文案里应有「${right}」：${doc}`);
+  }
+});
+
+test('[tool-doc] 每日上限 / 衰减天数也来自常量', () => {
+  const doc = relationToolDoc();
+  assert.ok(doc.includes(`升 ${RELATION_MAX_DAILY_GAIN} 份`) || doc.includes(`涨 ${RELATION_MAX_DAILY_GAIN} 份`), doc);
+  assert.ok(doc.includes(`降 ${RELATION_MAX_DAILY_LOSS} 份`), doc);
+  assert.ok(doc.includes('21 天'), doc);
+});
+
+test('[tool-doc] 事件分值文案与 RELATION_EVENT_POINTS 完全一致', () => {
+  const text = relationEventDoc();
+  for (const [kind, points] of Object.entries(RELATION_EVENT_POINTS)) {
+    if (kind === 'overset') continue;
+    const signed = `${points > 0 ? '+' : ''}${points}`;
+    assert.ok(text.includes(`${kind} `), `缺 ${kind}：${text}`);
+    assert.ok(text.includes(signed), `${kind} 的分值 ${signed} 没写对：${text}`);
+  }
+  assert.ok(text.includes('overset 直接设成 tier'));
+});
+
+test('[tool-doc] 文案里的档位数字和 tierFromPoints 的推导必须自洽', () => {
+  // 最强的一条：拿文案里宣称的份数喂给真实的推导函数，必须得到文案宣称的那个档
+  const ladder = relationTierLadderText();
+  for (let i = 1; i < RELATION_TIER_LABELS.length; i += 1) {
+    const label = RELATION_TIER_LABELS[i];
+    const points = RELATION_TIER_THRESHOLDS[i];
+    assert.ok(ladder.includes(`${label} ${points}`));
+    assert.equal(tierFromPoints(points), i, `${points} 份应推出「${label}」`);
+    // 少一份就不该到这一档（阈值是「到这个份数才算」）
+    if (i > 0) {
+      assert.equal(tierFromPoints(points - 1), i - 1, `${points - 1} 份还不该是「${label}」`);
+    }
+  }
 });

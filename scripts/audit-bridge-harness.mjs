@@ -88,6 +88,12 @@ import * as wakeBatch from '../src/wake-batch.js';
 import * as wakeFilter from '../src/wake-filter.js';
 // [localpatch:wake-rhythm] 节律判据已上移到 core（2026-12-06），harness 删掉 import 后必须注入。
 import * as wakeRhythm from '../core/wake-rhythm.js';
+// [localpatch:cognition-relation-slot] 认知块「关系：…」那一行的唯一口径出口在 core 层，
+// bridge.js 顶层 import 被整段删掉后不注入就是 ReferenceError（漏一次整条唤醒链路崩）。
+import * as venueGate from '../core/support/venue-gate.js';
+// [localpatch:person-card] 人物卡三件套同样是 bridge.js 顶层 import；人物卡没命中时也要能解析，
+// 否则一旦某条用例走进人物卡路径就 ReferenceError（而不是"没有人物卡"这种正常结果）。
+import * as personCard from '../src/person-card.js';
 import { parseConfigText } from '../src/bridge/config-read.js';
 import * as conversationClosure from '../src/conversation-closure.js';
 import { fetchVideoInfo } from '../plugins/coreecho-plus/lib/bili-api.js';
@@ -316,6 +322,8 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
     // [localpatch:bridge-core-line] Phase 5 第一波：抽出的 CORE 提示词工厂靠 context 注入
     ...coreLineModule,
     ...cognitionLineModule,
+    // [localpatch:cognition-relation-slot] 关系档位口径（core 层唯一出口）+ 人物卡三件套。
+    ...venueGate, ...personCard,
     ...stagePendingModule,
     // [localpatch:memory-intent-wire] 3d：意图接线模块 + core 规则函数（bridge.js 顶层 import 被整段删）。
     ...memoryIntentWireModule, ...memoryIntentModule,

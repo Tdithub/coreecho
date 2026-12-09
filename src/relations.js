@@ -132,6 +132,44 @@ export function tierLabelFor(tier, { uin = '', ownerUin = '' } = {}) {
   return RELATION_TIER_LABELS[Math.max(0, Math.min(4, Number(tier) || 0))] ?? RELATION_TIER_LABELS[0];
 }
 
+/**
+ * 工具描述里那段「档位怎么由份数推导」的文案，**只能从这里生成**。
+ *
+ * 为什么要有这个函数：`relation_update` 的 description 以前是手写死在
+ * `scripts/qq-image-mcp/server.mjs` 的 TOOLS 数组里，写着「眼熟 3 / 熟人 8 /
+ * 亲近 15 / 自己人 25」，而真源 RELATION_TIER_THRESHOLDS 是 [0,5,12,22,40]。
+ * 结果她按说明判断「我跟这个人挺熟了吧」时**每次都高估一档**——同一件事写了两处，
+ * 改了一处另一处就悄悄过期，而且过期的是用来引导她行为的文字，最难被发现。
+ *
+ * 所以：份数、事件分值、每日上限、衰减天数全部从常量生成，外面只拿字符串。
+ * 谁再想手写一遍这些数字，测试会红。
+ */
+export function relationTierLadderText() {
+  return RELATION_TIER_LABELS
+    .map((label, i) => `${label} ${RELATION_TIER_THRESHOLDS[i]}`)
+    .slice(1) // 陌生是 0 份的默认态，不用单独说
+    .join(' / ');
+}
+
+export function relationEventPointsText() {
+  const order = ['helped', 'tender', 'chat', 'hurt', 'boundary', 'miss'];
+  const words = { helped: '帮到忙', tender: '戳到你', chat: '有实质对话', hurt: '失信、敷衍', boundary: '越界、打听隐私', miss: '久没联系' };
+  return order
+    .filter((k) => Number.isFinite(RELATION_EVENT_POINTS[k]))
+    .map((k) => `${k} ${words[k]} ${RELATION_EVENT_POINTS[k] > 0 ? '+' : ''}${RELATION_EVENT_POINTS[k]}`)
+    .join(' / ');
+}
+
+export function relationToolDoc() {
+  return `改你对某个人的好感（份数制，档位由份数自动推导：${relationTierLadderText()}）。`
+    + `只在真有分量的事上用；每天最多涨 ${RELATION_MAX_DAILY_GAIN} 份、降 ${RELATION_MAX_DAILY_LOSS} 份；`
+    + `连续 ${RELATION_DAYS_BEFORE_DECAY} 天没互动会慢慢掉。`;
+}
+
+export function relationEventDoc() {
+  return `${relationEventPointsText()} / overset 直接设成 tier`;
+}
+
 export function relationEntryOf(db, { uin = '', name = '' } = {}) {
   if (uin) return db?.people?.[String(uin).replace(/\D/g, '')] ?? null;
   const key = String(name || '').trim();
