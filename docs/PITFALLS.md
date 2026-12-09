@@ -5069,3 +5069,28 @@ long→staging 7 天）才落档。测试与认知块还在按旧契约读。
 **教训**：① 改 `core/` 必须 bump rev，且**在同一个提交里**做，别留给下一个人；② `test-core-rev-sync`
 只查「全仓同值」，查不出「代码变了 rev 没变」—— 该补一条 git 口径的检查；
 ③ 「另一台干净、这台还坏」时，先比对**进程启动时间 vs 提交时间**和**版本指纹**，再谈逻辑。
+
+## #162 审计要分两档：core 快档默认、全量慢档按需（2026-12-09）
+
+**现象**：`npm run test:audit` 每次都是红的，红的还总是那几条环境失败（plus-bundle 的原生模块
+DLOPEN、mcp-servers-stdio 连不上外部服务、cua 要桌面…）。红久了没人看红 —— 真回归就淹在里头。
+
+**根因**：336 个测试脚本**一把梭**跑，环境依赖和核心判据混在同一个退出码里。
+「环境不在」和「代码坏了」在结果上完全同形。
+
+**修法**：`scripts/test-audit.mjs` 分两档。
+
+```text
+默认（core 档）  只跑不依赖外部环境的脚本；任何失败都红
+                 实测 200/201 通过、1 跳过、约 48 秒
+--full（全量档）  全部脚本；core 失败仍红，其余失败只打 WARN、不改变退出码
+                 实测 309/336、21 跳过、6 条已隔离、约 2 分半
+--strict          全量档下把环境失败也算红（要真的全绿时用）
+```
+
+**分档依据**：静态扫测试文件内容 —— 引用 `plugins/`、`config.json`、`node:net|http`、
+`child_process`、`spawnSync`、`@snowluma`、`playwright`、`fetch(` 的归 full；
+另有一份 `ALWAYS_FULL` 显式名单兜底（plus-bundle / mcp-servers-stdio / cua / cua-service /
+embedding-runtime-log / snowluma-upstream-health）。**不用手写 300 条名单**：名单会腐烂，扫描跟着代码走。
+
+**教训**：一个永远红的检查等于没有检查。要么让它绿，要么把噪音隔离到另一个档位。

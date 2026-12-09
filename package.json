@@ -11,6 +11,7 @@
   "scripts": {
     "start": "node src/bridge.js",
     "test:audit": "node scripts/test-audit.mjs",
+    "test:audit:full": "node scripts/test-audit.mjs --full",
     "sync:status": "node scripts/sync-status.mjs",
     "ops:status": "node scripts/ops/status.mjs",
     "attend:replay": "node scripts/attend-replay.mjs",

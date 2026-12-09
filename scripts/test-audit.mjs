@@ -626,9 +626,44 @@ const KNOWN_EXEMPT = new Map([
   ['test-setup-dsh-idempotent.mjs', '真·陈旧断言（profile bundles / link 依赖登记）待修 —— 要动 DSH 安装目录，单开 case'],
 ]);
 
-let failed = 0;
+// [localpatch:audit-lanes] 两档跑（2026-12-09 用户拍板）：
+//   默认 core 档：只跑不依赖外部环境的测试，失败即红 —— 真回归不会被环境噪音淹没；
+//   --full 全量档：core 失败仍红，其余失败只报 ⚠、不改变退出码（除非 --strict）。
+// 分档依据：静态扫测试文件内容 —— 引用 plugins/、config.json、spawn/net/sdk/fetch 的归 full。
+// 为什么用静态扫描而不是手写名单：名单会随文件增加而腐烂，扫描跟着代码走。
+const FULL_LANE_PATTERN = /(\.\.\/plugins\/|config\.json|node:net|node:http|node:child_process|spawnSync?\s*\(|execFileSync?\s*\(|@snowluma|playwright|\bfetch\s*\()/;
+function laneOf(test) {
+  try {
+    const src = fs.readFileSync(path.join(root, 'scripts', test), 'utf8');
+    return FULL_LANE_PATTERN.test(src) ? 'full' : 'core';
+  } catch {
+    return 'full';
+  }
+}
+
+// 已知需要外部环境的测试：一律归 full 档，哪怕静态扫描没扫出来。
+// （2026-12-09 实测：plus-bundle 是原生模块 DLOPEN 失败、mcp-servers-stdio 要连外部 MCP 服务，
+//   两处内容里都没有 spawn/fetch 关键字，被误判进 core 档——主审计因此一直红 2 条。）
+const ALWAYS_FULL = new Set([
+  'test-plus-bundle.mjs',        // 原生构建产物（ERR_DLOPEN_FAILED）
+  'test-mcp-servers-stdio.mjs',  // 需要外部 MCP 服务在线
+  'test-cua.mjs', 'test-cua-service.mjs',       // 需要桌面/截图能力
+  'test-embedding-runtime-log.mjs',             // 需要向量运行时
+  'test-snowluma-upstream-health.mjs',          // 需要上游服务
+]);
+
+const wantFull = process.argv.includes('--full');
+const strict = process.argv.includes('--strict');
+const lanes = new Map(tests.map((t) => [t, ALWAYS_FULL.has(path.basename(t)) ? 'full' : laneOf(t)]));
+const coreCount = tests.filter((t) => lanes.get(t) === 'core').length;
+const selected = wantFull ? tests : tests.filter((t) => lanes.get(t) === 'core');
+console.log(`审计档位：${wantFull ? 'full（全量）' : 'core（默认）'} —— 选 ${selected.length}/${tests.length} 个脚本`
+  + `（core ${coreCount} · full ${tests.length - coreCount}）`);
+
+let failed = 0;        // core 失败：红
+let envFailed = 0;     // 非 core 失败：全量档下只报
 let skipped = 0;
-for (const test of tests) {
+for (const test of selected) {
   console.log(`\nRunning ${test}`);
   const result = spawnSync(process.execPath, [path.join(root, 'scripts', test)], {
     cwd: root, stdio: 'inherit', timeout: 60000,
@@ -639,8 +674,14 @@ for (const test of tests) {
     continue;
   }
   if (result.status !== 0 || result.error) {
-    failed++;
-    console.error(`FAILED ${test}: ${result.error?.message || `exit ${result.status}`}`);
+    const lane = lanes.get(test);
+    if (lane === 'core') {
+      failed++;
+      console.error(`FAILED [core] ${test}: ${result.error?.message || `exit ${result.status}`}`);
+    } else {
+      envFailed++;
+      console.error(`WARN [env/full] ${test}: ${result.error?.message || `exit ${result.status}`}`);
+    }
   }
 }
 
@@ -654,6 +695,9 @@ if (orphans.length) {
   console.error('  要么挂进上面那份 tests 数组，要么写进 KNOWN_EXEMPT 并说明为什么、打算哪天修。');
 }
 
-const passed = tests.length - failed - skipped;
-console.log(`\nAudit suite: ${passed}/${tests.length} scripts passed${skipped ? `（另 ${skipped} 条跳过：环境不在，见各自输出里的「⏭ 跳过」）` : ''}.`);
+const passed = selected.length - failed - envFailed - skipped;
+console.log(`\nAudit suite[${wantFull ? 'full' : 'core'}]: ${passed}/${selected.length} scripts passed`
+  + `${skipped ? `（另 ${skipped} 条跳过：环境不在，见各自输出里的「⏭ 跳过」）` : ''}`
+  + `${envFailed ? `（另 ${envFailed} 条非 core 失败已隔离，未计入红）` : ''}.`);
+if (envFailed && wantFull && strict) failed += envFailed;
 process.exitCode = failed ? 1 : 0;
