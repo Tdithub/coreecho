@@ -277,13 +277,13 @@ test('relationSlotOf：没档案 ≠ 陌生，known 必须为 false 且不报份
 });
 
 test('relationSlotOf：档位由份数推导，边界与 thresholds 对齐', () => {
-  assert.deepEqual([...RELATION_POINTS_THRESHOLDS], [0, 5, 12, 22, 40]);
+  assert.deepEqual([...RELATION_POINTS_THRESHOLDS], [0, 12, 30, 55, 100]);
   const cases = [
-    [0, 0, '陌生'], [4, 0, '陌生'],
-    [5, 1, '眼熟'], [11, 1, '眼熟'],
-    [12, 2, '熟人'], [21, 2, '熟人'],
-    [22, 3, '亲近'], [39, 3, '亲近'],
-    [40, 4, '自己人'],
+    [0, 0, '陌生'], [11, 0, '陌生'],
+    [12, 1, '眼熟'], [29, 1, '眼熟'],
+    [30, 2, '熟人'], [54, 2, '熟人'],
+    [55, 3, '亲近'], [99, 3, '亲近'],
+    [100, 4, '自己人'],
   ];
   for (const [points, tier, label] of cases) {
     assert.equal(relationTierOfPoints(points), tier, `${points} 份该是 ${label}`);
@@ -294,8 +294,8 @@ test('relationSlotOf：档位由份数推导，边界与 thresholds 对齐', () 
 });
 
 test('relationSlotOf：points 优先于 tier 字段（tier 是推导结果，不是输入）', () => {
-  // 档案里 tier 写 4 但只有 5 份 → 以份数为准（眼熟），避免手改 tier 伪造交情
-  const slot = relationSlotOf({ name: 'X', tier: 4, points: 5 });
+  // 档案里 tier 写 4 但只有 12 份 → 以份数为准（眼熟），避免手改 tier 伪造交情
+  const slot = relationSlotOf({ name: 'X', tier: 4, points: RELATION_POINTS_THRESHOLDS[1] });
   assert.equal(slot.tier, 1);
   assert.equal(slot.label, '眼熟');
 });
@@ -313,13 +313,14 @@ test('relationSlotOf：主人恒为自己人，即使份数很低', () => {
 });
 
 test('relationSlotOf：主人那行不报份数（交情不是账本）', () => {
-  const slot = relationSlotOf({ name: '土豆', points: 40 }, { isOwner: true });
+  const pts = RELATION_POINTS_THRESHOLDS[4];
+  const slot = relationSlotOf({ name: '土豆', points: pts }, { isOwner: true });
   assert.match(slot.line, /自己人/);
-  assert.doesNotMatch(slot.line, /40 份/, '当着主人念份数像在记账');
+  assert.doesNotMatch(slot.line, new RegExp(`${pts} 份`), '当着主人念份数像在记账');
 });
 
 test('relationSlotOf：提示语只取第一小句，一行不撑成一段', () => {
-  for (const points of [0, 5, 12, 22, 40]) {
+  for (const points of RELATION_POINTS_THRESHOLDS) {
     const slot = relationSlotOf({ name: 'X', points });
     assert.ok(!slot.hint.includes('；'), `第 ${slot.tier} 档提示语应只留第一小句：${slot.hint}`);
     assert.ok(slot.line.length <= 40, `一行不该超过 40 字：${slot.line}（${slot.line.length} 字）`);
@@ -327,9 +328,10 @@ test('relationSlotOf：提示语只取第一小句，一行不撑成一段', () 
 });
 
 test('relationSlotOf：全档位输出稳定可读（真机三例的形状）', () => {
+  // Daleth 档案里是 5 份：抬阈值后落到「陌生」，这行就是她真会看到的样子
   const daleth = relationSlotOf({ name: 'Daleth', points: 5 });
-  assert.equal(daleth.line, 'Daleth：眼熟 · 5 份 · 会接梗、偶尔反问一句');
-  const owner = relationSlotOf({ name: '土豆', points: 40 }, { isOwner: true });
+  assert.equal(daleth.line, 'Daleth：陌生 · 5 份 · 客气、不主动、只答不问');
+  const owner = relationSlotOf({ name: '土豆', points: RELATION_POINTS_THRESHOLDS[4] }, { isOwner: true });
   assert.equal(owner.line, '土豆：自己人 · 会松懈、露出小女孩那一面');
   const stranger = relationSlotOf(null);
   assert.equal(stranger.line, '这个人：没有打过交道的记录');

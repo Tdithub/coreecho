@@ -9,7 +9,7 @@
 //     bonus 垫底；只有成员数跌破 schemaNMin（成员被淘汰到 forgotten）图式才会消失。
 //     这等价于 §7「衰减 = 情节 × SCHEMA_DECAY_FACTOR」的语义（图式比情节存活更久）。
 //   · 知识来源：图式一旦形成，knowledgeSource = schema（0.8），对齐 P1 元认知预留的 schema 来源。
-import { textSimilarity, bigrams } from './associative-network.js?rev=20261209-v6';
+import { textSimilarity, bigrams } from './associative-network.js?rev=20261209-v7';
 
 export const SCHEMA_VERSION = 2; // v2：新增 filterSchemasByVisible（注入块按场地过滤图式）
 

@@ -70,7 +70,9 @@ export const RELATION_TIERS = Object.freeze({ 陌生: 0, 眼熟: 1, 熟人: 2, �
 //     `entry` 为 null/undefined 时 `known:false`，调用方必须区分「没依据」和「确实陌生」。
 //   · 认知栏只说**事实**（几分、哪档），要不要少看点什么由 venue-gate 的 steps 决定，
 //     两件事分开，谁也不替谁做主。
-export const RELATION_POINTS_THRESHOLDS = Object.freeze([0, 5, 12, 22, 40]);
+// 2026-12-09 与 src/relations.js 同步抬高：[0,5,12,22,40] → [0,12,30,55,100]。
+// 两份定义必须一致，test-venue-gate.mjs 有一条断言钉住它们相等。
+export const RELATION_POINTS_THRESHOLDS = Object.freeze([0, 12, 30, 55, 100]);
 
 /** 份数 → 档位（0~4）。份数缺省按 0 算。 */
 export function relationTierOfPoints(points) {

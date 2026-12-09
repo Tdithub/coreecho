@@ -31,7 +31,7 @@ function person(over = {}) {
     uin: '10001',
     name: '土豆',
     tier: 4,
-    points: 40,
+    points: PERSON_TIER_THRESHOLDS[4],
     ownerApproved: true,
     created: new Date(NOW - 30 * DAY).toISOString(),
     lastInteractionAt: new Date(NOW - 2 * 3600 * 1000).toISOString(),
@@ -64,37 +64,40 @@ function tmpFile(name, content) {
 }
 
 test('档位阈值：五档边界与上溢', () => {
-  assert.deepEqual(PERSON_TIER_THRESHOLDS, [0, 5, 12, 22, 40]);
+  const thresholds = [0, 12, 30, 55, 100];
+  assert.deepEqual([...PERSON_TIER_THRESHOLDS], thresholds, '人物卡阈值必须与 relations.js 同值');
   assert.equal(personTierFromPoints(0), 0);
-  assert.equal(personTierFromPoints(4), 0);
-  assert.equal(personTierFromPoints(5), 1);
-  assert.equal(personTierFromPoints(11), 1);
-  assert.equal(personTierFromPoints(12), 2);
-  assert.equal(personTierFromPoints(21), 2);
-  assert.equal(personTierFromPoints(22), 3);
-  assert.equal(personTierFromPoints(39), 3);
-  assert.equal(personTierFromPoints(40), 4);
+  assert.equal(personTierFromPoints(11), 0);
+  assert.equal(personTierFromPoints(12), 1);
+  assert.equal(personTierFromPoints(29), 1);
+  assert.equal(personTierFromPoints(30), 2);
+  assert.equal(personTierFromPoints(54), 2);
+  assert.equal(personTierFromPoints(55), 3);
+  assert.equal(personTierFromPoints(99), 3);
+  assert.equal(personTierFromPoints(100), 4);
   assert.equal(personTierFromPoints(999), 4);
   assert.equal(personTierFromPoints(undefined), 0);
-  assert.equal(personTierFromPoints('12'), 2);
+  assert.equal(personTierFromPoints('30'), 2);
   assert.equal(PERSON_TIER_LABELS.length, 5);
 });
 
 test('自己人必须主人点头，否则压在亲近', () => {
-  assert.equal(personEffectiveTier(person({ ownerApproved: true }), 40), 4);
-  assert.equal(personEffectiveTier(person({ ownerApproved: false }), 40), 3);
-  assert.equal(personEffectiveTier(person({ ownerApproved: false }), 60), 3);
-  assert.equal(personEffectiveTier(person({ ownerApproved: true }), 22), 3);
+  const [, , , closePt, selfPt] = PERSON_TIER_THRESHOLDS;
+  assert.equal(personEffectiveTier(person({ ownerApproved: true }), selfPt), 4);
+  assert.equal(personEffectiveTier(person({ ownerApproved: false }), selfPt), 3);
+  assert.equal(personEffectiveTier(person({ ownerApproved: false }), selfPt + 20), 3);
+  assert.equal(personEffectiveTier(person({ ownerApproved: true }), closePt), 3);
   // 未审批但份数只有亲近：不受影响
-  assert.equal(personEffectiveTier(person({ ownerApproved: false }), 22), 3);
+  assert.equal(personEffectiveTier(person({ ownerApproved: false }), closePt), 3);
 });
 
 test('衰减：21 天内不掉，之后每周 1 份，最低 0', () => {
-  const at = (days) => ({ points: 40, lastInteractionAt: new Date(NOW - days * DAY).toISOString() });
-  assert.equal(personDecayedPoints(at(0), NOW), 40);
-  assert.equal(personDecayedPoints(at(21), NOW), 40);
-  assert.equal(personDecayedPoints(at(28), NOW), 39);
-  assert.equal(personDecayedPoints(at(35), NOW), 38);
+  const base = PERSON_TIER_THRESHOLDS[4];
+  const at = (days) => ({ points: base, lastInteractionAt: new Date(NOW - days * DAY).toISOString() });
+  assert.equal(personDecayedPoints(at(0), NOW), base);
+  assert.equal(personDecayedPoints(at(21), NOW), base);
+  assert.equal(personDecayedPoints(at(28), NOW), base - 1);
+  assert.equal(personDecayedPoints(at(35), NOW), base - 2);
   assert.equal(personDecayedPoints({ points: 1, lastInteractionAt: new Date(NOW - 400 * DAY).toISOString() }, NOW), 0);
   // 没记录时间 → 不衰减（宁可显示原值，也不凭空扣）
   assert.equal(personDecayedPoints({ points: 7 }, NOW), 7);
@@ -136,9 +139,10 @@ test('取档案：私聊按 QQ 号，群按 group:<群号>', () => {
 });
 
 test('档位显示：主人不算档位', () => {
+  const selfPt = PERSON_TIER_THRESHOLDS[4];
   assert.equal(personTierLabel(person(), { isOwner: true }), '主人');
-  assert.equal(personTierLabel(person(), { isOwner: false, points: 40 }), '自己人');
-  assert.equal(personTierLabel(person({ ownerApproved: false }), { isOwner: false, points: 40 }), '亲近');
+  assert.equal(personTierLabel(person(), { isOwner: false, points: selfPt }), '自己人');
+  assert.equal(personTierLabel(person({ ownerApproved: false }), { isOwner: false, points: selfPt }), '亲近');
   assert.equal(personTierLabel(null, {}), '还没记档');
 });
 
@@ -224,12 +228,12 @@ test('成卡：主人成卡带主人标签与称呼', () => {
   assert.equal(card.stats.reason, 'ok');
   assert.match(card.text, /^【眼前这个人】土豆（主人）｜主人/);
   assert.match(card.text, /你记得土豆说过：想去海边/);
-  assert.match(card.text, /关系 40 份/);
+  assert.match(card.text, new RegExp(`关系 ${PERSON_TIER_THRESHOLDS[4]} 份`));
   assert.equal(card.stats.tier, 4);
 });
 
 test('成卡：群友成卡 —— 档位、行为提示、只带自己的事', () => {
-  const relations = { people: { 20002: person({ name: '阿河', points: 12, ownerApproved: false }) }, groups: {} };
+  const relations = { people: { 20002: person({ name: '阿河', points: PERSON_TIER_THRESHOLDS[2], ownerApproved: false }) }, groups: {} };
   const card = buildPersonCard({
     relations,
     records: [

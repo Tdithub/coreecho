@@ -57,24 +57,27 @@ function person(uin, extra = {}) {
 // ---------------------------------------------------------------- 纯函数
 
 test('档位阈值：份数落在门槛上就是那一档', () => {
-  assert.equal(tierFromPoints(0), 0);
-  assert.equal(tierFromPoints(4), 0);
-  assert.equal(tierFromPoints(5), 1);
-  assert.equal(tierFromPoints(11), 1);
-  assert.equal(tierFromPoints(12), 2);
-  assert.equal(tierFromPoints(22), 3);
-  assert.equal(tierFromPoints(39), 3);
-  assert.equal(tierFromPoints(40), 4);
+  // 门槛本身按常量走，别再硬编码数字——2026-12-09 抬阈值时这几个字面量全碎过一次。
+  const [t0, t1, t2, t3, t4] = RELATION_TIER_THRESHOLDS;
+  assert.equal(tierFromPoints(t0), 0);
+  assert.equal(tierFromPoints(t1 - 1), 0);
+  assert.equal(tierFromPoints(t1), 1);
+  assert.equal(tierFromPoints(t2 - 1), 1);
+  assert.equal(tierFromPoints(t2), 2);
+  assert.equal(tierFromPoints(t3), 3);
+  assert.equal(tierFromPoints(t4 - 1), 3);
+  assert.equal(tierFromPoints(t4), 4);
   assert.equal(tierFromPoints(999), 4);
   assert.equal(tierFromPoints(undefined), 0);
 });
 
 test('「自己人」要主人点头：没 ownerApproved 就压在「亲近」', () => {
-  const rec = person('1001', { points: 40 });
+  const selfTier = RELATION_TIER_THRESHOLDS[RELATION_SELF_TIER];
+  const rec = person('1001', { points: selfTier });
   assert.equal(effectiveTier(rec), 3);
   rec.ownerApproved = true;
   assert.equal(effectiveTier(rec), 4);
-  assert.equal(effectiveTier({ points: 40, ownerApproved: true }), 4);
+  assert.equal(effectiveTier({ points: selfTier, ownerApproved: true }), 4);
 });
 
 test('ensurePoints：老档案只有 tier 时按门槛补分，且 points 不为负', () => {
@@ -157,10 +160,11 @@ test('原子写：落盘是版本 1 形状，且不留 .tmp 残渣', () => {
 
 test('updateRelations：读-改-写一趟，锁用完就放', () => {
   const file = tmpFile();
+  const pts = RELATION_TIER_THRESHOLDS[1]; // 落在「眼熟」门槛上，用来验证写进去的档位算对了
   const { result } = updateRelations(file, (db) => {
     const rec = emptyPerson('1005', '小五');
-    rec.points = 6;
-    rec.tier = effectiveTier(rec, 6);
+    rec.points = pts;
+    rec.tier = effectiveTier(rec, pts);
     db.people['1005'] = rec;
     return { created: true };
   });
@@ -279,8 +283,8 @@ test('overset 升档：一次一档、一天一次、必须写原因', () => {
 test('overset「自己人」：没主人同意压回「亲近」；带 approvedByOwner 才认，且降档会撤销', () => {
   const db = emptyRelations();
   const now = Date.parse('2026-11-18T08:00:00+08:00');
-  // 先把他放到「亲近」（22 份），才谈得上升「自己人」
-  db.people['2008'] = person('2008', { points: 22, tier: 3 });
+  // 先把他放到「亲近」那一档的份数上，才谈得上升「自己人」
+  db.people['2008'] = person('2008', { points: RELATION_TIER_THRESHOLDS[3], tier: 3 });
   const blocked = applyRelationEvent(db, { uin: '2008', event: 'overset', tier: 4, note: '想当自己人' }, { now });
   assert.equal(db.people['2008'].tier, RELATION_SELF_TIER - 1);
   assert.match(blocked.skipped, /自己人.*主人同意/);
@@ -352,17 +356,18 @@ test('mergePersonProfile：幂等；没变化就不动文件', () => {
 });
 
 test('describePerson：主人不按档位讲话；陌生人给出「再几份到下一档」', () => {
-  const owner = person('2021116102', { name: '土豆', points: 40, ownerApproved: true, tier: 4, counters: { chats: 12, helped: 2, hurt: 0, lastSeen: '' }, events: [{ ts: '2026-11-10T00:00:00Z', kind: 'helped', note: '把我装起来', p: 3, d: 1 }] });
+  const ownerPts = RELATION_TIER_THRESHOLDS[4];
+  const owner = person('2021116102', { name: '土豆', points: ownerPts, ownerApproved: true, tier: 4, counters: { chats: 12, helped: 2, hurt: 0, lastSeen: '' }, events: [{ ts: '2026-11-10T00:00:00Z', kind: 'helped', note: '把我装起来', p: 3, d: 1 }] });
   const ownerText = describePerson(owner, { ownerUin: '2021116102' });
-  assert.match(ownerText, /土豆（2021116102）· 主人 · 40 份（主人不用算档位） · 聊过 12 次/);
+  assert.match(ownerText, new RegExp(`土豆（2021116102）· 主人 · ${ownerPts} 份（主人不用算档位） · 聊过 12 次`));
   assert.match(ownerText, /帮过你 2 次/);
   assert.match(ownerText, /记得的事：/);
   assert.match(ownerText, /＋ 2026-11-10 把我装起来/);
 
   const stranger = describePerson(person('4001', { name: '路人', points: 3 }), { ownerUin: '2021116102' });
-  assert.match(stranger, /路人（4001）· 陌生 · 3 份（再 2 份到「眼熟」）/);
+  assert.match(stranger, new RegExp(`路人（4001）· 陌生 · 3 份（再 ${RELATION_TIER_THRESHOLDS[1] - 3} 份到「眼熟」）`));
 
-  const almost = person('4002', { points: 40 });
+  const almost = person('4002', { points: RELATION_TIER_THRESHOLDS[4] });
   assert.match(describePerson(almost, {}), /份数够了，但「自己人」要主人同意/);
 });
 
@@ -405,14 +410,21 @@ test('[tool-doc] 档位阶梯文案里的份数逐个来自 RELATION_TIER_THRESH
 });
 
 test('[tool-doc] 曾经写错的四个数字一个都不许再出现', () => {
-  // 3/8/15/25 是旧手写文案里的错值（全部比真源低一档多）
+  // 3/8/15/25 是旧手写文案里的错值（全部比真源低一档多）；
+  // 抬阈值前的 5/12/22/40 也算「旧值」——它们曾经是对的，但门槛变了就不再对，
+  // 所以这组断言改成逐档跟常量比，而不是再写一遍字面量（写一遍就等于又开了一个漂移源）。
   const doc = relationToolDoc();
   for (const wrong of ['眼熟 3', '熟人 8', '亲近 15', '自己人 25']) {
     assert.ok(!doc.includes(wrong), `文案里不该再有「${wrong}」：${doc}`);
   }
-  // 真值必须在
-  for (const right of ['眼熟 5', '熟人 12', '亲近 22', '自己人 40']) {
+  for (let i = 1; i < RELATION_TIER_LABELS.length; i += 1) {
+    const right = `${RELATION_TIER_LABELS[i]} ${RELATION_TIER_THRESHOLDS[i]}`;
     assert.ok(doc.includes(right), `文案里应有「${right}」：${doc}`);
+  }
+  // 抬阈值前的老值（40）不许残留。这类「必须消失」的字面量只能写死，
+  // 因为它要钉的正是「某个具体数字已经不该存在」。
+  if (RELATION_TIER_THRESHOLDS[RELATION_SELF_TIER] !== 40) {
+    assert.ok(!doc.includes('自己人 40'), `旧阈值文案没清干净：${doc}`);
   }
 });
 

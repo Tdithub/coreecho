@@ -26,7 +26,13 @@ export const RELATION_TIER_HINTS = [
   '会松懈、露出小女孩那一面；娇还是会撒，傲娇也还在',
 ];
 // 好感用「份数」累计，档位由份数推导。
-export const RELATION_TIER_THRESHOLDS = [0, 5, 12, 22, 40]; // 陌生 / 眼熟 / 熟人 / 亲近 / 自己人
+//
+// 2026-12-09 调过一次：原来 [0,5,12,22,40]，主人觉得「40 份到自己是太容易了」，
+// 自己人抬到 100，其余按 2.5 倍同比放大取整后微调到整十附近 → [0,12,30,55,100]。
+// **不做旧数据缩放**：门槛提高了，现有档案就按新标准重算，该掉档就掉档——
+// 那才是「提高门槛」的本意，偷偷把份数乘上去等于没提。主人走 isOwner 特判恒为自己人，
+// 不受影响。
+export const RELATION_TIER_THRESHOLDS = [0, 12, 30, 55, 100]; // 陌生 / 眼熟 / 熟人 / 亲近 / 自己人
 export const RELATION_SELF_TIER = 4;
 export const RELATION_CHAT_MIN_GAP_MS = 4 * 3600 * 1000; // 同一个人的 chat 加分至少隔 4 小时
 export const RELATION_EVENT_POINTS = { helped: 3, tender: 2, chat: 1, miss: -1, hurt: -3, boundary: -5, overset: 0 };
