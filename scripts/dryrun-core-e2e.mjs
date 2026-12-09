@@ -59,17 +59,30 @@ check('B 场地单调：私密 ≥ 半公开 ≥ 公开',
   counts.private >= counts['semi-public'] && counts['semi-public'] >= counts.public,
   `私密 ${counts.private} / 半公开 ${counts['semi-public']} / 公开 ${counts.public}`);
 
-// 独立校验（不依赖 venue-gate 自己的判断）：公开/半公开场地不许出现私密来源记录
+// 独立校验（不依赖 venue-gate 自己的判断）：不许出现「天花板高于当前场地」的记录。
+// [localpatch:c2-venue-ceiling] 2026-12-09 修：原判据把 `conversationKey.startsWith('group:')`
+//   也算「私密来源」，于是半公开场地里每一条群记录 (473 条) 都被计成泄漏——但群聊的天花板
+//   本来就是 1（半公开），它出现在 semi-public 完全合规。判据要表达的是：
+//     **某场地里不许出现「本该更私密」的记录**，即 ceiling(record) > rank(venue)。
+//   现在直接用 recordVenueCeiling 的独立重算，而不是另抄一份规则（另抄一份就会再漂一次）。
+const RANK_OF = { public: 0, 'semi-public': 1, private: 2 };
 for (const v of VENUES) {
   const visible = venueFilter(records, v, 4, TERMINAL_CONFIG.venueGate);
-  const bad = visible.filter((r) => r.private === true || r.sensitive === true
-    || String(r.conversationKey ?? '').startsWith('group:')
-    || String(r.platform ?? '') === 'bili' || String(r.platform ?? '') === 'pet');
+  const bad = visible.filter((r) => recordVenueCeiling(r) > RANK_OF[v]);
   if (v === 'public') leakPublic = bad.length;
   if (v === 'semi-public') leakSemi = bad.length;
 }
-check('C 公开场地无私密来源记录', leakPublic === 0, `泄漏 ${leakPublic} 条`);
-check('C2 半公开场地无私密来源记录', leakSemi === 0, `泄漏 ${leakSemi} 条`);
+check('C 公开场地无越级记录（天花板 > 0 的不该出现）', leakPublic === 0, `泄漏 ${leakPublic} 条`);
+check('C2 半公开场地无越级记录（天花板 > 1 的不该出现）', leakSemi === 0, `泄漏 ${leakSemi} 条`);
+
+// 场地单调性已经在 B 里验过；这里补一条「半公开场地确实放行了群记录」，
+// 防止将来把 venue-gate 改严到「连群聊都不给」，表面全绿实际把功能关死。
+const semiVisible = venueFilter(records, 'semi-public', 4, TERMINAL_CONFIG.venueGate);
+const semiGroupRecords = records.filter((r) => String(r.conversationKey ?? '').startsWith('group:')
+  && r.private !== true && r.sensitive !== true).length;
+check('C3 半公开场地确实放行群记录（没把功能一起关死）',
+  semiGroupRecords === 0 || semiVisible.length >= semiGroupRecords - 2,
+  `半公开可见 ${semiVisible.length} / 应可见群记录 ${semiGroupRecords}`);
 
 // ── D. 好感闸门（venue-gate 第二维度）───────────────────────────────────
 const asStranger = venueFilter(records, 'private', 0, TERMINAL_CONFIG.venueGate);

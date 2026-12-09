@@ -22,7 +22,10 @@
 //   · 好感来源 = relations.js 五档（陌生0/眼熟1/熟人2/亲近3/自己人4）+ record.personTier，由调用方传 context.relation。
 //
 // 规则（两道都过才可见）：ceiling(record) <= rank(venue) 且 relationVisible(...)。
-//   例：私聊里的私密心事（private:true）——在 public/semi-public 场地被场地闸挡掉；
+//   · 判定口径是「天花板 ≤ 当前场地等级」，**不是**「记录来源是不是群」。
+//     群记录的天花板就是 1，所以它出现在 semi-public(1) 完全合规；把它算成泄漏是判据写错了
+//     （`scripts/dryrun-core-e2e.mjs` 的 C2 曾这么误判，2026-12-09 已改成按 ceiling 重算）。
+//   · 例：私聊里的私密心事（private:true）——在 public/semi-public 场地被场地闸挡掉；
 //        在 private 场地，若对方只是熟人(2)，被好感闸挡掉；若是亲近(3)/自己人(4) 才露。
 //
 // 纯函数、零 IO、默认关（enabled:false，由调用方传 config）。
