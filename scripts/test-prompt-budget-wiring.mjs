@@ -25,12 +25,25 @@ check('roleHintForMode 里真的调用了它', () => {
     '没找到 applyPromptBudget(texts, budgetCfg) 调用');
 });
 
-check('四块文本按 id 收进 texts（persona/misc/tools/memory）', () => {
+check('六块文本按 id 收进 texts（self/persona/misc/skills/tools/memory）', () => {
   const m = bridge.match(/const\s+texts\s*=\s*\{([^}]*)\}/);
   assert(m, '没找到 const texts = {...}');
-  for (const id of ['persona', 'misc', 'tools', 'memory']) {
+  for (const id of ['self', 'persona', 'misc', 'skills', 'tools', 'memory']) {
     assert(new RegExp(`\\b${id}\\s*:`).test(m[1]), `texts 里缺 ${id}`);
   }
+});
+
+check('注入顺序：她自己的字（self）排在我给的设定（persona）前面', () => {
+  // joinBlocks 的数组顺序就是注入顺序（交接单 2026-12-09 §1.4）
+  const jb = bridge.match(/const\s+joinBlocks\s*=\s*\(b\)\s*=>\s*\[([^\]]*)\]/);
+  assert(jb, '没找到 joinBlocks 的块顺序');
+  const order = jb[1].split(',').map((s) => s.trim());
+  const iSelf = order.indexOf('b.self');
+  const iPersona = order.indexOf('b.persona');
+  assert(iSelf >= 0 && iPersona >= 0, `joinBlocks 里缺 b.self 或 b.persona：${order.join(' ')}`);
+  assert(iSelf < iPersona, `self 应排在 persona 之前，实际顺序 ${order.join(' ')}`);
+  // 认知卡不能又混回 misc —— 那样会在同一张纸条上出现两次
+  assert(!/miscText\s*=\s*\([^;]*selfPromptLine\(\)/.test(bridge), 'miscText 里又混进了 selfPromptLine()');
 });
 
 check('默认关：没配 promptBudget.enabled=true 时输出与改造前一致', () => {

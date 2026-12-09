@@ -86,3 +86,5 @@ plugins/coreecho/runtime/service-events.jsonl
 plugins/coreecho/runtime/service-events.jsonl.1
 # 本机 fork：集成备份与临时补丁脚本
 .surfcore-integration-backups/
+
+.tmp/

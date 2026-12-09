@@ -18,6 +18,10 @@ export const PROMPT_BUDGET_VERSION = 1;
 export const DEFAULT_PROMPT_BLOCKS = Object.freeze({
   // 身份底座：我是谁、主人是谁——很短但必须有
   identity: { weight: 0.04, min: 150, max: 600 },
+  // [localpatch:self-first] 认知卡（【我眼中的自己】）：**她自己写的自己**。
+  //   单独一档、并有自己的一份预算——不然它只能挤在 misc 里，谁先收集谁占。
+  //   注入顺序上排在人格核心之前（交接单 2026-12-09 §1.4）：先她的字，后我给的设定。
+  self: { weight: 0.10, min: 200, max: 1000 },
   // 人格核心：她是谁。**封顶**——这正是旧注入 57% 的来源
   persona: { weight: 0.16, min: 600, max: 3000 },
   // 场景人格：在这里怎么相处
