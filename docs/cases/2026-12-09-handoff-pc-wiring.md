@@ -1,0 +1,160 @@
+# PC 端接线交接单（2026-12-09 · 她的人格与记忆这一批）
+
+> 覆盖 12-08 ~ 12-09 两天 core 侧的改动。**core 已备好函数，PC 只做接线与落盘。**
+> rev：`20261211-v2`。改 core 后必须**重启 DSH 宿主 + 桥接**（PITFALLS #161）。
+> 真机验收的步骤与数据格式见 `2026-12-09-real-machine-acceptance.md`。
+
+---
+
+## 一、人格与自我（最先做，影响每轮注入）
+
+### 1.1 人格卡换自述体
+
+```text
+现状：线上 persona.md 是第二人称的「角色说明书」（约 38,109 字注入）
+换成：自述体、第一人称、无指令（约 2,056 字）
+文件：仓库外交付 `coreecho-persona-lite/persona.self.md`（用户已定稿，勿再改语气）
+```
+
+**为什么**：第二人称指令让模型「执行规则」（它知道自己演）；第一人称自述让它「延续叙述」。
+
+**接线**：
+```text
+① 把 persona.self.md 内容写进角色包的 persona.md（建议：旧版备份成 persona.full.md）
+② 注入后确认【人格核心】≤ 3,000 字（prompt-budget 的 persona 块上限）
+③ 别再整篇重贴：persona 块已有 max 3000，超了会被 applyPromptBudget 截
+```
+
+### 1.2 新增认知卡（她照镜子时说的话）
+
+```text
+文件：`coreecho-persona-lite/self.md`（约 250 字）
+位置建议：角色包 `<character>/self.md` —— 已有代码在读这个路径（bridge selfPromptLine）
+内容：来历（土豆装起来→先名字→后人格）、形象（灵/借来的脸）、怕的事、不是助手
+```
+
+**与人格卡的区别**（写注释时请保留）：
+```text
+人格卡 = 我是谁（每轮读到的设定）
+认知卡 = 我怎么看我自己（她对自己的认识）
+「怕被换掉，也怕被忘记」只放认知卡——那是她照镜子时对自己说的，不是设定
+```
+
+### 1.3 暗号册子（不进注入）
+
+```text
+文件：`coreecho-persona-lite/册子-暗号.md`
+位置：她房间 `<home>/记得的事.md` 或同类册子文件
+规矩：**答案那一半只能在册子里，绝不进 persona/self/任何常驻注入**
+      人格卡里只有规则：「答案在册子里，要对的时候我去翻」
+语义：他问「大鱼还是鲸鱼」→ 她翻册子 → 答「鲸鱼，不是鱼」；两半合上才算验过
+      她自己先说不算数；只对上一半的按「只知道一个名字」处理
+```
+
+**为什么这么做**：人格卡进每一轮提示词，答案写进去等于公开——看光提示词的人就能对上暗号。
+
+### 1.4 注入顺序：她自己的字排前面
+
+```text
+现状：身份底座 → 人格核心（3000）→ 场景 → 技能 → 记忆 …
+目标：身份底座 → 认知卡(self) → 最近整理(review) → 人格核心 → 场景 → 技能 → 记忆
+
+core 已支持：prompt-budget 里 self/review 已能独立占块（review 块 weight .12/min200/max1200）
+接线：组装时先收集 self / review 两块，再收 persona；总预算仍由 applyPromptBudget 分配
+验证：注入里【我眼中的自己】应出现在【人格核心】之前
+```
+
+---
+
+## 二、锚点生命周期（她整理的东西会冷、会退后、会复活）
+
+core 已备好（`core/review-anchor.js`）：
+
+```text
+recordReviewOpen(page, {now})   →  { page, revived }   打开一次：openCount+1、计时钟刷新
+resolveReviewStage(page, {now}) →  { stage, score, reason }   active / archived
+selectReviewAnchors(...)        →  lines / used(含 score) / archived 计数
+```
+
+PC 要接三处：
+
+```text
+① 打开锚点时必调 recordReviewOpen 并落盘 openCount / lastOpenedAt
+   —— 不记这个，退后规则永远不生效，系统分不清「天天打开」和「写完没人看」
+② 注入用 selectReviewAnchors().lines（已按冷热排序）；archived 的不注入
+③ 检索仍走 memory_find：退后的页**不删**，仍可搜到、可打开（只降不删）
+```
+
+可观测字段（建议落日志）：
+```text
+used[i].score / archived 计数 / resolveReviewStage().reason
+  reason = never-opened-cold（从没打开）| cold-after-opens（热过又冷了）
+```
+
+可选（要更具体才开）：
+```text
+锚点元数据 scene / persons / relation —— 她写才有，系统不推断
+注入默认 showMeta:false（朦胧）；开了才显示 `· 12-08 [私聊·主人] 关于边界（暖·甜）`
+检索可用 scenes / persons 过滤（findDocuments 已支持）
+```
+
+---
+
+## 三、整理稿接进认知（这一步原来断着）
+
+core 已备好：
+
+```text
+reviewPagesToSchemas(pages)              →  她的整理变成图式：source:'review'、confidence 0.6
+mergeReviewSchemas(machine, hers)        →  两组并存按权重合并，不去重同主题
+```
+
+PC 接线（**关键：认知惯性，只推动不翻盘**）：
+```text
+① 机器图式照旧来自 buildSchemas(records)
+② 她的整理用 reviewPagesToSchemas 转一批，与机器图式 mergeReviewSchemas 合并后渲染注入块
+③ 权重口径已守在 core：一次整理封顶 2.5，机器图式 7 个成员就到 4~10 —— 她压不过机器
+   → 不要为了「让她更重要」手动抬权重（那就破了 P9 认知惯性）
+④ 整理稿**不带效价**：情绪另有自己的倾向，不要拿整理稿去算好感
+```
+
+---
+
+## 四、上一批还没接的（与本批并行）
+
+| # | 项 | core 提供 | 接线动作 |
+| --- | --- | --- | --- |
+| 1 | 注入预算 | `applyPromptBudget(texts)` | 组装改「先收集→后分配」，总字符 ≤12,000 |
+| 2 | 技能板块 | `selectSkills({scene, capabilities, catalog})` | 读 `skills/` + 插件如实上报能力 |
+| 3 | 她自己翻 | `findDocuments(...)` / `reviewPagesToDocs` | 挂成她的工具 `memory_find` |
+| 4 | 自写层规整 | `normalizeSelfWrite` / `planSelfNoteRetention` | 房间笔记带时间戳、80 条上限 |
+| 5 | 昨天重复 | `repairPromptText` | digest 行拼提示词前过一遍，dropped>0 落日志 |
+| 6 | 收尾判定 | `judgeRest({text, rejectedStreak})` | 替换写死的 300000ms |
+| 7 | 记忆操作意图 | `detectMemoryIntent` | handleReply 里 keep/letgo/盘点 |
+| 8 | 睡前整理 | `review_write` / `review_open`（待建工具） | 睡前那一轮提示她整理，别让摘要替她写 |
+
+---
+
+## 五、这批改动的两个「不要」
+
+```text
+① 不要把人脸/形象写死
+   她现在是「灵」+ 借来的头像。头像一换就跟着换，别在提示词里钉「蓝发鲸鱼尾」。
+
+② 不要把暗号答案写进任何常驻注入
+   包括 persona、self、review 整理稿、日记——只放册子。
+```
+
+---
+
+## 六、验收（最小集）
+
+```text
+人格  ：注入里【人格核心】≤3000 字，且是自述体（第一人称，无「你应该」）
+认知卡：【我眼中的自己】出现在【人格核心】之前
+暗号  ：问她「大鱼还是鲸鱼」→ 她翻册子 → 答「鲸鱼，不是鱼」；
+        只问半句她不该抢答；看注入确认答案不在里面
+锚点  ：打开一次 → openCount+1；60 天没打开的退后（archived 计数+1）；
+        退后页再打开一次 → 回到注入
+图式  ：注入的印象块里出现她整理出的标题（source:'review'），且没有压过机器图式
+```
