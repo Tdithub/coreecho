@@ -21,7 +21,7 @@ export const DEFAULT_REVIEW_CONFIG = Object.freeze({
   enabled: false,          // 灰度纪律：默认关，开了才注入锚点
   titleMaxChars: 24,       // 锚点标题上限（一行装得下）
   maxInjected: 12,         // 一次最多给几个锚点（再多就成噪声）
-  budgetBlock: 'misc',     // 归 prompt-budget 的哪个块
+  budgetBlock: 'review',   // 归 prompt-budget 的哪个块（独立一档，不跟 misc 抢）
   expandLimit: 4000,       // 「打开」一次最多返回多少字
   expandHardLimit: 16000,  // 硬上限（防一次倒出整本）
   maxPages: null,          // 整理稿条数上限（null = 不限，靠合并策略控制）
@@ -245,6 +245,34 @@ export function expandReviewAnchor({ pages = [], id = '', offset = 0, limit, con
     reason: '',
     period: page.period,
   };
+}
+
+/**
+ * [localpatch:anchor-meta] 适配层：整理稿 → memory-find 的文档形状。
+ * 为什么要有：memory-find 要 { kind, text, at, scene, persons }，整理稿是
+ * { body, period, memberIds, scene, persons }。没有这一层，每个调用方都要自己拼，
+ * 漏 at 或 scene 就静默丢过滤能力（2026-12-09 自查出的缺口）。
+ * @param {Array} pages 整理稿
+ * @param {object} [opts] { kind='review', config }
+ * @returns {Array<{id,kind,title,text,at,scene,persons,period}>}
+ */
+export function reviewPagesToDocs(pages = [], { kind = 'review', config = {} } = {}) {
+  const cfg = normalizeReviewConfig(config);
+  return (Array.isArray(pages) ? pages : [])
+    .map((p) => normalizeReviewPage(p, cfg))
+    .filter((r) => r.ok)
+    .map((r) => r.page)
+    .map((page) => ({
+      id: page.id,
+      kind,
+      title: page.title,
+      text: page.body,
+      // 没有 at 时用 0——findDocuments 的时间窗只在 at>0 时才过滤，不会把无时间的条目误杀
+      at: page.at,
+      scene: page.scene,
+      persons: page.persons,
+      period: page.period,
+    }));
 }
 
 /**

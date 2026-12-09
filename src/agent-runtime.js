@@ -10,8 +10,8 @@
  *   · allowedLevels 默认只读+写+JSON，terminal/network/llm/schedule 必须显式开；
  *   · workspaceRoot 空则 fallback deps.workspaceRoot（宿主必须给，否则文件工具越界全拒）。
  */
-import { assistant } from './agent-loop.js?rev=20261209-v2';
-import { runTool, TOOL_NAMES, TOOL_LIST } from './agent-toolbox.js?rev=20261209-v2';
+import { assistant } from './agent-loop.js?rev=20261209-v3';
+import { runTool, TOOL_NAMES, TOOL_LIST } from './agent-toolbox.js?rev=20261209-v3';
 
 export const AGENT_RUNTIME_VERSION = 1;
 

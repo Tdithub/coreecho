@@ -183,3 +183,26 @@ test('metaLabelOf：三件套任意组合，人物最多 3 个', async () => {
   assert.equal(m.metaLabelOf({}), '');
   assert.equal(m.metaLabelOf({ persons: ['阿哲'] }), '阿哲');
 });
+
+// ── [localpatch:anchor-meta] 适配层：整理稿 → 可检索文档 ──
+test('reviewPagesToDocs：字段对齐 memory-find，at/scene/persons 不丢', async () => {
+  const m = await import('../src/review-anchor.js');
+  const find = await import('../src/memory-find.js');
+  const pages = [
+    { id: 'r1', title: '关于边界', period: '2026-12-08', at: T0, body: '那天他说边界是约定', scene: '私聊', persons: ['主人'] },
+    { id: 'r2', title: '群里的争论', period: '12-07', at: T0 + DAY, body: '群里聊到边界有人急了', scene: '群聊', persons: ['阿哲'] },
+  ];
+  const docs = m.reviewPagesToDocs(pages);
+  assert.equal(docs.length, 2);
+  assert.deepEqual(Object.keys(docs[0]).sort(), ['at', 'id', 'kind', 'period', 'persons', 'scene', 'text', 'title'].sort());
+  assert.equal(docs[0].kind, 'review', '默认 kind=review');
+  assert.equal(docs[0].text, '那天他说边界是约定', 'body → text');
+  assert.equal(docs[0].at, T0, 'at 不丢（时间窗过滤靠它）');
+  assert.equal(docs[0].scene, '私聊', 'scene 不丢（场景过滤靠它）');
+  // 端到端：通过适配层后能按场景筛
+  const onlyPrivate = find.findDocuments({ query: '边界', docs, scenes: ['私聊'] });
+  assert.deepEqual(onlyPrivate.hits.map((h) => h.id), ['r1']);
+  assert.equal(find.findDocuments({ query: '边界', docs, persons: ['阿哲'] }).hits[0].id, 'r2');
+  // 脏数据不炸
+  assert.deepEqual(m.reviewPagesToDocs([null, {}, { id: 'x' }]), []);
+});

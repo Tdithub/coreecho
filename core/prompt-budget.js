@@ -29,6 +29,10 @@ export const DEFAULT_PROMPT_BLOCKS = Object.freeze({
   cognition: { weight: 0.08, min: 0, max: 1000 },
   // 刚才这一会儿：保底且受保护——她抱怨「抓不到刚聊到哪儿」就是这块被挤没了
   recent: { weight: 0.20, min: 500, max: 3000, protected: true },
+  // [localpatch:anchor-meta] 睡前整理的锚点（她自己的叙事，只给标题）。
+  //   单独一档，不和日签/房间/此刻挤同一个 misc——否则谁先收集谁占，
+  //   她的整理会随机挤掉别的块（或反过来被挤掉）。
+  review: { weight: 0.12, min: 200, max: 1200 },
   // 工具/表情/等待等操作性说明
   tools: { weight: 0.10, min: 0, max: 1500 },
   // 其它零散块（日签、房间、此刻…）合起来算一档

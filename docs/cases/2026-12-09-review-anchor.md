@@ -132,6 +132,30 @@ memory-find           加 scenes / persons 过滤 —— 只在回溯时用，�
 滋味是唯一由系统补的——客观底色 + 主观命名，冲突时以她的标题为准。
 ```
 
+## 三-4、两个「现在不修就会错」的缺口（2026-12-09 已修）
+
+### ① 锚点要独立预算档（原来和 misc 抢）
+
+```text
+问题：锚点归 misc，而 misc 上限只有 800 字，里面已经住着
+      日签摘要 / 房间清单 / 此刻状态 / 我眼中的自己…
+      12 个锚点 ≈ 400 字 → 谁先收集谁占，锚点会随机挤掉别的块（或反过来）
+
+修法：prompt-budget 新增 review 块（weight 0.12 / min 200 / max 1200），
+      锚点默认归它 —— 她的整理不再和她别的字互相抢食。
+```
+
+### ② 缺「整理稿 → 可检索文档」的适配层
+
+```text
+问题：memory-find 要 { kind, text, at, scene, persons }，
+      整理稿是 { body, period, memberIds, scene, persons }。
+      没有适配层，每个调用方各写一份，漏 at 或 scene 就静默丢过滤能力。
+
+修法：reviewPagesToDocs(pages) —— body→text、at/scene/persons 原样带过去。
+      测试钉住：经适配层后能按场景/人物精确筛。
+```
+
 ## 四、和已有东西的关系
 
 ```text
