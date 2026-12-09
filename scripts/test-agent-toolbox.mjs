@@ -116,3 +116,38 @@ test('review_write / review_open 走注入的 reviewStore；没注入时说清�
   assert.equal(miss.ok, false);
   assert.match(miss.error, /reviewStore/);
 });
+
+// [localpatch:review-venue-hint] 跨场地的整理稿注入时会被整页丢掉（过滤口径没放宽），
+// 所以写的时候就得让她知道——不然又是「静默失效」。判据用 core 的真实现，不在这里另写一份。
+test('review_write：引用了跨场地的记忆 → 返回里带 hint，说清会被丢+两条出路', async () => {
+  const { reviewAnchor } = await import('../core/index.js');
+  const records = [
+    { id: 'm1', platform: 'qq', conversationKey: 'private:1' },
+    { id: 'm2', platform: 'qq', conversationKey: 'group:99' },
+    { id: 'm3', platform: 'qq', conversationKey: 'private:1' },
+  ];
+  const hintOf = (ids) => reviewAnchor.reviewVenueHint(reviewAnchor.reviewVenueMismatch(ids, records));
+  const deps = {
+    reviewStore: { write: (a) => ({ ok: true, id: 'rv-2', title: a.title, chars: 4, pages: 2, updated: false }) },
+    reviewVenueHint: hintOf,
+  };
+
+  const mixed = await runTool('review_write', { title: 't', body: 'b', memberIds: ['m1', 'm2'] }, deps);
+  assert.equal(mixed.ok, true);
+  assert.match(mixed.result.hint, /2 个不同场地/, `要报出跨了几个场地；实际：${mixed.result.hint}`);
+  assert.match(mixed.result.hint, /私聊 1/);
+  assert.match(mixed.result.hint, /群 99/);
+  assert.match(mixed.result.hint, /拆成两页/);
+
+  const same = await runTool('review_write', { title: 't', body: 'b', memberIds: ['m1', 'm3'] }, deps);
+  assert.equal(same.ok, true);
+  assert.equal('hint' in same.result, false, '同场地不许塞 hint');
+
+  const noHook = await runTool('review_write', { title: 't', body: 'b', memberIds: ['m1', 'm2'] }, { reviewStore: deps.reviewStore });
+  assert.equal(noHook.ok, true, '没有判据钩子时照常写页');
+  assert.equal('hint' in noHook.result, false);
+
+  const boom = await runTool('review_write', { title: 't', body: 'b', memberIds: ['m1', 'm2'] }, { reviewStore: deps.reviewStore, reviewVenueHint: () => { throw new Error('读卡失败'); } });
+  assert.equal(boom.ok, true, '判据炸了也不能把写页带崩');
+  assert.equal('hint' in boom.result, false);
+});

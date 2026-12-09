@@ -85,6 +85,17 @@ export function registerReview(ctx, { enabled, log, dir: dirOverride } = {}) {
     }
   };
 
+  /** 读记忆卡里的记录（只为判「这页跨了几个场地」；读不到就返回空，不提示、也不打断写页）。 */
+  const readRecords = (dir) => {
+    try {
+      const raw = fs.readFileSync(path.join(dir, 'memory-card.json'), 'utf8');
+      const card = JSON.parse(raw);
+      return Array.isArray(card?.records) ? card.records : [];
+    } catch {
+      return [];
+    }
+  };
+
   const deps = () => {
     const dir = String(dirOverride ?? reviewDir());
     return {
@@ -98,6 +109,10 @@ export function registerReview(ctx, { enabled, log, dir: dirOverride } = {}) {
           reviewPagesToDocs: reviewAnchor.reviewPagesToDocs,
         },
       }),
+      // [localpatch:review-venue-hint] 跨场地的整理稿注入时会被丢掉 → 写的时候就告诉她（不放宽过滤）。
+      reviewVenueHint: (memberIds) => reviewAnchor.reviewVenueHint(
+        reviewAnchor.reviewVenueMismatch(memberIds, readRecords(dir)),
+      ),
       now: Date.now(),
       workspaceRoot: dir,
     };

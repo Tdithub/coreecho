@@ -240,9 +240,16 @@ export async function runTool(name, args, deps = {}) {
           tags: a.tags,
         }, { now: deps.now });
         if (!out.ok) return errResult(`整理稿没写成：${out.reason ?? '未知原因'}`);
+        // [localpatch:review-venue-hint] 跨场地的页在注入时会被整页丢掉（filterSchemasByVisible 口径没放宽）。
+        // 判据住 core（reviewVenueMismatch / reviewVenueHint），宿主注入一个取记录的钩子；取不到就不提示。
+        let venueHint = '';
+        try {
+          venueHint = typeof deps.reviewVenueHint === 'function' ? String(deps.reviewVenueHint(a.memberIds) ?? '') : '';
+        } catch { venueHint = ''; }
         return okResult({
           id: out.id, title: out.title, chars: out.chars,
           pages: out.pages, updated: out.updated === true,
+          ...(venueHint ? { hint: venueHint } : {}),
         });
       }
       case 'review_open': {

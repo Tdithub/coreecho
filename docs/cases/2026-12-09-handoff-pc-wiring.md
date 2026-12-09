@@ -375,3 +375,36 @@ rev 20261211-v9（改 core 必须 bump，否则 test-core-rev-sync 红）
    但她的整理稿恰好容易跨场地——要不要给 review 条目放宽成「任一成员可见」，等用户定。
 2. 手机端 `review-pages.json` 与 PC 这份不同步（PC 至今没有该文件），要先有一次搬运。
 
+---
+
+## 六、跨场地整理「会被丢掉」可见化（PC 侧接线，2026-12-09 23:39）
+
+手机侧在 `core/review-anchor.js` 给了判据（`reviewVenueMismatch` / `reviewVenueHint`，rev v11），
+PC 侧只做一件事：**写页时把它带出来**，不放宽任何过滤规则。
+
+链路：
+
+```text
+review_write 工具（plugins/coreecho-plus/host/review.js）
+  deps.reviewVenueHint(ids) → 读 <memoryDir>/memory-card.json 的 records
+                            → core reviewVenueMismatch(ids, records)
+                            → core reviewVenueHint(mismatch)   // 不跨场地给空串
+src/agent-toolbox.js: review_write case 把非空结果放进 result.hint
+```
+
+守住的三条：
+- 读卡失败 / 钩子抛错 → 不提示、照常写页（判据不能把写页带崩）
+- 同场地 → 不带 hint 键（不是 `hint: ''`，免得下游把空串当提示渲染）
+- 没有钩子（其它宿主/测试）→ 行为不变
+
+验证：
+
+```text
+scripts/test-agent-toolbox.mjs 10/10（新增 1 条：跨场地带 hint / 同场地不带 / 无钩子不变 / 钩子抛错不带崩）
+真实卡实测：私聊 2021116102 + 群 643229328 → 「这页引用了 2 个不同场地的记忆……要么拆成两页各写一边」
+```
+
+下一轮（手机侧已写进文档的约束）：venue 记在页上，且判定必须是
+`venue 匹配 AND 所有成员在当前场地可见`——不能拿 venue 替换成员过滤（反例：私聊写的页引用了群里的事，
+纯 venue 判定会把群内容借这页漏进私聊）。
+
