@@ -88,6 +88,87 @@ const clampInt = (v, fb, lo, hi) => {
   return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fb;
 };
 
+// ══════════════════════════════════════════════════════════════════════════
+// [localpatch:diary-positioning] 日记的定位（2026-12-09 用户修正）
+//
+// 用户原话：「日记应该是每天的总结，是她精确的记忆，是她能自己翻的记忆档案」
+//
+// 所以三条口径：
+//   ① 一天一篇：以**日期**为主键（不是 append 的碎片流）——她要能翻到「12-07 那天」
+//   ② 精确优先：记事实（谁说了什么、做了什么、结果如何），不是心情随笔；
+//      心情可以带一句，但不能替代事实
+//   ③ 可翻的档案：按日期区间读得到（read_diary 支持 since/until）、能被检索命中
+//
+// 与其他两层分工（别互相抢）：
+//   日记   = 当天完整、精确     （她写，一天一篇，事实层）
+//   整理稿 = 跨几天的提炼       （她写，锚点只给标题，理解层）
+//   digest = 系统生成的摘要     （author: generated）——与日记重复，应降级为线索或退役
+// ══════════════════════════════════════════════════════════════════════════
+
+/** 本地日历日期键（YYYY-MM-DD）；与 memory-card 的 todayKey 同口径。 */
+export function dayKeyOf(ts = Date.now()) {
+  const d = new Date(Number(ts) || Date.now());
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/**
+ * 把日记条目按「天」归拢成档案：一天一篇。
+ * @param {Array<{at,text,mood?,tags?}>} entries
+ * @returns {Array<{day, entries, text, chars, mood, tags}>} 按日期升序（旧→新）
+ */
+export function groupDiaryByDay(entries = []) {
+  const map = new Map();
+  for (const e of Array.isArray(entries) ? entries : []) {
+    if (!e) continue;
+    const text = String(e.text ?? '').trim();
+    if (!text) continue;
+    const at = Date.parse(e.at ?? '') || Number(e.at) || 0;
+    const day = dayKeyOf(at || Date.now());
+    if (!map.has(day)) map.set(day, { day, entries: [], mood: '', tags: new Set() });
+    const bucket = map.get(day);
+    bucket.entries.push({ at, text });
+    if (!bucket.mood && e.mood) bucket.mood = String(e.mood).slice(0, 80);
+    for (const t of Array.isArray(e.tags) ? e.tags : []) bucket.tags.add(String(t).slice(0, 24));
+  }
+  return [...map.values()]
+    .sort((a, b) => (a.day < b.day ? -1 : 1))
+    .map((b) => {
+      const text = b.entries.map((x) => x.text).join('\n');
+      return { day: b.day, entries: b.entries, text, chars: text.length, mood: b.mood, tags: [...b.tags] };
+    });
+}
+
+/**
+ * 选注入用的日记：最近 N 天，按天给出，受字符预算。
+ * 为什么只给最近几天：日记是「档案」，全文按需翻（read_diary / memory_find），
+ * 每轮塞整本会挤掉最近上下文——这正是注入体积的老问题。
+ * @returns {{ text: string, days: string[], chars: number, omitted: number }}
+ */
+export function renderDiaryDigest(entries = [], { days = 2, maxChars = 800, now = Date.now() } = {}) {
+  const want = Math.max(1, Math.floor(Number(days) || 2));
+  const limit = Math.max(80, Math.floor(Number(maxChars) || 800));
+  const all = groupDiaryByDay(entries);
+  const picked = all.slice(-want);
+  if (!picked.length) return { text: '', days: [], chars: 0, omitted: 0 };
+  const blocks = [];
+  let used = 0;
+  for (const d of [...picked].reverse()) { // 新的在前
+    const head = `${d.day}`;
+    const body = d.text.length > 240 ? `${d.text.slice(0, 239)}…` : d.text;
+    const line = `【${head}】${body}`;
+    if (used + line.length + 1 > limit) break;
+    blocks.push(line);
+    used += line.length + 1;
+  }
+  return {
+    text: blocks.join('\n'),
+    days: picked.map((d) => d.day),
+    chars: used,
+    omitted: Math.max(0, all.length - picked.length),
+  };
+}
+
 /**
  * 规整一条自写层的写入内容（类比 dsh-world 的 note_add）。
  * @param {string} layerId 层 id

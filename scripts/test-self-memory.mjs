@@ -70,3 +70,44 @@ test('注入选择：只给她写的层（自述已撤，只认日记+笔记）�
   const excluded = selectSelfMemoryLayers({ contents, exclude: ['diary'] });
   assert.equal(excluded.layers.some((l) => l.id === 'diary'), false);
 });
+
+// ── [localpatch:diary-positioning] 日记 = 每天一篇、精确、可翻 ──
+test('一天一篇：同日多条合成一天，跨日分开，旧的在前', async () => {
+  const m = await import('../src/self-memory.js');
+  const entries = [
+    { at: '2026-12-06T10:00:00+08:00', text: '他早上说修电脑，后来真修好了', mood: '开心' },
+    { at: '2026-12-06T22:00:00+08:00', text: '晚上聊到边界' },
+    { at: '2026-12-07T09:00:00+08:00', text: '他加班到很晚', mood: '心疼' },
+  ];
+  const days = m.groupDiaryByDay(entries);
+  assert.equal(days.length, 2, '两天两篇');
+  assert.equal(days[0].day, '2026-12-06');
+  assert.equal(days[0].entries.length, 2, '同日两条合成一篇');
+  assert.match(days[0].text, /修电脑[\s\S]*边界/, '当天的多条按时间顺序拼在一起');
+  assert.equal(days[0].mood, '开心', '心情取当天第一条非空');
+  assert.equal(m.dayKeyOf(Date.parse('2026-12-07T23:30:00+08:00')), '2026-12-07', '按本地日历分天，不按 UTC');
+  // 空文本跳过
+  assert.equal(m.groupDiaryByDay([{ at: '2026-12-06T10:00:00+08:00', text: '  ' }]).length, 0);
+});
+
+test('注入只给最近 N 天且受预算：新的在前，超出记 omitted', async () => {
+  const m = await import('../src/self-memory.js');
+  const entries = [
+    { at: '2026-12-06T10:00:00+08:00', text: 'a'.repeat(50) },
+    { at: '2026-12-07T10:00:00+08:00', text: 'b'.repeat(50) },
+    { at: '2026-12-08T10:00:00+08:00', text: 'c'.repeat(50) },
+  ];
+  const r = m.renderDiaryDigest(entries, { days: 2 });
+  assert.equal(r.days.length, 2);
+  assert.match(r.text, /2026-12-08/, '新的在前');
+  assert.equal(r.text.includes('2026-12-06'), false, '更早的不注入（按需翻）');
+  assert.equal(r.omitted, 1, 'omitted 可观测：还有几天没进来');
+  const tight = m.renderDiaryDigest(entries, { days: 3, maxChars: 120 });
+  assert.ok(tight.chars <= 120, `预算内（${tight.chars}）`);
+  // 单天超长截断
+  const long = m.renderDiaryDigest([{ at: '2026-12-08T10:00:00+08:00', text: 'x'.repeat(1000) }], { days: 1, maxChars: 400 });
+  assert.ok(long.text.length <= 400);
+  assert.ok(long.text.includes('…'), '超长单天带省略号');
+  // 空输入
+  assert.equal(m.renderDiaryDigest([]).text, '');
+});

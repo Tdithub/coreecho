@@ -7,7 +7,7 @@
 // - forward id 只允许安全字符，长度受限，避免把任意内容当参数传给 OneBot/日志
 // - 只格式化，不访问网络；调用方负责“id 必须来自当前会话已见消息”的校验
 
-import { truncateText } from '../../../src/md-to-plain.js?rev=20261211-v10';
+import { truncateText } from '../../../src/md-to-plain.js?rev=20261211-v11';
 
 export function sanitizeForwardId(value) {
   const s = String(value ?? '').trim();
