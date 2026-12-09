@@ -103,7 +103,10 @@ const clamp11 = (v) => (Number.isFinite(Number(v)) ? Math.min(1, Math.max(-1, Nu
 export function summarizeReviewAffect(page, records = [], { now = Date.now(), config = {} } = {}) {
   const cfg = normalizeReviewConfig(config);
   const ids = new Set((Array.isArray(page?.memberIds) ? page.memberIds : []).map(String));
-  const list = (Array.isArray(records) ? records : []).filter((r) => r && (!ids.size || ids.has(String(r.id ?? ''))));
+  // [localpatch:anchor-affect-snapshot] 没写 memberIds 就**不算**：以前「没指定成员 = 取全部」，
+  //   那会让一篇没挂成员的整理稿拿到别人记忆的味道——宁可没有滋味，不发错的味道。
+  if (!ids.size) return null;
+  const list = (Array.isArray(records) ? records : []).filter((r) => r && ids.has(String(r.id ?? '')));
   if (!list.length) return null;
 
   let wSum = 0;
@@ -147,6 +150,24 @@ export function flavorOf(valence, arousal = 0.5) {
   return a >= 0.55 ? '辣' : '苦';            // 负面高唤醒=辣（气/急），低唤醒=苦（难过/遗憾）
 }
 
+/** 滋味快照清洗：只留 warmth/flavor/label/count，数值越界丢弃。 */
+function sanitizeAffectSnapshot(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const warmth = Number(raw.warmth);
+  const count = Math.floor(Number(raw.count));
+  const flavor = String(raw.flavor ?? '').trim();
+  const label = String(raw.label ?? '').trim();
+  if (!Number.isFinite(warmth) || warmth < -1 || warmth > 1) return null;
+  if (!flavor && !label) return null;
+  return {
+    warmth: Math.round(warmth * 100) / 100,
+    flavor: flavor.slice(0, 8),
+    label: label.slice(0, 16),
+    count: Number.isFinite(count) && count > 0 ? count : 0,
+    at: Number(raw.at) > 0 ? Number(raw.at) : 0,
+  };
+}
+
 /**
  * 规整一篇整理稿。
  * @param {object} page { id, title, period?, at?, body, memberIds?, tags? }
@@ -185,6 +206,11 @@ export function normalizeReviewPage(page, config = {}) {
       // [localpatch:anchor-lifecycle] 打开记录：她真的看过几次、最后一次什么时候。
       openCount: Math.max(0, Math.floor(Number(src.openCount) || 0)),
       lastOpenedAt: Number(src.lastOpenedAt) > 0 ? Number(src.lastOpenedAt) : 0,
+      // [localpatch:anchor-affect-snapshot] 滋味快照：写入那一刻这块记忆是什么味道。
+      //   为什么存下来：滋味本该是「当时」的，不该随她哪天打开而变；
+      //   也让注入不必每轮去翻 records（PC 端 anchors({records:[]}) 曾因此永远算不出滋味）。
+      //   只认四个字段、数值钳制；坏快照当没有，回落到现算。
+      affect: sanitizeAffectSnapshot(src.affect),
     },
   };
 }
@@ -305,6 +331,21 @@ export function metaLabelOf(page) {
   const rel = String(page?.relation ?? '').trim();
   if (rel) parts.push(rel);
   return parts.join('·');
+}
+
+/**
+ * [localpatch:anchor-affect-snapshot] 写入时把滋味算好、存进整理稿。
+ * 宿主在 review_write 落盘前调一次：
+ *   const page = stampReviewAffect(draft, records, { now, config });  → 再 normalizeReviewPage(page)
+ * 没有成员记录时返回原稿（不编造滋味）；affect 已存在则不覆盖（改写时保留原味）。
+ * @param {object} draft  整理稿草稿（含 memberIds）
+ * @param {Array} records 当时的原文记录
+ */
+export function stampReviewAffect(draft, records = [], { now = Date.now(), config = {} } = {}) {
+  const src = draft && typeof draft === 'object' ? { ...draft } : {};
+  if (src.affect && typeof src.affect === 'object') return src;
+  const affect = summarizeReviewAffect(src, records, { now, config });
+  return affect ? { ...src, affect: { ...affect, at: now } } : src;
 }
 
 /**

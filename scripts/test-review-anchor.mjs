@@ -370,3 +370,29 @@ test('候选渲染：编号 + 日期；空清单给 empty 而不是空块', asyn
   assert.equal(empty.empty, true);
   assert.equal(empty.text, '', '空清单不产出空块，由调用方给「今天没什么要留的」');
 });
+
+// ── [localpatch:anchor-affect-snapshot] 滋味快照：写入时算好，之后不依赖 records ──
+test('滋味快照：写入时算好存进整理稿，注入时不再需要 records', async () => {
+  const m = await import('../src/review-anchor.js');
+  const DAY = 86_400_000;
+  const records = [{ id: 'm1', weight: 1, confidence: 1, eIntensity: 1, eArousal: 0.5, eValencePos: 0.9, eValenceNeg: 0, at: T0 }];
+  // 1) 写入时打快照
+  const stamped = m.stampReviewAffect({ id: 'r1', title: '关于边界', body: '正文', memberIds: ['m1'] }, records, { now: T0 });
+  assert.ok(stamped.affect, '打上快照');
+  assert.equal(stamped.affect.flavor, '甜');
+  assert.equal(stamped.affect.at, T0, '记下是什么时候的味道');
+  // 2) 归一化保留快照
+  const norm = m.normalizeReviewPage(stamped);
+  assert.ok(norm.page.affect, '归一化不丢快照');
+  assert.equal(norm.page.affect.warmth, stamped.affect.warmth);
+  // 3) 注入时 records 为空，依然带滋味（这正是 PC 端 anchors({records:[]}) 的场景）
+  const inj = m.selectReviewAnchors({ pages: [norm.page], records: [], config: { enabled: true }, now: T0 + 200 * DAY });
+  assert.match(inj.lines[0], /（暖·甜）$/, '没有 records 也有滋味——而且还是当时的味道，不随时间变凉');
+  // 4) 已有快照不覆盖（改写时保留原味）
+  const again = m.stampReviewAffect(stamped, [{ id: 'x', weight: 9, eValenceNeg: 1, eIntensity: 1, at: T0 }], { now: T0 });
+  assert.equal(again.affect.flavor, '甜', '不覆盖已有快照');
+  // 5) 没成员记录不编造
+  assert.equal(m.stampReviewAffect({ id: 'r2', title: 't', body: 'b', memberIds: [] }, records).affect, undefined);
+  // 6) 坏快照被丢
+  assert.equal(m.normalizeReviewPage({ id: 'r3', title: 't', body: 'b', affect: { warmth: 99 } }).page.affect, null);
+});

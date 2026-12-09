@@ -1,6 +1,6 @@
 {
   "rev": "20261211-v9",
-  "at": "2026-12-09T14:39:17.375Z",
+  "at": "2026-12-09T14:57:32.957Z",
   "files": [
     {
       "file": "core/affect.js",
@@ -92,11 +92,11 @@
     },
     {
       "file": "core/review-anchor.js",
-      "hash": "3d5a173acd60ef57"
+      "hash": "71e1e825c3a69837"
     },
     {
       "file": "core/schema.js",
-      "hash": "7c15267c010973e5"
+      "hash": "1bfb3bcd38d3a693"
     },
     {
       "file": "core/self-memory.js",
