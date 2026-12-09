@@ -10,9 +10,9 @@
  * 纯逻辑、零 IO；complete 注入（本地/云都可）。默认关 + shadow：算但不改变行为，
  * 观察一阵再开。本地小模型做「醒不醒」快判断，醒之后再走 assistant 的深度决策。
  */
-import { queryCore } from '../core/core-terminal.js?rev=20261211-v5';
-import { cognize } from '../core/mind-model.js?rev=20261211-v5';
-import { resolveInfoFlow } from './info-flow.js?rev=20261211-v5';
+import { queryCore } from '../core/core-terminal.js?rev=20261211-v6';
+import { cognize } from '../core/mind-model.js?rev=20261211-v6';
+import { resolveInfoFlow } from './info-flow.js?rev=20261211-v6';
 
 export const WAKE_DECISION_VERSION = 1;
 
