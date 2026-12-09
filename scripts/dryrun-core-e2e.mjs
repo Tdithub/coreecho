@@ -5,7 +5,7 @@
 //
 // 只读：不写 memory-card.json、不写 inbox、不改任何落盘字段（用例 A 自己校验这一点）。
 // 用法：node scripts/dryrun-core-e2e.mjs [记忆卡路径]
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { queryCore } from '../src/core-terminal.js';
@@ -220,3 +220,56 @@ const failed = results.filter((r) => !r.ok);
 console.log(`\n===== 端到端：${results.length - failed.length}/${results.length} 通过 =====`);
 for (const f of failed) console.log(`  ❌ ${f.name} ${f.detail}`);
 process.exitCode = failed.length ? 1 : 0;
+
+// ── 数据回传：把「终端作为总闸」到底拦了什么，落成结构化 JSON ────────────
+// [localpatch:e2e-report] 用户要求「测试数据返回仓库」：每次跑完把关键数字写进
+//   docs/reports/core-e2e-gate.json，供仓库里追踪闸门随数据漂移的变化。
+//   只写比值和计数，**不写任何记忆原文**（这个文件是要进 git 的）。
+function gateReport() {
+  const rank = { public: 0, 'semi-public': 1, private: 2 };
+  const byCeiling = { 0: 0, 1: 0, 2: 0 };
+  for (const r of records) byCeiling[recordVenueCeiling(r)] = (byCeiling[recordVenueCeiling(r)] ?? 0) + 1;
+  const perVenue = {};
+  for (const v of VENUES) {
+    const before = records.length;
+    const after = venueFilter(records, v, 4, TERMINAL_CONFIG.venueGate).length;
+    const stranger = venueFilter(records, v, 0, TERMINAL_CONFIG.venueGate).length;
+    perVenue[v] = {
+      total: before,
+      visibleAsSelf: after,
+      blockedAsSelf: before - after,
+      visibleAsStranger: stranger,
+      blockedAsStranger: before - stranger,
+      // 这个场地到底放行了哪些天花板等级（= 闸门口径的可读快照）
+      passedCeilings: [0, 1, 2].filter((c) => c <= rank[v]),
+    };
+  }
+  // 各会话来源计数：跨群/跨私聊是否存在，一眼可查
+  const sources = { group: 0, private: 0, pet: 0, bili: 0, other: 0 };
+  for (const r of records) {
+    const ck = String(r.conversationKey ?? '');
+    if (ck.startsWith('group:')) sources.group += 1;
+    else if (ck.startsWith('private:')) sources.private += 1;
+    else if (ck.startsWith('pet:') || r.platform === 'pet') sources.pet += 1;
+    else if (String(r.platform ?? '') === 'bili') sources.bili += 1;
+    else sources.other += 1;
+  }
+  return {
+    generatedAt: new Date().toISOString(),
+    cardPath: path.basename(path.dirname(path.dirname(cardPath))) + '/memory/memory-card.json',
+    recordCount: records.length,
+    checks: { total: results.length, passed: results.length - failed.length, failed: failed.map((f) => f.name) },
+    venueCeilingDistribution: byCeiling,
+    perVenue,
+    sources,
+  };
+}
+try {
+  const outDir = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', 'docs', 'reports');
+  mkdirSync(outDir, { recursive: true });
+  const outFile = path.join(outDir, 'core-e2e-gate.json');
+  writeFileSync(outFile, `${JSON.stringify(gateReport(), null, 2)}\n`, 'utf8');
+  console.log(`\n闸门数据已写回仓库：docs/reports/core-e2e-gate.json`);
+} catch (e) {
+  console.log(`\n（闸门数据写回失败，不影响测试结论：${e.message}）`);
+}

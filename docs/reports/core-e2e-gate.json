@@ -1,0 +1,57 @@
+{
+  "generatedAt": "2026-12-09T01:03:50.101Z",
+  "cardPath": "char-mw5te5m9/memory/memory-card.json",
+  "recordCount": 1239,
+  "checks": {
+    "total": 11,
+    "passed": 11,
+    "failed": []
+  },
+  "venueCeilingDistribution": {
+    "0": 0,
+    "1": 473,
+    "2": 766
+  },
+  "perVenue": {
+    "private": {
+      "total": 1239,
+      "visibleAsSelf": 1239,
+      "blockedAsSelf": 0,
+      "visibleAsStranger": 489,
+      "blockedAsStranger": 750,
+      "passedCeilings": [
+        0,
+        1,
+        2
+      ]
+    },
+    "semi-public": {
+      "total": 1239,
+      "visibleAsSelf": 473,
+      "blockedAsSelf": 766,
+      "visibleAsStranger": 473,
+      "blockedAsStranger": 766,
+      "passedCeilings": [
+        0,
+        1
+      ]
+    },
+    "public": {
+      "total": 1239,
+      "visibleAsSelf": 0,
+      "blockedAsSelf": 1239,
+      "visibleAsStranger": 0,
+      "blockedAsStranger": 1239,
+      "passedCeilings": [
+        0
+      ]
+    }
+  },
+  "sources": {
+    "group": 474,
+    "private": 600,
+    "pet": 149,
+    "bili": 0,
+    "other": 16
+  }
+}
