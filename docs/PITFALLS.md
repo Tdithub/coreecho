@@ -5094,3 +5094,33 @@ DLOPEN、mcp-servers-stdio 连不上外部服务、cua 要桌面…）。红久�
 embedding-runtime-log / snowluma-upstream-health）。**不用手写 300 条名单**：名单会腐烂，扫描跟着代码走。
 
 **教训**：一个永远红的检查等于没有检查。要么让它绿，要么把噪音隔离到另一个档位。
+
+## #163 rev 冲突：能自动消解，但只该消解「仅差 rev 号」的那些（2026-12-09）
+
+**现象**：全仓 117 个文件带 `?rev=...`，每次 rebase 到对方分支就**整份文件冲突**。
+其中绝大多数冲突块只差一个 rev 号、实质代码完全相同——纯机械劳动。
+
+**已经踩过的坑**（同一类，两次）：
+· 用 `git checkout --ours <file>` 批量解 rev 冲突 → 把该文件里的**实质改动一起冲掉**
+  （core-terminal.js 的第一人称改造整段丢失，靠事后 grep 才发现）
+· `git stash` 中途丢过未提交改动
+
+**修法**：`.gitattributes` + 自定义合并驱动 `revfix`。
+
+```text
+scripts/rev-merge-driver.mjs
+  · 先让 git 正常合并出冲突标记
+  · 只把「两侧去掉 ?rev=号后逐字相同」的冲突块自动取一侧
+  · 实质冲突原样保留标记（实测：对方新增的代码不会被吞）
+
+scripts/setup-git-merge-driver.mjs
+  · 每个 clone 各跑一次（git 的 merge driver 是本地配置，不随仓库走）
+  · 没装的 clone 会退回 git 默认合并 —— 安全，只是仍然会冲突
+```
+
+**为什么不用 `merge=union`**：union 会把两侧不同的行**都保留**，
+`import a from './x.js?rev=v8'` 与 `?rev=v9` 并存 → 重复 import → 语法错。
+union 适用于纯追加型文件，不适用于「同一行只该有一个版本」的 import。
+
+**校验**：`test-rev-merge-driver.mjs` 5 条 —— 只差 rev 消解、取哪一侧、
+实质冲突保留、rev+实质混合、无冲突原样。

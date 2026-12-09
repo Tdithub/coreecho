@@ -224,6 +224,8 @@ const tests = [
   // [localpatch:text-repair] 提示词文本修复：重复压缩/标点折叠/截断。
   // [localpatch:cases-index] docs/cases 索引守卫：修完 bug 必须登记（README 的规矩）。
   'cases-index-check.mjs',
+  // [localpatch:rev-merge-driver] rev 冲突消解驱动：只消解仅差 rev 的冲突。
+  'test-rev-merge-driver.mjs',
   'test-text-repair.mjs',
   // [localpatch:self-memory] 她自己写的记忆层登记 / 归整 / 上限。
   'test-self-memory.mjs',
