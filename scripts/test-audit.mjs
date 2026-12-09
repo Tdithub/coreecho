@@ -229,6 +229,8 @@ const tests = [
   'test-text-repair.mjs',
   // [localpatch:self-memory] 她自己写的记忆层登记 / 归整 / 上限。
   'test-self-memory.mjs',
+  // [localpatch:room-tidy] 房间笔记上限 + 归档：只搬不删、边界文件不动、预演不落盘。
+  'test-room-tidy.mjs',
   // [localpatch:memory-find] 她「自己翻」的检索判据。
   'test-memory-find.mjs',
   // [localpatch:memory-find] 接线：memory_find 真的能翻到（记忆原文/整理稿/房间册子），退三层找房间。

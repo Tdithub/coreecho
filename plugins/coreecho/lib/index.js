@@ -36,6 +36,8 @@ import { registerAgentTask } from '../../coreecho-plus/host/agent-task.js';
 // [localpatch:memory-agency] P0-3c：keep_memory / letgo_memory 两支笔（同一进程直调 applyMemoryCardAction）。
 import { registerMemoryAgency } from '../../coreecho-plus/host/memory-agency.js?rev=20261211-v11';
 import { registerCoopanion } from '../../coreecho-plus/host/coopanion.js';
+// [localpatch:room-tidy] 房间笔记的上限 + 归档（只搬不删，core 判据在 self-memory）。
+import { startRoomTidyTimer, roomDirFor } from './room-tidy.js';
 import { registerOptionalTools } from './register-optional-tools.js';
 import { resolvePersonaFile } from './persona.js';
 import { discoverSnowLumaConnection } from '../../coreecho-plus/lib/snowluma-conn.js?rev=20261211-v11';
@@ -625,6 +627,7 @@ export function apply(ctx) {
   let biliSessionEpoch = 0;
   // 砍链一刀：let syncTimer 随 QQ→B站 定时器删除。
   let memoryCardTimer = null;
+let roomTidyTimer = null;
   let brainlineSeedTimer = null;
   let brainlineGistStart = null;
   let brainlineGistTimer = null;
@@ -1034,6 +1037,19 @@ export function apply(ctx) {
   // [localpatch:encode-modulation] 边④ 前置注入：ingest 之前算 relationTier + likingNet。
   setInboxPersonProvider((item) => brainlineHost.personOf(item));
   memoryCardTimer = startMemoryCardTimer({ log: pluginLog, callBridge, onIngested: brainlineHost.observe });
+  // [localpatch:room-tidy] 房间笔记超 80 条就把最早的搬进 _归档/（写房间的是外部 MCP，我们只能事后收）。
+  // 配置：config.roomTidy { enabled, cap, intervalMs, dryRun }；默认开、默认只搬不删。
+  try {
+    roomTidyTimer = startRoomTidyTimer({
+      getRoomDir: () => {
+        try { return roomDirFor(memoryCardPaths().dir); } catch { return ''; }
+      },
+      getConfig: () => readUnified().config?.roomTidy ?? {},
+      log: pluginLog,
+    });
+  } catch (error) {
+    pluginLog('[room-tidy] 定时器没起来（已忽略）：', String(error?.message ?? error).slice(0, 160));
+  }
   // seed 一次性导入（brainline 内部按 cardId 幂等）：等首轮整理（8 秒）跑完再导，否则读到旧卡。
   brainlineSeedTimer = setTimeout(() => {
     try {
@@ -3890,6 +3906,7 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ${writeOut('$
     try { sessionEventOff?.(); } catch {}
     try { billing.dispose(); } catch {}
     try { memoryCardTimer?.stop?.(); } catch {}
+  try { roomTidyTimer?.stop?.(); } catch {}
     if (brainlineSeedTimer) clearTimeout(brainlineSeedTimer);
     if (brainlineGistStart) clearTimeout(brainlineGistStart);
     if (brainlineGistTimer) clearInterval(brainlineGistTimer);
