@@ -3,9 +3,9 @@
 // 把「想做 → 回想目的 → 认知 → 决策 → 反馈记账」收成 core 层的两个函数，
 // QQ / 桥接只做前端：selectPurpose 选出「想做」→ cognizeOutreach 拿认知结论 → 发送；
 // 主人回应 → noteOutreachFeedback 记好感 delta。
-import { outreachPurpose } from './purpose-engine.js?rev=20261211-v1';
-import { cognize } from '../core/mind-model.js?rev=20261211-v1';
-import { applyLikingFeedback } from '../core/liking.js?rev=20261211-v1';
+import { outreachPurpose } from './purpose-engine.js?rev=20261211-v2';
+import { cognize } from '../core/mind-model.js?rev=20261211-v2';
+import { applyLikingFeedback } from '../core/liking.js?rev=20261211-v2';
 
 export const OUTREACH_COGNITION_VERSION = 1;
 

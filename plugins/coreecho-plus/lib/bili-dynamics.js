@@ -7,7 +7,7 @@
 // 隐私：本模块只读公开动态，不读私信。
 import fs from 'node:fs';
 import path from 'node:path';
-import { fetchMyDynamics } from './bili-api.js?rev=20261211-v1';
+import { fetchMyDynamics } from './bili-api.js?rev=20261211-v2';
 
 function readJson(file, fallback = null) {
   try {

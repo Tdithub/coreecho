@@ -25,14 +25,14 @@
 //   · 这样「点火」和「观察」是同一个开关的两个档：shadow → enabled，
 //     观测数据直接就是将来的基线，不用两套代码。
 
-import { judgeTurnTone } from './affect.js?rev=20261211-v1';
-import { predictAndDecide, normalizePredictConfig, DEFAULT_PREDICT_CONFIG } from './predict-affect.js?rev=20261211-v1';
-import { buildSchemas, filterSchemasByVisible, normalizeSchemaList, normalizeSchemaConfig, DEFAULT_SCHEMA_CONFIG } from './schema.js?rev=20261211-v1';
-import { venueFilter, normalizeVenueGateConfig, DEFAULT_VENUE_GATE_CONFIG } from './support/venue-gate.js?rev=20261211-v1';
-import { likingAll, likingIndex, normalizeLikingConfig, DEFAULT_LIKING_CONFIG } from './liking.js?rev=20261211-v1';
+import { judgeTurnTone } from './affect.js?rev=20261211-v2';
+import { predictAndDecide, normalizePredictConfig, DEFAULT_PREDICT_CONFIG } from './predict-affect.js?rev=20261211-v2';
+import { buildSchemas, filterSchemasByVisible, normalizeSchemaList, normalizeSchemaConfig, DEFAULT_SCHEMA_CONFIG } from './schema.js?rev=20261211-v2';
+import { venueFilter, normalizeVenueGateConfig, DEFAULT_VENUE_GATE_CONFIG } from './support/venue-gate.js?rev=20261211-v2';
+import { likingAll, likingIndex, normalizeLikingConfig, DEFAULT_LIKING_CONFIG } from './liking.js?rev=20261211-v2';
 import {
   reactivateValence, RHO_V, G_REXP,
-} from './mood-valence.js?rev=20261211-v1';
+} from './mood-valence.js?rev=20261211-v2';
 
 // v6：[localpatch:core-evidence-gate] 只读结果多 evidenceCount / affectMass（决策的证据口径），
 //     注入块不再把零证据渲染成「趋近」。
@@ -225,14 +225,18 @@ export function composeInnerStance(out) {
     return { stance: '观望', text: '', conflict: '' };
   }
   const close = decision === '趋近';
-  let text = close ? `对着眼前这个人，你偏「趋近」——想靠近一点` : `对着眼前这个人，你偏「回避」——想退一步`;
+  // [localpatch:first-person-stance] 2026-12-09：改**第一人称内心**，不再是「系统告诉她」。
+  //   旧写法「对着眼前这个人，你偏『回避』——想退一步」是外部判定，读起来像别人替她下结论。
+  //   新写法是她在想：「对着眼前这个人，我想退一步」——同一个判定，归属换成她。
+  //   数字（趋近度/情绪强度）不再进句子：那是仪表不是心里话；校准时从 out.prediction / trace 取。
+  let text = close ? `对着眼前这个人，我有点想靠近` : `对着眼前这个人，我想退一步`;
   let conflict = '';
   // 矛盾注解（最多一条，优先关系底色）：回避但心里亲近 / 趋近但心里别扭
   if (likeNet !== null && (close ? likeNet < 0 : likeNet > 0)) {
     conflict = 'liking';
     text += close
-      ? `（虽然心里对你还有点别扭，这会儿还是想靠近）`
-      : `（心里对你是亲近的，但这会儿想退一步静一静）`;
+      ? `——虽然心里还有点别扭，这会儿还是想靠近`
+      : `——心里其实是亲近的，但这会儿想自己待会儿`;
   } else {
     // 认知结论与行为倾向矛盾：趋近但结论负面 / 回避但结论正面
     const conBad = ['负面', '回避', '悲观', '共情'].includes(conclusionDir);
@@ -240,12 +244,14 @@ export function composeInnerStance(out) {
     if ((close && conBad) || (!close && conGood)) {
       conflict = 'conclusion';
       text += close
-        ? `（虽然想到的事有点负面，整体还是想靠近）`
-        : `（想到的事还算正面，但这会儿想先退一步）`;
+        ? `——想到的事不太舒服，整体还是想靠近`
+        : `——想到的事还好，但这会儿想先退一步`;
     }
   }
-  // 数字括号：一致时才带（她要的是「说清靠近还是退」，数字是辅助）
-  text += `（趋近度 ${Math.round(approach * 100) / 100}，情绪强度 ${Math.round(intensity * 100) / 100}）。`;
+  // 强度用自然表述代替数字（情绪明显时才提一句）
+  if (intensity >= 0.6) text += `（这事儿上我情绪挺明显的）`;
+  else if (intensity > 0 && intensity <= 0.2) text += `（没什么劲儿，淡淡的）`;
+  text += '。';
   return { stance: decision, text, conflict };
 }
 
@@ -340,7 +346,10 @@ export function corePromptBlock(out, options = {}) {
   //   like 仍计算（上面 likeCandidates 一段保持不动），供诊断接口与融合函数用，不再渲染成行。
 
   if (!parts.length) return '';
-  parts.push('（这是心里的倾向，判断用，不是必须照做，也别念出来。）');
+  // [localpatch:first-person-stance] 2026-12-09：原来的「（这是心里的倾向，判断用，
+  //   不是必须照做，也别念出来。）」是**导演给演员的指示**——它同时在说「这不是你的想法」。
+  //   改成她自己的注脚：功能还在（别念出来），语气归她。
+  parts.push('（心里的事，不用说出口。）');
   let s = `\n\n${parts.join('')}`;
   if (s.length > maxChars) s = `${s.slice(0, maxChars - 1)}…`;
   return s;
