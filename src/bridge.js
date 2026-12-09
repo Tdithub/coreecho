@@ -158,6 +158,10 @@ import { relationSlotOf } from '../core/support/venue-gate.js?rev=20261210-v1';
 // 写入方（*-daily.json 生成器，不在本仓库）会吐出「昨天跟他说了」×3 + 尾部「。。」这种坏文本，
 // 读取侧原来纯透传，坏行原样进提示词。这里压重复 → 折标点 → 按预算断在句读处。
 import { repairPromptText } from './text-repair.js?rev=20261210-v1';
+// [localpatch:prompt-budget] 注入预算分配（2026-12-09 接线）。判据住 core：
+// 每块有 weight/min/max，先满足保底、剩余按权重注水、满 max 的退出再分。
+// 开关在 config.json 的 promptBudget.enabled，默认关（见 roleHintForMode 里的说明）。
+import { applyPromptBudget } from './prompt-budget.js?rev=20261210-v1';
 // [localpatch:attend-gate] 统一门控（shadow 记录 + enforce 真门，两个开关独立）
 // 2026-12-06：判据已上移到核心层 core/wake-rhythm.js，这里只留旧名字的转出。
 import { computeAttendScore, decideAttendEnforcement, normalizeAttendGate, judgeRest } from './attend-gate.js?rev=20261210-v1';
@@ -11924,23 +11928,45 @@ async function describeImageForModel(buffer, mimeType) {
       core, scene, daily, tone, identity, personaMode: resolvedMode, mode, maxChars: roleInjectMaxChars, sceneId,
     });
     // [localpatch:diary-share] 日记也进通用前缀（QQ / 桌宠都能看到她写在 B站 的那本）
-    const base = (composed.text || '') + moodPromptLine() + digestPromptLine() + leafPromptLine() + worldPromptLine() + selfPromptLine();
+    // [localpatch:prompt-budget] 2026-12-09 接线：改成「先收集 → 后分配」。
+    // 旧写法把每块各自拼好的字符串直接 join —— 谁写长谁占，没有全局预算。真机量过：
+    // 66795 字节里人格核心 38109（57%），「刚才这一会儿」只有 610 字节（0.9%），62 倍。
+    // 现在每块先收进 texts，再由 core 的 applyPromptBudget 统一分字（判据住 core，P7）。
+    const personaText = composed.text || '';
+    // 这几个 *PromptLine 各自以 "\n\n" 开头（靠这个和上一块隔开），现在被拆成独立块、
+    // 由 joinBlocks 统一补 "\n\n"，所以先削掉开头的空行，避免出现四个换行。
+    const miscText = (moodPromptLine() + digestPromptLine() + leafPromptLine() + worldPromptLine() + selfPromptLine()).replace(/^\n+/, '');
     // personaOnly：只要人格卡正文（唤醒提示词用）。管理员规则 / B站简报 / 记忆卡
     // 唤醒侧自己已经各拼过一遍，这里再拼会让同一段内容在一张纸条上出现两次。
     // [localpatch:persona-dedupe] 同理，情绪/摘录/叶子/世界/自述也由唤醒侧拼，
     // 这里只给角色卡正文——否则【我眼中的自己】会在同一张纸条上出现两次。
-    if (opts.personaOnly) return composed.text || '';
+    if (opts.personaOnly) return personaText;
     // 砍链一刀（2026-12-01，用户 m05737）：原「B站记忆单独追加」的常驻 biliBrief 随
     // QQ⇄B站 通道删除；qq_get_prompt 等非唤醒入口的 B站 身份由【我眼中的自己】自我卡
     // （selfIdentityTextV2 一带含 biliName/biliMid，恒开）承担。
     // 管理员规则放在人格卡之后、记忆之前：优先级高于人格卡，又不会被长记忆挤掉。
-    const adminBlock = adminPromptLine(false);
-    // 记忆卡：自己的长期记忆（角色卡是人设，记忆卡是经历）。插件已按 QQ 预算裁剪。
-    const memoryBlock = memoryCardPromptBlock(key);
+    // 音量状态行很短、也是操作性说明，和 admin 同归 tools 一档。
+    // adminPromptBlock 不带尾部空行，voiceStatusLine 自带，所以要显式补分隔。
+    const toolsText = [adminPromptLine(false), voiceStatusLine()].filter(Boolean).join('\n\n');
     // [localpatch:person-card] 人物卡：qq_get_prompt 这类非唤醒入口也要知道「眼前这个人是谁」，
     // 否则同一个群里换了个人，提示词里还是上一个人的份量。
-    const personBlock = personCardBlockV2(key);
-    return [base, adminBlock, personBlock, memoryBlock, voiceStatusLine()].filter(Boolean).join('\n\n');
+    // 和记忆卡同归 memory 一档，但**排在记忆卡前面**：这一档被预算压时是从尾部截，
+    // 该截掉的是久远记忆，不该先截掉「眼前是谁」。（personCard 自带尾部空行，可直接拼）
+    const memoryText = personCardBlockV2(key) + memoryCardPromptBlock(key);
+    const texts = { persona: personaText, misc: miscText, tools: toolsText, memory: memoryText };
+    const joinBlocks = (b) => [b.persona, b.misc, b.tools, b.memory].filter(Boolean).join('\n\n');
+    // 开关默认关（不是漏了）：这档的 weight 表是按「人格核心已拆成 ≤3000 字」设计的
+    // （见 core/prompt-budget.js:DEFAULT_PROMPT_BLOCKS.persona.max）。现在人格卡还是
+    // 整篇 14k 字，直接按默认权重开，会在任意字符处把她的性格砍掉七成——先由 B
+    // （persona-lite）把人格整理成「核心 + 可裁的层」，再和它一起开：
+    //   config.json → promptBudget.enabled = true
+    const budgetCfg = (cfg.promptBudget && typeof cfg.promptBudget === 'object') ? cfg.promptBudget : {};
+    if (budgetCfg.enabled !== true) return joinBlocks(texts);
+    const budgeted = applyPromptBudget(texts, budgetCfg);
+    // 观测：被压的块记一行（谁被挤、挤到多少），回看时不用猜
+    const squeezed = budgeted.stats.filter((s) => s.capped).map((s) => `${s.id} ${s.want}→${s.got}(${s.capped})`);
+    if (squeezed.length) log(`[prompt-budget] 注入预算 ${budgeted.totalChars} 字，实际用 ${budgeted.used}：${squeezed.join('，')}`);
+    return joinBlocks(budgeted.blocks);
   }
   function currentRoleHint(key = '', personaMode = '') {
     return roleHintForMode('v1', key, personaMode);

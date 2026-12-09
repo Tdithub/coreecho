@@ -25,7 +25,10 @@ assert.match(bridge, /recordMemoryInboxEvent\(\{ key, kind, event, plainContent,
 assert.match(bridge, /recordSelfMemoryEvent\(key, sent\.join\('\\n'\)\)/, 'v2 发送没有记录她自己的发言');
 assert.match(bridge, /recordSelfMemoryEvent\(key, text\)/, 'v1 发送没有记录她自己的发言');
 assert.match(bridge, /isSelf: true/, '桥接 inbox 自发言没有 isSelf 标记');
-assert.match(bridge, /const memoryBlock = memoryCardPromptBlock\(/, 'v1/chat 角色提示没有注入记忆卡');
+// 2026-12-09 [localpatch:prompt-budget-wire]：v1 角色提示改成「先收集四块 → 再统一分配」，
+// 记忆卡不再单独拼成 memoryBlock，而是和人物卡并进同一个 memory 块（人物卡在前，
+// 被预算截时先截久远记忆）。判据跟着搬到新写法，但「记忆卡确实进了提示」这条不变。
+assert.match(bridge, /const memoryText = personCardBlockV2\(key\) \+ memoryCardPromptBlock\(key\);/, 'v1/chat 角色提示没有注入记忆卡');
 assert.match(bridge, /const memoryCardText = memoryCardPromptBlock\(/, 'v2 唤醒提示没有注入记忆卡');
 assert.match(bridge, /\/api\/memory-card\/notify/, '桥接缺少记忆卡容量告警端点');
 assert.match(bridge, /memoryCard: memoryMode\(\) === 'vector' \? '' : memoryCardPromptBlock\(key\)/, 'qq_get_prompt 没有按模式返回记忆卡');

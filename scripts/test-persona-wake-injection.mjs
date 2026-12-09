@@ -41,7 +41,8 @@ const injectionPoints = (bridge.match(/personaWakeBlockV2\(key\)/g) || []).lengt
 assert.ok(injectionPoints >= 2, `人格卡注入点数量异常：${injectionPoints}`);
 
 // ② personaOnly 短路：只出人格卡正文（persona-dedupe 后连 mood/digest/leaf/world/self 也由唤醒侧拼，这里只留 composed.text）。
-assert.match(bridge, /if \(opts\.personaOnly\) return composed\.text \|\| '';/, 'roleHintForMode 缺少 personaOnly 短路');
+// 2026-12-09 [localpatch:prompt-budget-wire]：正文先收进 personaText 再短路，判据跟着改。
+assert.match(bridge, /if \(opts\.personaOnly\) return personaText;/, 'roleHintForMode 缺少 personaOnly 短路');
 
 // ③ 引擎契约。fixture 不用 # 标题，避免被 role-card 的小节解析改变形状。
 const identity = buildPersonaIdentity({ name: '小测', owner: '主人' });

@@ -31,11 +31,14 @@ assert.match(bridge, /person: personLine\.length/, 'lastWakePromptMeta 没有记
 assert.match(bridge, /personCard: lastPersonCardStats/, 'lastWakePromptMeta 没有记录人物卡生成原因');
 
 // 3) 另一条注入路径（qq_get_prompt / 角色提示）也要有，且在记忆卡之前。
-assert.match(bridge, /const personBlock = personCardBlockV2\(key\);/, 'roleHintForMode 没有注入人物卡');
+// 2026-12-09 [localpatch:prompt-budget-wire]：roleHintForMode 改成「先收集四块 → 再统一分配」，
+// 人物卡与记忆卡并进同一个 memory 块。`personCardBlockV2(key) + memoryCardPromptBlock(key)`
+// 这个加号本身就是「人物卡在记忆卡之前」的顺序保证——顺序反了被截时先没的就是眼前这个人。
+assert.match(bridge, /const memoryText = personCardBlockV2\(key\) \+ memoryCardPromptBlock\(key\);/, 'roleHintForMode 没有注入人物卡');
 assert.match(
   bridge,
-  /\[base, adminBlock, personBlock, memoryBlock, voiceStatusLine\(\)\]/,
-  'roleHintForMode 的人物卡次序不对或没并进去（2026-12-01 砍链：原数组里的 biliBrief 常驻简报随 QQ⇄B站 通道删除，次序其余不变）',
+  /const joinBlocks = \(b\) => \[b\.persona, b\.misc, b\.tools, b\.memory\]\.filter\(Boolean\)\.join\('\\n\\n'\)/,
+  'roleHintForMode 的四块次序不对（persona→misc→tools→memory；人物卡+记忆卡同归 memory）',
 );
 
 // 4) 眼前这个人怎么认：私聊取对方，群聊取最近一条非自己的消息；没 QQ 号就放弃（不猜）。

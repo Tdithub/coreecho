@@ -215,6 +215,8 @@ const tests = [
   'test-persona-priority.mjs',
   // [localpatch:prompt-budget] 注入预算分配：封顶/保底/注水/截断。
   'test-prompt-budget.mjs',
+  // [localpatch:prompt-budget-wire] 预算接线：bridge 真的调它、默认关时不改输出。
+  'test-prompt-budget-wiring.mjs',
   // [localpatch:text-repair] 提示词文本修复：重复压缩/标点折叠/截断。
   'test-text-repair.mjs',
   // [localpatch:self-memory] 她自己写的记忆层登记 / 归整 / 上限。
