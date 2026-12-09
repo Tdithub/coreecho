@@ -11,7 +11,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { stripCloudCredentials } from './voice-pack-secrets.js?rev=20261211-v6';
+import { stripCloudCredentials } from './voice-pack-secrets.js?rev=20261211-v7';
 
 export const IMPORT_CODES = {
   PATH_EMPTY: 'IMPORT_PATH_EMPTY',
