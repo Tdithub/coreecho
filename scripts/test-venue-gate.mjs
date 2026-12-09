@@ -8,8 +8,10 @@ import {
   RELATION_TIERS,
   DEFAULT_VENUE_GATE_CONFIG,
   normalizeVenueGateConfig,
+  SEMI_PUBLIC_STEPS_RECOMMENDED,
   recordVenueCeiling,
   venueVisible,
+  effectiveVenueRank,
   relationTier,
   relationVisible,
   venueFilter,
@@ -29,39 +31,42 @@ test('好感五档表', () => {
 });
 
 test('normalizeVenueGateConfig 默认关', () => {
-  const d = { enabled: false, relation: { enabled: false, minTierForPrivate: 3 } };
-  assert.deepEqual(normalizeVenueGateConfig({}), d);
-  assert.deepEqual(normalizeVenueGateConfig(undefined), d);
-  assert.deepEqual(normalizeVenueGateConfig(null), d);
-  assert.deepEqual(normalizeVenueGateConfig('x'), d);
-  assert.deepEqual(normalizeVenueGateConfig([]), d);
-  assert.deepEqual(normalizeVenueGateConfig({ enabled: 'true' }), d);
-  assert.deepEqual(normalizeVenueGateConfig({ enabled: true }), { enabled: true, relation: { enabled: false, minTierForPrivate: 3 } });
+  // 只断言关键字段，不断言整个对象的字面形状（加配置项不该让这条红）。
+  const shape = (v) => ({
+    enabled: v.enabled,
+    relation: v.relation,
+    semiPublicSteps: { ...v.semiPublicSteps },
+  });
+  const d = shape(normalizeVenueGateConfig({}));
+  assert.deepEqual(shape(normalizeVenueGateConfig(undefined)), d);
+  assert.deepEqual(shape(normalizeVenueGateConfig(null)), d);
+  assert.deepEqual(shape(normalizeVenueGateConfig('x')), d);
+  assert.deepEqual(shape(normalizeVenueGateConfig([])), d);
+  assert.deepEqual(shape(normalizeVenueGateConfig({ enabled: 'true' })), d);
+  // 只断言开关 + 好感子块，不断言整个对象的字面形状（理由同下条 DEFAULT 测试）。
+  const on = normalizeVenueGateConfig({ enabled: true });
+  assert.equal(on.enabled, true);
+  assert.deepEqual(on.relation, { enabled: false, minTierForPrivate: 3 });
 });
 
 test('normalizeVenueGateConfig 好感子块覆盖 + 钳制', () => {
-  assert.deepEqual(
-    normalizeVenueGateConfig({ relation: { enabled: true, minTierForPrivate: 2 } }),
-    { enabled: false, relation: { enabled: true, minTierForPrivate: 2 } }
-  );
+  const rel = (input) => normalizeVenueGateConfig({ relation: input }).relation;
+  assert.deepEqual(rel({ enabled: true, minTierForPrivate: 2 }), { enabled: true, minTierForPrivate: 2 });
   // minTierForPrivate 钳制 [0,4]
-  assert.deepEqual(
-    normalizeVenueGateConfig({ relation: { enabled: true, minTierForPrivate: 99 } }),
-    { enabled: false, relation: { enabled: true, minTierForPrivate: 4 } }
-  );
-  assert.deepEqual(
-    normalizeVenueGateConfig({ relation: { enabled: true, minTierForPrivate: -3 } }),
-    { enabled: false, relation: { enabled: true, minTierForPrivate: 0 } }
-  );
+  assert.deepEqual(rel({ enabled: true, minTierForPrivate: 99 }), { enabled: true, minTierForPrivate: 4 });
+  assert.deepEqual(rel({ enabled: true, minTierForPrivate: -3 }), { enabled: true, minTierForPrivate: 0 });
   // 非数字回退默认
-  assert.deepEqual(
-    normalizeVenueGateConfig({ relation: { enabled: true, minTierForPrivate: 'x' } }),
-    { enabled: false, relation: { enabled: true, minTierForPrivate: 3 } }
-  );
+  assert.deepEqual(rel({ enabled: true, minTierForPrivate: 'x' }), { enabled: true, minTierForPrivate: 3 });
 });
 
 test('DEFAULT_VENUE_GATE_CONFIG 默认关', () => {
-  assert.deepEqual(DEFAULT_VENUE_GATE_CONFIG, { enabled: false, relation: { enabled: false, minTierForPrivate: 3 } });
+  // 只断言「开关和门槛」这几个关键字段，不断言整个对象的字面形状——
+  // 否则每加一个配置项这条就红，改形状比改逻辑还费劲。
+  assert.equal(DEFAULT_VENUE_GATE_CONFIG.enabled, false);
+  assert.equal(DEFAULT_VENUE_GATE_CONFIG.relation.enabled, false);
+  assert.equal(DEFAULT_VENUE_GATE_CONFIG.relation.minTierForPrivate, 3);
+  // [localpatch:venue-relation-tighten] 半公开收紧的默认值必须是「全 0 = 不收紧」，否则一上线就改行为。
+  assert.deepEqual({ ...DEFAULT_VENUE_GATE_CONFIG.semiPublicSteps }, { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0 });
 });
 
 test('recordVenueCeiling 默认私密（宁少漏不多漏）', () => {
@@ -163,4 +168,89 @@ test('venueFilter 非数组输入安全', () => {
   assert.deepEqual(venueFilter(null, 'public'), []);
   assert.deepEqual(venueFilter('x', 'public'), []);
   assert.deepEqual(venueFilter(undefined, 'private'), []);
+});
+
+// ────────────────────────────────────────────────────────────────
+// [localpatch:venue-relation-tighten] 半公开场地按好感收紧
+// 设计意图：基线（群聊只放行天花板<=1 的记录）永远正确；好感只做「额外收紧」，
+// 没档案的人按基线放行，不惩罚。
+// ────────────────────────────────────────────────────────────────
+
+test('effectiveVenueRank：默认配置(全0)等于原 rank，不改变行为', () => {
+  const cfg = normalizeVenueGateConfig({ enabled: true });
+  for (const venue of ['public', 'semi-public', 'private']) {
+    for (const rel of [null, undefined, 0, 1, 2, 3, 4]) {
+      assert.equal(effectiveVenueRank(venue, rel, cfg), VENUE_RANK[venue], `${venue}/rel=${rel}`);
+    }
+  }
+  assert.deepEqual(cfg.semiPublicSteps, { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0 });
+});
+
+test('effectiveVenueRank：没档案(null/undefined) 按基线放行，不惩罚', () => {
+  const cfg = normalizeVenueGateConfig({ semiPublicSteps: SEMI_PUBLIC_STEPS_RECOMMENDED });
+  // 这条最关键：relationTier(undefined) 会回落 0（陌生），若靠 tier 判断就会把
+  // 70 个没档案的群友当成陌生人压到底。必须看原始值是否为 null/undefined。
+  assert.equal(effectiveVenueRank('semi-public', null, cfg), 1);
+  assert.equal(effectiveVenueRank('semi-public', undefined, cfg), 1);
+  assert.equal(effectiveVenueRank('semi-public', '', cfg), 1);
+  // 对照：显式 0（陌生）就该收紧
+  assert.equal(effectiveVenueRank('semi-public', 0, cfg), 0);
+});
+
+test('effectiveVenueRank：推荐档下陌生/眼熟收紧，熟人及以上是基线', () => {
+  const cfg = normalizeVenueGateConfig({ semiPublicSteps: SEMI_PUBLIC_STEPS_RECOMMENDED });
+  assert.equal(effectiveVenueRank('semi-public', 0, cfg), 0, '陌生 → 只剩公开记录');
+  assert.equal(effectiveVenueRank('semi-public', 1, cfg), 0, '眼熟 → 只剩公开记录');
+  assert.equal(effectiveVenueRank('semi-public', 2, cfg), 1, '熟人 → 基线');
+  assert.equal(effectiveVenueRank('semi-public', 3, cfg), 1, '亲近 → 基线（不放宽场地）');
+  assert.equal(effectiveVenueRank('semi-public', 4, cfg), 1, '自己人 → 基线（不放宽场地）');
+});
+
+test('effectiveVenueRank：好感只能收紧，永远不高于原 rank（不能放宽场地）', () => {
+  // 就算有人把 steps 配成正数，normalize 也会夹到 0。
+  const cfg = normalizeVenueGateConfig({ semiPublicSteps: { 0: 5, 1: 3, 2: 1, 3: 0, 4: 0 } });
+  assert.deepEqual(cfg.semiPublicSteps, { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0 }, '正数被夹成 0');
+  // 负数也只允许到基线为止
+  const cfg2 = normalizeVenueGateConfig({ semiPublicSteps: { 0: -99 } });
+  assert.equal(cfg2.semiPublicSteps[0], -2, '下限 -2，且 effectiveVenueRank 会夹到 0');
+  assert.equal(effectiveVenueRank('semi-public', 0, cfg2), 0);
+});
+
+test('effectiveVenueRank：非半公开场地完全不受好感影响', () => {
+  const cfg = normalizeVenueGateConfig({ semiPublicSteps: SEMI_PUBLIC_STEPS_RECOMMENDED });
+  for (const rel of [null, 0, 1, 2, 3, 4]) {
+    assert.equal(effectiveVenueRank('private', rel, cfg), 2, `private/rel=${rel}`);
+    assert.equal(effectiveVenueRank('public', rel, cfg), 0, `public/rel=${rel}`);
+  }
+});
+
+test('venueFilter：半公开 + 推荐档，陌生人看不到群记录，熟人看得到', () => {
+  const cfg = normalizeVenueGateConfig({ enabled: true, semiPublicSteps: SEMI_PUBLIC_STEPS_RECOMMENDED });
+  const records = [
+    { id: 'pub', platform: 'bili' },                          // ceiling 0
+    { id: 'grp', conversationKey: 'group:1', platform: 'qq' }, // ceiling 1
+    { id: 'prv', conversationKey: 'private:1', platform: 'qq' }, // ceiling 2
+  ];
+  assert.deepEqual(venueFilter(records, 'semi-public', 2, cfg).map((r) => r.id), ['pub', 'grp'], '熟人：基线');
+  assert.deepEqual(venueFilter(records, 'semi-public', 1, cfg).map((r) => r.id), ['pub'], '眼熟：被收紧');
+  assert.deepEqual(venueFilter(records, 'semi-public', null, cfg).map((r) => r.id), ['pub', 'grp'], '没档案：基线');
+  // 私聊场地照旧全可见
+  assert.deepEqual(venueFilter(records, 'private', 0, cfg).map((r) => r.id), ['pub', 'grp', 'prv']);
+});
+
+test('venueFilter：默认配置下等价于「逐条 venueVisible && relationVisible」', () => {
+  const cfg = DEFAULT_VENUE_GATE_CONFIG;
+  const records = [
+    { id: 'a', platform: 'bili' },
+    { id: 'b', conversationKey: 'group:1' },
+    { id: 'c', conversationKey: 'private:1' },
+    { id: 'd', private: true },
+  ];
+  for (const venue of ['public', 'semi-public', 'private', 'unknown']) {
+    for (const rel of [null, 0, 1, 2, 3, 4]) {
+      const viaFilter = venueFilter(records, venue, rel, cfg).map((r) => r.id);
+      const viaLoop = records.filter((r) => venueVisible(r, venue) && relationVisible(r, rel, cfg)).map((r) => r.id);
+      assert.deepEqual(viaFilter, viaLoop, `${venue}/rel=${rel}`);
+    }
+  }
 });

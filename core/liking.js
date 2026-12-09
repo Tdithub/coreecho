@@ -256,8 +256,42 @@ export function applyLikingFeedback(before, feedback, cfg) {
     const rawNet = clamp((Lp - negBias * Ln) / (Lp + Ln + 1e-6), -1, 1);
     after = { Lp, Ln, net: clamp(rawNet * shrinkAfter, -1, 1), netRaw: rawNet };
   }
-  const delta = Math.round((after.net - beforeNet) * 1000) / 1000;
-  return { before: beforeNet, after: after.net, delta, contribution, shrink: shrinkAfter, count: nAfter };
+  // [localpatch:liking-feedback-trace] before 这一侧也要按**同一个 shrinkAfter** 重算，
+  // 否则 delta 会混进「整表收缩基线漂移」这一项，读数会骗人。
+  //
+  // 实测反例（k=3 收缩上线后 test-outreach-cognition 红的根因）：
+  //   before 只有 1 条正证据 → net = 1.000 × 0.25 = 0.250；
+  //   投进一条负反馈后证据变 2 条 → 系数涨到 0.40，即使分母里多了负的，
+  //   after = 0.346 > before = 0.250 → delta 显示 +0.096（"被晾之后反而更亲了"）。
+  //   真实情况是：这条负反馈确实在往下拉，只是同时缩系数放宽把整表往上抬了一截。
+  // 所以这里算两个数：
+  //   · delta          = after − beforeBaseline（同 shrinkAfter 口径）→「这条反馈自己的净影响」
+  //   · baselineShift  = beforeBaseline − beforeNet            →「条数变化带动的整表漂移」
+  //   两者相加才等于「观测到的好感变化」，日志想看哪个都有。
+  let beforeSameBasis = beforeNet;
+  {
+    const bwp = Number(before?.wp) || 0;
+    const bwn = Number(before?.wn) || 0;
+    const bsum = Number(before?.sum) || 0;
+    if (bsum > 0) {
+      const bLp = bwp / bsum;
+      const bLn = bwn / bsum;
+      const bRaw = clamp((bLp - negBias * bLn) / (bLp + bLn + 1e-6), -1, 1);
+      beforeSameBasis = clamp(bRaw * shrinkAfter, -1, 1);
+    }
+  }
+  const delta = Math.round((after.net - beforeSameBasis) * 1000) / 1000;
+  const baselineShift = Math.round((beforeSameBasis - beforeNet) * 1000) / 1000;
+  return {
+    before: beforeNet,
+    after: after.net,
+    delta,
+    baselineShift,
+    beforeSameBasis,
+    contribution,
+    shrink: shrinkAfter,
+    count: nAfter,
+  };
 }
 
 // 对单个 target 的好感。

@@ -82,3 +82,44 @@ test('cooled 联动：挫败感折算 + 反馈记忆分寸（被晾不伤感情�
   assert.ok(fb.delta < 0, `被晾 → 好感 delta 为负（${fb.delta}）`);
   assert.ok(Math.abs(fb.delta) < 0.2, `分寸：delta 温和（${fb.delta}），不会一次被晾就冷淡`);
 });
+
+// ────────────────────────────────────────────────────────────────
+// [localpatch:liking-feedback-trace] delta 的语义：只报「这条反馈」的净影响，
+// 不把「整表收缩基线漂移」算进 delta。
+//
+// 背景：k=3 置信收缩上线后，上面那条测试曾红成 +0.096。
+// 根因不是收缩错了，而是 delta 的算法把两件事加在了一起：
+//   beforeNet = netRaw × shrink(beforeCount)        ← 1 条证据 → ×0.25 → 0.250
+//   afterNet  = netRaw' × shrink(beforeCount+1)      ← 2 条证据 → ×0.40 → 0.346
+//   于是 after > before，delta 翻正，看起来像「被晾之后更亲了」。
+// 修法：before 这一侧按同一个 shrinkAfter 重算 → delta 只含反馈本身的影响。
+// ────────────────────────────────────────────────────────────────
+
+test('applyLikingFeedback delta：只含反馈自身影响 + baselineShift 补齐收缩漂移', async () => {
+  const liking = await import('../core/liking.js');
+  const rec = (o) => ({ weight: 0, confidence: 1, eValencePos: 0, eValenceNeg: 0, eLabel: 'joy', ...o });
+  // 一条很强的正证据：收缩前 net≈1.0，1 条证据收缩后剩 0.25。
+  const base = [rec({ target: 'owner', weight: 8, eValencePos: 0.8 })];
+  const fb = { weight: 3, confidence: 0.7, eValencePos: 0, eValenceNeg: 0.22, eLabel: 'sad' };
+  const tol = 2e-3;
+
+  for (const [label, cfg] of [['关闭收缩', { minStrength: 0, confidenceShrink: false }], ['开启收缩', { minStrength: 0 }]]) {
+    const agg = liking.aggregateValence(base, cfg);
+    const r = liking.applyLikingFeedback(agg, fb, cfg);
+    // ① 这条反馈确实在往下拉——无论收缩开不开，delta 都必须是负的。
+    assert.ok(r.delta < 0, `${label}: 负反馈 → delta 为负（${r.delta}）`);
+    // ② 三个数的代数和自洽，日志里两个数相加能还原观测到的变化。
+    assert.ok(Math.abs((r.beforeSameBasis + r.delta) - r.after) < tol, `${label}: beforeSameBasis + delta = after`);
+    assert.ok(Math.abs((r.delta + r.baselineShift) - (r.after - r.before)) < tol, `${label}: delta + baselineShift = after − before`);
+    assert.ok(Math.abs((r.beforeSameBasis - r.baselineShift) - r.before) < tol, `${label}: beforeSameBasis − baselineShift = before`);
+    if (label === '关闭收缩') {
+      // 不收缩时没有基线漂移，两个数应当退化成一个。
+      assert.equal(r.baselineShift, 0);
+      assert.ok(Math.abs(r.beforeSameBasis - r.before) < tol);
+    } else {
+      // 开启收缩且证据从 1 条变 2 条：基线确实上抬了（这正是曾经把 delta 顶翻的那一项）。
+      assert.ok(r.baselineShift > 0, `开启收缩：基线漂移为正（${r.baselineShift}）`);
+      assert.ok(Math.abs(r.beforeSameBasis - 0.4) < tol, `开启收缩：同口径基线 0.4（实际 ${r.beforeSameBasis}）`);
+    }
+  }
+});
