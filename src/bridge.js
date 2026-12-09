@@ -162,6 +162,9 @@ import { repairPromptText } from './text-repair.js?rev=20261211-v8';
 // 每块有 weight/min/max，先满足保底、剩余按权重注水、满 max 的退出再分。
 // 开关在 config.json 的 promptBudget.enabled，默认关（见 roleHintForMode 里的说明）。
 import { applyPromptBudget } from './prompt-budget.js?rev=20261211-v8';
+// [localpatch:anchor-meta] 睡前整理的锚点块：判据取 core/review-anchor.js（经 src 转发 shim）
+import * as reviewAnchor from './review-anchor.js?rev=20261211-v8';
+import { createReviewStore } from './bridge/review-store.js?rev=20261211-v8';
 // [localpatch:attend-gate] 统一门控（shadow 记录 + enforce 真门，两个开关独立）
 // 2026-12-06：判据已上移到核心层 core/wake-rhythm.js，这里只留旧名字的转出。
 import { computeAttendScore, decideAttendEnforcement, normalizeAttendGate, judgeRest } from './attend-gate.js?rev=20261211-v8';
@@ -11964,7 +11967,38 @@ async function describeImageForModel(buffer, mimeType) {
     }
   }
 
-  function roleHintForMode(mode, key = '', personaMode = '', opts = {}) {
+  // [localpatch:anchor-meta] 睡前整理的锚点块（2026-12-09，她自己的设计）：
+//   「这段记忆是以锚点出现在记忆系统里，只有一个标题，类似超链接打开才能看到上下文。」
+// 只注入标题，正文一个字都不进提示词 —— 暗号的答案、只对自己说的话都在正文里，
+// 它们只有她自己 review_open 打开的瞬间才出现（那一刻同时记一次 openCount）。
+// 3 秒缓存：这行每来一条消息都会重算，别每次都读盘。records 暂空 → 不给冷暖标注
+// （summarizeReviewAffect 没数据就不编，只给标题）。
+let reviewAnchorCache = { at: 0, block: '' };
+let reviewStoreSingleton = null;
+function reviewPromptBlock() {
+  const now = Date.now();
+  if (now - reviewAnchorCache.at < 3000) return reviewAnchorCache.block;
+  let block = '';
+  try {
+    const reviewCfg = (cfg.review && typeof cfg.review === 'object') ? cfg.review : {};
+    if (reviewCfg.enabled === true) {
+      reviewStoreSingleton ??= createReviewStore({
+        fs, path, memoryDir: activeMemoryPaths().dir, log,
+        core: reviewAnchor,
+      });
+      // 注意：core 的 selectReviewAnchors 返回的 block 是**预算档 id**（review），
+      // 真正要注入的文本在 store.anchors().text（带【我整理过的】抬头）。
+      const out = reviewStoreSingleton.anchors({ records: [], config: reviewCfg, now });
+      block = out.text || '';
+    }
+  } catch (e) {
+    log(`[review] 锚点块跳过：${e?.message ?? e}`);
+  }
+  reviewAnchorCache = { at: now, block };
+  return block;
+}
+
+function roleHintForMode(mode, key = '', personaMode = '', opts = {}) {
     const resolvedMode = personaMode || (personaInjectionMode() === 'split' ? 'tone' : 'full');
     const split = resolvedMode === 'tone';
     const core = split ? roleRawContent() : (readPersonaLayerText('full') || roleRawContent());
@@ -12008,9 +12042,12 @@ async function describeImageForModel(buffer, mimeType) {
     const memoryText = personCardBlockV2(key) + memoryCardPromptBlock(key);
     // [localpatch:skill-catalog] 技能层（叶）：默认关，开了才按「场景 + 能力」选段。
     const skillsText = skillBlockForScene(sceneId, key);
-    const texts = { persona: personaText, misc: miscText, skills: skillsText, tools: toolsText, memory: memoryText };
+    // [localpatch:anchor-meta] 整理过的：只给标题（受预算 review 档 weight .12 / min 200 / max 1200）。
+    const reviewText = reviewPromptBlock();
+    const texts = { persona: personaText, misc: miscText, skills: skillsText, review: reviewText, tools: toolsText, memory: memoryText };
     // 顺序 = 注入顺序：人格核心（persona）→ 零散块 → 技能 → 工具 → 记忆。
-    const joinBlocks = (b) => [b.persona, b.misc, b.skills, b.tools, b.memory].filter(Boolean).join('\n\n');
+    // 顺序 = 注入顺序：人格核心（persona）→ 零散块 → 技能 → 整理过的（只标题）→ 工具 → 记忆。
+    const joinBlocks = (b) => [b.persona, b.misc, b.skills, b.review, b.tools, b.memory].filter(Boolean).join('\n\n');
     // 开关默认关（不是漏了）：这档的 weight 表是按「人格核心已拆成 ≤3000 字」设计的
     // （见 core/prompt-budget.js:DEFAULT_PROMPT_BLOCKS.persona.max）。现在人格卡还是
     // 整篇 14k 字，直接按默认权重开，会在任意字符处把她的性格砍掉七成——先由 B

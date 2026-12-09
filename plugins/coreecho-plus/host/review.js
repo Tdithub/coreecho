@@ -1,0 +1,136 @@
+/**
+ * plugins/coreecho-plus/host/review.js — 睡前整理的两支笔（review_write / review_open）
+ *
+ * 设计（docs/cases/2026-12-09-review-anchor.md，用户原话：「让她睡前可以给自己整理记忆……
+ * 这段记忆是以锚点出现在记忆系统里，只有一个标题，类似超链接打开才能看到上下文。」）：
+ *   整理稿只以一行标题挂进记忆；正文一个字都不进注入，要看就打开。
+ *   打开一次就记一次（openCount / lastOpenedAt）——少记这个，退后规则永远不生效。
+ *
+ * 判据住 core（core/review-anchor.js），文件 I/O 住 src/bridge/review-store.js，
+ * 这里只把两支笔包成 DSH 工具。接线：registerOptionalTools({ ... , registerReview })；
+ * 配置 `review.enabled === true` 才注册（灰度：夜里那轮整理由唤醒侧的候选清单发起）。
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { runTool } from '../../../src/agent-toolbox.js?rev=20261211-v8';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261211-v8';
+import { createReviewStore } from '../../../src/bridge/review-store.js?rev=20261211-v8';
+import { reviewAnchor } from '../../../core/index.js?rev=20261211-v8';
+
+const WRITE_DESCRIPTION =
+  '睡前整理：把这一天（或这几天）的事写成一篇你自己的叙述，只用一个标题挂进记忆，'
+  + '正文随时能打开看。挑你真心觉得值得留的写；没挑中的原文照样在，不会因为没整理就消失。'
+  + '今天一件都不值得留，那就别写。';
+
+const READ_DESCRIPTION =
+  '打开你自己写过的一篇整理稿看正文。只记得标题里的几个字也行；'
+  + '一次只取一段，不会一次倒出整本。';
+
+const WRITE_PARAMETERS = {
+  type: 'object',
+  properties: {
+    title: { type: 'string', description: '标题，越像你自己说话越好（24 字内），例：「和土豆修电脑那晚」' },
+    body: { type: 'string', description: '正文：你自己的叙述，可以分段（1500 字内更耐读）' },
+    period: { type: 'string', description: '这段讲的是哪段时间，例：12-08 或 12-08~12-09（可选）' },
+    memberIds: { type: 'array', items: { type: 'string' }, description: '挑中的记忆条目 id（可选）' },
+    scene: { type: 'string', description: '场景，只有你自己想标才写（可选，系统不推断）' },
+    persons: { type: 'array', items: { type: 'string' }, description: '涉及的人，只有你自己想标才写（可选）' },
+  },
+  required: ['title', 'body'],
+};
+
+const READ_PARAMETERS = {
+  type: 'object',
+  properties: {
+    title: { type: 'string', description: '标题（或标题里的几个字）' },
+    id: { type: 'string', description: '整理稿 id（知道的话更准，可选）' },
+    offset: { type: 'integer', description: '从第几个字开始（看后半段时用，默认 0）' },
+    limit: { type: 'integer', description: '这次最多取多少字（默认 4000）' },
+  },
+};
+
+function reviewDir() {
+  try {
+    return String(activeMemoryPaths().dir ?? '');
+  } catch {
+    return '';
+  }
+}
+
+function render(_args, value) {
+  return [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) }];
+}
+
+/**
+ * 注册睡前整理的两支笔。
+ * @param {object} ctx  coreecho 插件 ctx（apply 传入）
+ * @param {object} opts { enabled: boolean, log: (msg) => void, dir?: string }
+ * @returns {() => void} 同步 disposer
+ */
+export function registerReview(ctx, { enabled, log, dir: dirOverride } = {}) {
+  if (enabled !== true) return () => {};
+  const tools = ctx?.get?.('tools');
+  if (!tools) {
+    log?.('[review] 未找到 tools 服务，睡前整理两支笔未注册');
+    return () => {};
+  }
+
+  const disposers = [];
+  const register = (tool) => {
+    try {
+      const dispose = tools.register(tool);
+      if (typeof dispose === 'function') disposers.push(dispose);
+    } catch (e) {
+      log?.(`[review] ${tool.name} 注册失败：${e?.message ?? e}`);
+    }
+  };
+
+  const deps = () => {
+    const dir = String(dirOverride ?? reviewDir());
+    return {
+      reviewStore: createReviewStore({
+        fs, path, memoryDir: dir, log,
+        core: {
+          normalizeReviewPage: reviewAnchor.normalizeReviewPage,
+          recordReviewOpen: reviewAnchor.recordReviewOpen,
+          selectReviewAnchors: reviewAnchor.selectReviewAnchors,
+          expandReviewAnchor: reviewAnchor.expandReviewAnchor,
+          reviewPagesToDocs: reviewAnchor.reviewPagesToDocs,
+        },
+      }),
+      now: Date.now(),
+      workspaceRoot: dir,
+    };
+  };
+
+  register({
+    name: 'review_write',
+    description: WRITE_DESCRIPTION,
+    parameters: WRITE_PARAMETERS,
+    output: { schema: {}, render },
+    async execute(args) {
+      const out = await runTool('review_write', args, deps());
+      if (!out.ok) throw Object.assign(new Error(out.error), { code: 'REVIEW_WRITE_FAILED' });
+      return out.result;
+    },
+  });
+
+  register({
+    name: 'review_open',
+    description: READ_DESCRIPTION,
+    parameters: READ_PARAMETERS,
+    output: { schema: {}, render },
+    async execute(args) {
+      const out = await runTool('review_open', args, deps());
+      if (!out.ok) throw Object.assign(new Error(out.error), { code: 'REVIEW_OPEN_FAILED' });
+      return out.result;
+    },
+  });
+
+  log?.('[review] 已注册 review_write / review_open（她自己的整理本子）');
+  return () => {
+    for (const dispose of disposers) {
+      try { dispose(); } catch { /* 忽略 */ }
+    }
+  };
+}

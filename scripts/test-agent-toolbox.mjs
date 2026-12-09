@@ -18,9 +18,9 @@ function memFs(initial = {}) {
   return { store, fsMod };
 }
 
-test('工具集共 15 个（13 通用 + 2 日记），覆盖文件/终端/网络/JSON/子任务/定时/日记', () => {
-  assert.equal(TOOL_LIST.length, 15);
-  assert.deepEqual(TOOL_NAMES, ['read_file', 'write_file', 'edit_file', 'append_file', 'list_dir', 'grep_file', 'run_command', 'web_fetch', 'http_request', 'parse_json', 'write_json', 'call_llm', 'schedule', 'write_diary', 'read_diary']);
+test('工具集共 17 个（13 通用 + 2 日记 + 2 睡前整理），覆盖文件/终端/网络/JSON/子任务/定时/日记/整理', () => {
+  assert.equal(TOOL_LIST.length, 17);
+  assert.deepEqual(TOOL_NAMES, ['read_file', 'write_file', 'edit_file', 'append_file', 'list_dir', 'grep_file', 'run_command', 'web_fetch', 'http_request', 'parse_json', 'write_json', 'call_llm', 'schedule', 'write_diary', 'read_diary', 'review_write', 'review_open']);
 });
 
 test('路径越界被拦截，文件工具只能落在 workspaceRoot 内', () => {
@@ -86,7 +86,7 @@ test('call_llm / schedule / run_command 委托注入的依赖', async () => {
   assert.match(denied.error, /危险命令/);
 });
 
-test('工具分类映射：sceneToolPolicy 按 category 判场景，今天这 15 件都是 generic', async () => {
+test('工具分类映射：sceneToolPolicy 按 category 判场景，今天这 17 件都是 generic', async () => {
   const { TOOL_CATEGORY_BY_NAME, categoryOf } = await import('../src/agent-toolbox.js');
   assert.equal(Object.keys(TOOL_CATEGORY_BY_NAME).length, TOOL_LIST.length, '每个工具都要有 category');
   for (const tool of TOOL_LIST) {
@@ -94,4 +94,25 @@ test('工具分类映射：sceneToolPolicy 按 category 判场景，今天这 15
     assert.equal(categoryOf(tool.name), 'generic', `${tool.name} 是本地通用工具，应归 generic`);
   }
   assert.equal(categoryOf('不存在的工具'), 'generic', '未知工具兜底 generic，不让场景闸误杀');
+});
+
+test('review_write / review_open 走注入的 reviewStore；没注入时说清楚缺什么', async () => {
+  const calls = [];
+  const stub = {
+    write: (a) => { calls.push(['write', a]); return { ok: true, id: 'rv-1', title: a.title, chars: 12, pages: 1, updated: false }; },
+    open: (a) => { calls.push(['open', a]); return { ok: true, title: a.title, text: '正文', offset: 0, nextOffset: 2, totalChars: 2, openCount: 1, revived: false }; },
+  };
+  const w = await runTool('review_write', { id: 'rv-1', title: '和土豆修电脑那晚', body: '正文' }, { reviewStore: stub });
+  assert.equal(w.ok, true);
+  assert.equal(w.result.id, 'rv-1');
+  assert.equal(calls[0][0], 'write');
+  assert.equal(calls[0][1].body, '正文');
+
+  const r = await runTool('review_open', { title: '修电脑' }, { reviewStore: stub });
+  assert.equal(r.ok, true);
+  assert.equal(r.result.openCount, 1);
+
+  const miss = await runTool('review_write', { title: 'x', body: 'y' }, {});
+  assert.equal(miss.ok, false);
+  assert.match(miss.error, /reviewStore/);
 });

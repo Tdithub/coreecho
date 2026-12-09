@@ -231,3 +231,40 @@ core 已备好：
         退后页再打开一次 → 回到注入
 图式  ：注入的印象块里出现她整理出的标题（source:'review'），且没有压过机器图式
 ```
+
+---
+
+## 附：PC 接线状态（2026-12-09 晚，m05040「接」）
+
+### 二、锚点生命周期 —— ① ② 已接，③ 仍缺
+
+```text
+① 打开必记        ✅ src/bridge/review-store.js: open() 内必调 recordReviewOpen 并落盘
+                    （openCount / lastOpenedAt 写回 <memory>/review-pages.json）
+② 只注入 lines    ✅ bridge.roleHintForMode 增 review 档：store.anchors() → 只标题一行一条
+                    archived 由 core 排除（不进注入）；带【我整理过的】抬头
+                    开关 config.json → review.enabled（默认 false，灰度）
+③ 检索            ⏳ reviewPagesToDocs 已在 store.docs() 可用，但 memory_find **工具仍未挂**
+                    （交接单 §4 #3 同一件事；提示词已经在让她用 memory_find 了，工具却不存在）
+```
+
+可观测：`review.anchors()['.used']`（含 score）/ `archived` 计数由 core 返回；bridge 目前只落注入文本，未打 score 日志。
+
+### 三、整理稿接进认知 —— 未接
+
+`reviewPagesToSchemas` / `mergeReviewSchemas` 仍未进 bridge 的图式渲染（bridge 本来就不碰 `buildSchemas`，这块要另外接）。
+
+### 四 #8 睡前整理 —— 两支笔已通，候选清单未接
+
+```text
+review_write / review_open   ✅ 工具已注册（plugins/coreecho-plus/host/review.js，review.enabled 才注册）
+reviewCandidates / render     ⏳ 还没接：夜里那轮怎么摆候选、由谁发起，等唤醒侧方案定
+```
+
+### 验收对照（本批能自证的）
+
+```text
+锚点块只有标题、正文一字不进 ✅ scripts/test-review-store.mjs（暗号串进正文，断言块里没有）
+打开一次 openCount+1        ✅ 同上（含改口后 openCount 不丢）
+退后 60 天不进注入          ✅ core 既有测试（test-review-anchor），本次接线不改变判据
+```

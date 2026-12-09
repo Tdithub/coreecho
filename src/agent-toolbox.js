@@ -46,6 +46,10 @@ export const TOOL_LIST = Object.freeze([
   // [localpatch:diary] 她的日记本（自我叙述）：写不写由她自己决定，系统只挂两支「笔」。
   { name: 'write_diary', level: 'write', category: 'generic', desc: '写日记（她决定写什么、写多少）', params: ['text', 'mood'] },
   { name: 'read_diary', level: 'read', category: 'generic', desc: '读自己的日记', params: ['limit'] },
+  // [localpatch:review-anchor] 睡前整理的两支笔（2026-12-09 用户设计：整理稿只以标题挂进记忆，
+  // 正文按需打开）。参数只有她能自己决定的东西，系统不替她推断场景/人物。
+  { name: 'review_write', level: 'write', category: 'generic', desc: '写一篇睡前整理（只给标题进记忆，正文按需打开）', params: ['title', 'body', 'period'] },
+  { name: 'review_open', level: 'read', category: 'generic', desc: '打开自己写过的一篇整理稿看正文', params: ['title', 'offset', 'limit'] },
 ]);
 
 // 工具箱的分类映射（info-flow 的 sceneToolPolicy 按 category 判场景）。
@@ -219,6 +223,44 @@ export async function runTool(name, args, deps = {}) {
         const dir = String(deps.diaryDir ?? deps.workspaceRoot ?? '');
         const out = await readDiaryTool(a, { dir, fs: deps.fs });
         return out.ok ? okResult(out.result, out.meta) : errResult(out.error, out.meta);
+      }
+      case 'review_write': {
+        if (!deps.reviewStore) return errResult('缺少 reviewStore 注入');
+        // 整理稿只写她有主意的那几个字段：标题 / 正文 / 时段 / 挑中的成员。
+        // 场景、人物、关系一律不推断——推断错了她没处说理（锚点是她自己的本子）。
+        const out = deps.reviewStore.write({
+          id: a.id,
+          title: a.title,
+          body: a.body ?? a.text,
+          period: a.period,
+          memberIds: a.memberIds,
+          scene: a.scene,
+          persons: a.persons,
+          relation: a.relation,
+          tags: a.tags,
+        }, { now: deps.now });
+        if (!out.ok) return errResult(`整理稿没写成：${out.reason ?? '未知原因'}`);
+        return okResult({
+          id: out.id, title: out.title, chars: out.chars,
+          pages: out.pages, updated: out.updated === true,
+        });
+      }
+      case 'review_open': {
+        if (!deps.reviewStore) return errResult('缺少 reviewStore 注入');
+        const out = deps.reviewStore.open({
+          id: a.id, title: a.title, offset: a.offset, limit: a.limit,
+        }, { now: deps.now });
+        if (!out.ok) {
+          const hint = out.reason === 'ambiguous'
+            ? `有好几篇都对得上，挑一篇：${(out.candidates ?? []).map((c) => `「${c.title}」`).join('、')}`
+            : (out.reason === 'not-found' ? '没有这一篇（按标题里的一两个字再试，或先 review_write）' : `打不开：${out.reason}`);
+          return errResult(hint);
+        }
+        return okResult({
+          title: out.title, text: out.text, offset: out.offset,
+          nextOffset: out.nextOffset, totalChars: out.totalChars,
+          openCount: out.openCount, revived: out.revived === true,
+        });
       }
       default:
         return errResult(`未实现: ${name}`);
