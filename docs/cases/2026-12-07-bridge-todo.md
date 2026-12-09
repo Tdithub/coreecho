@@ -148,6 +148,8 @@ bridge 接线：渲染【沉睡前强制等待】那段时，用 judgeRest 的�
 ③ review_open(id, offset?) — 展开正文（expandReviewAnchor），默认 4000 字/次
 ④ 睡前触发：回顾那一轮提示她「把今天零碎的整理成一段」，别让摘要替她写
 ⑤ 合并提示：planReviewRetention().mergeCandidates 在下次整理时提示她合并最旧的几篇
+⑥ 打开计数：她打开锚点时调 recordReviewOpen(page,{now}) 并落盘 openCount/lastOpenedAt
+   —— 不记这个，系统就分不清「天天打开」和「写完没人看」，退后规则也无从生效
 
 ⚠️ 摘要（author:generated）与整理稿（author:her）不要混：
    冲突时以她的为准，但原文底稿可查。

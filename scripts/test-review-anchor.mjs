@@ -271,3 +271,62 @@ test('整理稿不参与情绪取向：source=review 且不写效价字段', asy
   assert.equal('eValencePos' in s, false, '整理稿不带效价——情绪另有自己的倾向');
   assert.equal('eValenceNeg' in s, false);
 });
+
+// ── [localpatch:anchor-lifecycle] 冷热：打开 → 变热；久不打开 → 退后；打开即复活 ──
+test('冷热计算：打开变热、时间变冷，两者相乘', async () => {
+  const m = await import('../src/review-anchor.js');
+  const DAY = 86_400_000;
+  const now = T0 + 200 * DAY;
+  const base = { id: 'p', title: 't', at: now - 10 * DAY, body: 'x' };
+  const cold = m.reviewAnchorScore({ ...base }, { now });
+  const opened = m.reviewAnchorScore({ ...base, openCount: 20, lastOpenedAt: now - DAY }, { now });
+  assert.ok(opened > cold, `打开过更热（${opened} > ${cold}）`);
+  // 加成有上限
+  const many = m.reviewAnchorScore({ ...base, openCount: 10000, lastOpenedAt: now }, { now });
+  const some = m.reviewAnchorScore({ ...base, openCount: 50, lastOpenedAt: now }, { now });
+  assert.ok(many / some < 1.5, '打开加成封顶，不会无限放大');
+  // 时间变冷：同样打开过，去年打开的不如昨天打开的
+  const stale = m.reviewAnchorScore({ ...base, openCount: 10, lastOpenedAt: now - 180 * DAY }, { now });
+  const fresh = m.reviewAnchorScore({ ...base, openCount: 10, lastOpenedAt: now - DAY }, { now });
+  assert.ok(fresh > stale, `越久没打开越冷（${fresh} > ${stale}）`);
+});
+
+test('退后：久不打开的进 archived，不再占常驻名额，但仍在 pages 里（可检索）', async () => {
+  const m = await import('../src/review-anchor.js');
+  const DAY = 86_400_000;
+  const pages = [
+    { id: 'hot', title: '天天打开的老整理', period: '08-01', at: T0 - 130 * DAY, body: 'x', openCount: 40, lastOpenedAt: T0 - DAY },
+    { id: 'new', title: '昨天写的没人看', period: '12-08', at: T0 - DAY, body: 'x' },
+    { id: 'dead', title: '半年前那次', period: '06-01', at: T0 - 180 * DAY, body: 'x' },
+  ];
+  const r = m.selectReviewAnchors({ pages, config: { enabled: true }, now: T0 });
+  assert.equal(r.archived, 1, '一篇退后');
+  assert.equal(r.used.length, 2, '退后的不占注入名额');
+  assert.equal(r.used[0].title, '天天打开的老整理', '热的排前面（压过更新的没人看的那篇）');
+  assert.equal(r.lines.some((l) => l.includes('半年前那次')), false, '退后的不注入');
+  // 但退后的页仍在数组里——检索/打开依然可达（只降不删）
+  const opened = m.expandReviewAnchor({ pages, id: 'dead', config: { enabled: true } });
+  assert.equal(opened.ok, true, '退后仍能打开（不删）');
+});
+
+test('复活：打开一次退后页 → 冷热回来、重新进注入', async () => {
+  const m = await import('../src/review-anchor.js');
+  const DAY = 86_400_000;
+  const dead = { id: 'dead', title: '半年前那次', period: '06-01', at: T0 - 180 * DAY, body: 'x' };
+  assert.equal(m.resolveReviewStage(dead, { now: T0 }).stage, 'archived');
+  const rec = m.recordReviewOpen(dead, { now: T0 });
+  assert.equal(rec.revived, true, '标记复活');
+  assert.equal(rec.page.openCount, 1);
+  assert.equal(rec.page.lastOpenedAt, T0);
+  assert.equal(m.resolveReviewStage(rec.page, { now: T0 }).stage, 'active', '回到常驻');
+  assert.ok(m.reviewAnchorScore(rec.page, { now: T0 }) > m.reviewAnchorScore(dead, { now: T0 }));
+});
+
+test('退后原因可观测：从没打开过 vs 打开过但冷了', async () => {
+  const m = await import('../src/review-anchor.js');
+  const DAY = 86_400_000;
+  const never = { id: 'a', title: 't', at: T0 - 200 * DAY, body: 'x' };
+  const wasHot = { id: 'b', title: 't', at: T0 - 200 * DAY, body: 'x', openCount: 30, lastOpenedAt: T0 - 150 * DAY };
+  assert.equal(m.resolveReviewStage(never, { now: T0 }).reason, 'never-opened-cold');
+  assert.equal(m.resolveReviewStage(wasHot, { now: T0 }).reason, 'cold-after-opens', '曾经热过又冷了，原因要能分开');
+});

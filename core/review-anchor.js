@@ -39,6 +39,14 @@ export const DEFAULT_REVIEW_CONFIG = Object.freeze({
   reviewSchemaBase: 1.0,   // 单篇整理的基础权重（机器图式常到 4~10，它永远不压过）
   reviewSchemaStep: 0.25,  // 每多概括一条记忆，权重 +0.25（对数，越加越钝）
   reviewSchemaMax: 2.5,    // 封顶：再多的整理也压不过机器图式
+  // [localpatch:anchor-lifecycle] 锚点的冷热与退后（2026-12-09 用户拍板补这一环）：
+  //   她有「去看才会出现原文」的路径，但系统原来不知道她看没看——
+  //   分不清「天天打开」和「写完没人看」，也就没法让旧叙事退后。
+  //   这里只降不删：退后 = 不进常驻注入，检索仍可达；打开一次就复活。
+  openBoostStep: 0.5,      // 每打开一次的权重加成（对数）
+  openBoostMax: 2.5,       // 加成上限（打开再多也翻不了天）
+  openDecayDays: 60,       // 多久没打开，冷热减半（时间常数）
+  activeMin: 0.6,          // 冷热低于此值 → 退后（archived）
 });
 
 const clampInt = (v, fb, lo, hi) => {
@@ -64,6 +72,10 @@ export function normalizeReviewConfig(input) {
     reviewSchemaBase: Number.isFinite(Number(raw.reviewSchemaBase)) ? Number(raw.reviewSchemaBase) : d.reviewSchemaBase,
     reviewSchemaStep: Number.isFinite(Number(raw.reviewSchemaStep)) ? Number(raw.reviewSchemaStep) : d.reviewSchemaStep,
     reviewSchemaMax: Number.isFinite(Number(raw.reviewSchemaMax)) ? Number(raw.reviewSchemaMax) : d.reviewSchemaMax,
+    openBoostStep: Number.isFinite(Number(raw.openBoostStep)) ? Number(raw.openBoostStep) : d.openBoostStep,
+    openBoostMax: Number.isFinite(Number(raw.openBoostMax)) ? Number(raw.openBoostMax) : d.openBoostMax,
+    openDecayDays: Math.max(1, Number(raw.openDecayDays) || d.openDecayDays),
+    activeMin: Number.isFinite(Number(raw.activeMin)) ? Number(raw.activeMin) : d.activeMin,
   };
 }
 
@@ -168,8 +180,65 @@ export function normalizeReviewPage(page, config = {}) {
       persons: (Array.isArray(src.persons) ? src.persons : [])
         .map((x) => String(x ?? '').trim()).filter(Boolean).slice(0, 8),
       relation: String(src.relation ?? '').trim().slice(0, 16),
+      // [localpatch:anchor-lifecycle] 打开记录：她真的看过几次、最后一次什么时候。
+      openCount: Math.max(0, Math.floor(Number(src.openCount) || 0)),
+      lastOpenedAt: Number(src.lastOpenedAt) > 0 ? Number(src.lastOpenedAt) : 0,
     },
   };
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// [localpatch:anchor-lifecycle] 锚点的冷热、退后与复活（2026-12-09 用户拍板）
+//   她的整理稿现在只有「注入一行标题 → 打开才见正文」这条路径，
+//   但系统不知道她看没看——分不清「天天打开」和「写完没人看」。
+//   补上之后：打开 → 变热 → 排前；久不打开 → 变冷 → 退后（不删，检索可达）；
+//   再打开一次 → 复活。和记忆的「降层还能浮起」同构，也和「放手不是删除」同一条纪律。
+// ══════════════════════════════════════════════════════════════════════════
+
+/**
+ * 冷热度：基础分 × 打开加成 × 时间衰减。
+ * @returns {number} 0.1 ~ 6 左右（与机器图式不同量纲，只用于锚点内部排序）
+ */
+export function reviewAnchorScore(page, { now = Date.now(), config = {} } = {}) {
+  const cfg = normalizeReviewConfig(config);
+  const memberCount = Array.isArray(page?.memberIds) ? page.memberIds.length : 0;
+  const base = cfg.reviewSchemaBase + Math.log2(1 + memberCount) * cfg.reviewSchemaStep;
+  const opens = Math.max(0, Number(page?.openCount) || 0);
+  const openBoost = Math.min(cfg.openBoostMax, 1 + cfg.openBoostStep * Math.log2(1 + opens));
+  // 计时钟：最近一次打开优先，没打开过就用整理时间
+  const clock = Number(page?.lastOpenedAt) || Number(page?.at) || 0;
+  const days = clock > 0 ? Math.max(0, (now - clock) / 86_400_000) : 0;
+  const decay = Math.pow(0.5, days / cfg.openDecayDays);
+  return Math.round(base * openBoost * decay * 1000) / 1000;
+}
+
+/**
+ * 生命周期判定：active（常驻注入）/ archived（退后，只在检索里可达）。
+ * 退后之后**不删**——她随时能搜到、能打开，打开即复活。
+ * @returns {{ stage:'active'|'archived', score:number, reason:string }}
+ */
+export function resolveReviewStage(page, { now = Date.now(), config = {} } = {}) {
+  const cfg = normalizeReviewConfig(config);
+  const score = reviewAnchorScore(page, { now, config: cfg });
+  if (score < cfg.activeMin) {
+    const opens = Math.max(0, Number(page?.openCount) || 0);
+    return { stage: 'archived', score, reason: opens > 0 ? 'cold-after-opens' : 'never-opened-cold' };
+  }
+  return { stage: 'active', score, reason: 'hot' };
+}
+
+/**
+ * 记一次打开（纯函数，返回新 page；调用方负责落盘）。
+ * 打开即复活：archived 的页只要被打开过，冷热立刻回升（因为计时钟刷新到 now）。
+ * @returns {{ page: object, revived: boolean }}
+ */
+export function recordReviewOpen(page, { now = Date.now() } = {}) {
+  const src = page && typeof page === 'object' ? { ...page } : {};
+  const before = resolveReviewStage(src, { now });
+  src.openCount = Math.max(0, Math.floor(Number(src.openCount) || 0)) + 1;
+  src.lastOpenedAt = now;
+  const after = resolveReviewStage(src, { now });
+  return { page: src, revived: before.stage === 'archived' && after.stage === 'active' };
 }
 
 /**
@@ -184,16 +253,28 @@ export function selectReviewAnchors({ pages = [], records = [], config = {}, now
     .map((p) => normalizeReviewPage(p, cfg))
     .filter((r) => r.ok)
     .map((r) => r.page);
-  list.sort((a, b) => {
+  // [localpatch:anchor-lifecycle] 排序改按**冷热**，不再纯按时间：
+  //   天天打开的旧整理该排在写完没人看的新整理前面。
+  const scored = new Map();
+  let archived = 0;
+  const alive = [];
+  for (const page of list) {
+    const st = resolveReviewStage(page, { now, config: cfg });
+    scored.set(page.id, st);
+    if (st.stage === 'archived') { archived += 1; continue; } // 退后：不进常驻注入，但仍在 pages 里可检索
+    alive.push(page);
+  }
+  alive.sort((a, b) => {
+    const sa = scored.get(a.id)?.score || 0;
+    const sb = scored.get(b.id)?.score || 0;
+    if (Math.abs(sa - sb) > 1e-9) return sb - sa;
     if (a.at && b.at && a.at !== b.at) return b.at - a.at;
-    if (a.at && !b.at) return -1;
-    if (!a.at && b.at) return 1;
     return a.id < b.id ? -1 : 1;
   });
   const used = [];
   const omitted = [];
   let chars = 0;
-  for (const page of list) {
+  for (const page of alive) {
     if (used.length >= cfg.maxInjected) { omitted.push({ id: page.id, reason: 'maxInjected' }); continue; }
     // [localpatch:anchor-affect] 带滋味：一行标题就知道这块记忆是冷是暖、什么滋味。
     //   没成员数据就只给标题——不编造情感（宁可少一个标注，不假装有感觉）。
@@ -205,10 +286,11 @@ export function selectReviewAnchors({ pages = [], records = [], config = {}, now
     // [localpatch:anchor-meta] 元数据只在 showMeta 开时显示，且只显示她自己写的部分。
     const meta = cfg.showMeta ? metaLabelOf(page) : '';
     const line = `· ${page.period ? `${page.period} ` : ''}${meta ? `[${meta}] ` : ''}${page.title}${tag}`;
-    used.push({ id: page.id, title: page.title, line, affect: affect ?? null });
+    const st = scored.get(page.id);
+    used.push({ id: page.id, title: page.title, line, affect: affect ?? null, score: st?.score ?? 0 });
     chars += line.length + 1;
   }
-  return { lines: used.map((u) => u.line), used, omitted, chars, block: cfg.budgetBlock };
+  return { lines: used.map((u) => u.line), used, omitted, chars, block: cfg.budgetBlock, archived };
 }
 
 /** [localpatch:anchor-meta] 她写的元数据拼成短标签（场景·人物·关系），没有就空串。 */
