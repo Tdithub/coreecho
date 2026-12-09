@@ -153,7 +153,9 @@ import {
 } from './person-card.js?rev=20261211-v8';
 // [localpatch:cognition-relation-slot] 关系栏的唯一口径出口（core 层）。
 // 认知块「关系：…」这一行由它拼装，人物卡/场地闸共用同一套档位与提示语，不各造一份。
-import { relationSlotOf } from '../core/support/venue-gate.js?rev=20261211-v8';
+// [localpatch:tier-single-source] relationTierOfPoints 是 core-line 的必填依赖
+//   （缺了 core-line 构造时直接抛 TypeError，桥接会秒崩）；与 relationSlotOf 同源同文件。
+import { relationSlotOf, relationTierOfPoints } from '../core/support/venue-gate.js?rev=20261211-v8';
 // [localpatch:text-repair] 拼提示词前的文本整形（2026-12-09 接线）。判据住 core：
 // 写入方（*-daily.json 生成器，不在本仓库）会吐出「昨天跟他说了」×3 + 尾部「。。」这种坏文本，
 // 读取侧原来纯透传，坏行原样进提示词。这里压重复 → 折标点 → 按预算断在句读处。
