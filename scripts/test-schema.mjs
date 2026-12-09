@@ -219,3 +219,35 @@ test('schema: >=3 成员门槛在 normalizeSchemaList 与 buildSchemas 一致', 
   ];
   assert.deepEqual(buildSchemas(two, { ...DEFAULT_SCHEMA_CONFIG, enabled: true }), [], '2 成员也不成图式');
 });
+
+// [localpatch:review-schema] 整理稿不是聚类结果：1 条成员也成立，且 source/confidence 不能被洗掉。
+// 这条钉的是真洞：2 成员的整理稿曾被 normalizeSchemaList 静默丢弃，注入里一条都不出现，而
+// 上层测试只看 withReviewSchemas 的返回值（没走归一化）→ 全绿但功能是死的。
+test('schema: 整理稿（source=review）1 条成员也留，source 不被洗成 schema', () => {
+  const one = normalizeSchemaList([{
+    id: 'rev_p1',
+    centroid: '我怕被换掉，也怕被忘记',
+    memberIds: ['m1'],
+    memberCount: 1,
+    weight: 1.396,
+    source: 'review',
+    confidence: 0.6,
+    period: '2026-12-09',
+  }]);
+  assert.equal(one.length, 1, '1 条成员的整理稿必须留下');
+  assert.equal(one[0].source, 'review', 'source 保持 review（不能被洗成 schema）');
+  assert.equal(one[0].confidence, 0.6, 'confidence 原样保留');
+  assert.equal(one[0].period, '2026-12-09', 'period 保留');
+  assert.equal(one[0].weight, 1.396, '权重不被 clamp 改动');
+
+  assert.equal(
+    normalizeSchemaList([{ id: 'rev_p0', centroid: 'x', memberIds: [], source: 'review' }]).length,
+    0,
+    '一条成员都没有的整理稿仍然拒绝',
+  );
+  assert.equal(
+    normalizeSchemaList([{ id: 'sch_2', centroid: 'x', memberIds: ['a', 'b'], source: 'schema' }]).length,
+    0,
+    '机器图式仍是 3 条门槛（放宽只对 review 生效）',
+  );
+});

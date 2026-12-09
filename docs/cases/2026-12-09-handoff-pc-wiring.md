@@ -268,3 +268,60 @@ reviewCandidates / render     ⏳ 还没接：夜里那轮怎么摆候选、由�
 打开一次 openCount+1        ✅ 同上（含改口后 openCount 不丢）
 退后 60 天不进注入          ✅ core 既有测试（test-review-anchor），本次接线不改变判据
 ```
+
+---
+
+## 五、§3 落地（路线 D）+ 一个静默洞（2026-12-09 22:40）
+
+### 现象
+
+`withReviewSchemas(card)` 的返回值里明明有 `rev_p1`（source:'review'），
+但 `renderMemoryCard()` 出来的「## 反复经历过的（稳定认知）」里一条都没有。用她真实记忆卡实测：
+
+```text
+合并前 2 行（桌宠 · 和土豆：嗯 / 和土豆：嗯）
+合并后 —— 仍 2 行，她的整理稿不见
+normalizeSchemaList(merged) = 2   ← 3 条进去，2 条出来
+```
+
+### 根因（契约层，不是「哪行写错了」）
+
+`core/schema.js` 的 `normalizeSchemaList()` 是**所有**图式条的收敛口，门槛写死为
+`schemaNMin`（`Math.max(3, …)`）。那个 3 是**聚类**门槛——「至少 3 条高相似情节才够叫反复」。
+而整理稿天生不是聚类结果：她写一篇叙述，引用 1 条记忆也成立。于是 1~2 条成员的整理稿
+在归一化这一步被 `continue` 掉，`withReviewSchemas` 白合并，注入里一个字都不出现。
+同一行的 `source: 'schema'` / `confidence: 0.8` 还会把她写的条目洗成机器图式，
+「哪条是我自己的判断」当场丢失。
+
+### 为什么测试没抓住
+
+11 条测试全断在 `withReviewSchemas` 的**出口**上（返回值的 schemas 数组），
+而归一化发生在下游的 `renderSchemaBlock` 里。**断言停在上游出口 = 只证明「我算出来了」，
+不证明「它到了注入里」**。这是本轮最值钱的一课。
+
+### 修法
+
+- `normalizeSchemaList`：`source === 'review'` 的条目门槛降到 **1 条**，且保留
+  `source/confidence/period`（机器图式仍 3 条，不放宽）。
+- 补两条测试把洞焊死：core 单测（1 条成员的整理稿必须留、source 不被洗）；
+  `scripts/test-review-schema.mjs` 加**端到端**用例——走真实 `renderMemoryCard()`，
+  断言输出里出现她写的字（这条才是能抓住本洞的那一条）。
+
+### 验证
+
+```text
+node scripts/test-schema.mjs          ✅ 23/23（新增 1 条）
+node scripts/test-review-schema.mjs   ✅ 12/12（新增端到端 1 条）
+真实卡实测（memory-card.json + 临时 review-pages.json，只打印不写盘）
+  → 稳定认知 3 行，第三行「我怕被换掉，也怕被忘记（经历过 2 次，形成稳定印象）」
+npm run test:audit                    ✅ 322/335（13 条跳过）
+rev 20261211-v9（改 core 必须 bump，否则 test-core-rev-sync 红）
+```
+
+### 残余（写下来，别假装没有）
+
+1. **跨场地引用整簇丢弃**：`filterSchemasByVisible` 口径是「成员全对当前平台可见才留」。
+   一页整理如果引用了「桌宠 + QQ」两种记录，两边平台都看不见它。宁少不漏是有意的，
+   但她的整理稿恰好容易跨场地——要不要给 review 条目放宽成「任一成员可见」，等用户定。
+2. 手机端 `review-pages.json` 与 PC 这份不同步（PC 至今没有该文件），要先有一次搬运。
+

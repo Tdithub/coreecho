@@ -9,7 +9,7 @@
 //     bonus 垫底；只有成员数跌破 schemaNMin（成员被淘汰到 forgotten）图式才会消失。
 //     这等价于 §7「衰减 = 情节 × SCHEMA_DECAY_FACTOR」的语义（图式比情节存活更久）。
 //   · 知识来源：图式一旦形成，knowledgeSource = schema（0.8），对齐 P1 元认知预留的 schema 来源。
-import { textSimilarity, bigrams } from './associative-network.js?rev=20261211-v8';
+import { textSimilarity, bigrams } from './associative-network.js?rev=20261211-v9';
 
 export const SCHEMA_VERSION = 2; // v2：新增 filterSchemasByVisible（注入块按场地过滤图式）
 
@@ -51,7 +51,12 @@ export function normalizeSchemaConfig(input) {
 }
 
 /** 收敛一张图式列表（去非法/去重/钳制）。供 normalizeCard 白名单与纯函数复用。
- *  v19 B9：成员门槛与 buildSchemas 统一为 schemaNMin（默认 3）；weight 不低于 W_FLOOR。 */
+ *  v19 B9：成员门槛与 buildSchemas 统一为 schemaNMin（默认 3）；weight 不低于 W_FLOOR。
+ *  [localpatch:review-schema] 例外：`source: 'review'`（她的整理稿）门槛是 **1 条**。
+ *  理由：图式的 3 条门槛是「至少 3 条高相似情节才够叫反复」，而整理稿不是聚类结果——它是她
+ *  自己写下的一篇叙述，引用 1 条记忆也成立。曾经的写法让 1~2 条的整理稿被这里静默丢掉
+ *  （实测：2 成员的 rev_ 条目归一化后直接消失，注入里一条都不出现），是 §3 接线的真洞。
+ *  整理稿的 source / confidence 要原样保留，不能被洗成 'schema'/0.8——否则「哪条是我写的」就分不出来了。 */
 export function normalizeSchemaList(list, cfg = DEFAULT_SCHEMA_CONFIG) {
   if (!Array.isArray(list)) return [];
   const nMin = Math.max(3, Math.round(Number(cfg?.schemaNMin) || DEFAULT_SCHEMA_CONFIG.schemaNMin));
@@ -63,20 +68,26 @@ export function normalizeSchemaList(list, cfg = DEFAULT_SCHEMA_CONFIG) {
     const memberIds = Array.isArray(s?.memberIds) ? s.memberIds.map(String).filter(Boolean) : [];
     const memberCount = Number(s?.memberCount);
     let weight = Number(s?.weight);
-    if (!id || !centroid || memberIds.length < nMin) continue;
+    const isReview = s?.source === 'review';
+    const need = isReview ? 1 : nMin;
+    if (!id || !centroid || memberIds.length < need) continue;
     if (seen.has(id)) continue;
     seen.add(id);
     weight = Number.isFinite(weight) && weight > 0 ? Math.max(W_FLOOR, weight) : W_FLOOR;
+    const confidence = Number(s?.confidence);
     out.push({
       id,
       centroid,
       memberIds: memberIds.slice(0, 50),
-      memberCount: Number.isFinite(memberCount) && memberCount >= nMin ? Math.round(memberCount) : memberIds.length,
+      memberCount: Number.isFinite(memberCount) && memberCount >= need ? Math.round(memberCount) : memberIds.length,
       weight: Math.round(Math.min(W_MAX, weight) * 1000) / 1000,
-      source: 'schema',
-      confidence: 0.8,
+      source: isReview ? 'review' : 'schema',
+      confidence: isReview
+        ? (Number.isFinite(confidence) && confidence > 0 ? Math.min(1, confidence) : 0.6)
+        : 0.8,
       createdAt: typeof s?.createdAt === 'string' && s.createdAt ? s.createdAt : '',
       updatedAt: typeof s?.updatedAt === 'string' && s.updatedAt ? s.updatedAt : '',
+      ...(isReview && typeof s?.period === 'string' && s.period ? { period: s.period } : {}),
     });
   }
   return out;

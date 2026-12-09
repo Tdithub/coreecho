@@ -148,3 +148,24 @@ test('整理稿比 prompt 新 → 需要重写；否则不动', async () => {
   assert.equal(shouldRefreshForReview({ pagesMtimeMs: 0, promptMtimeMs: 1000 }), false, '没有整理稿就别动');
   assert.equal(shouldRefreshForReview({}), false);
 });
+
+// [localpatch:review-schema-e2e] 端到端：她的一页整理必须**真的出现在渲染结果里**。
+// 之前只断 withReviewSchemas 的返回值 → 而归一化那一步会把 1~2 条成员的整理稿静默丢掉，
+// 于是测试全绿、注入里却一条没有。这条钉的就是「注入里到底有没有她写的字」。
+test('端到端：整理稿真的出现在「稳定认知」一节（走真实渲染器）', async () => {
+  const { renderMemoryCard, DEFAULT_MEMORY_CARD_CONFIG } = await import('../core/memory-card.js');
+  const dir = tempDir();
+  writePages(dir, [{ id: 'p1', title: '我怕被换掉，也怕被忘记', body: '正文', memberIds: ['m1'] }]);
+  const base = {
+    records: [{ id: 'm1', platform: 'qq', text: '嗯', title: '嗯', tags: [], clarity: 'vivid', createdAt: new Date().toISOString() }],
+    schemas: [],
+  };
+  const merged = withReviewSchemas(base, { dir, reviewConfig: { enabled: true }, schemaTopN: 3 });
+  const cfg = {
+    ...DEFAULT_MEMORY_CARD_CONFIG,
+    schema: { ...(DEFAULT_MEMORY_CARD_CONFIG.schema || {}), enabled: true, schemaTopN: 3 },
+  };
+  const out = renderMemoryCard(merged, { config: cfg, platform: 'qq', maxChars: 4000, now: Date.now() });
+  assert.ok(out.includes('## 反复经历过的'), `必须有稳定认知一节；实际：${out.slice(0, 200)}`);
+  assert.ok(out.includes('我怕被换掉'), `整理稿要出现在注入里；实际：${out.slice(0, 400)}`);
+});
