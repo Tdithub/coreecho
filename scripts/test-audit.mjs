@@ -233,6 +233,7 @@ const tests = [
   'test-review-anchor.mjs',
   // [localpatch:review-store] 宿主侧整理本子：落盘/改口/打开记账/按标题打开/分页，正文不进注入。
   'test-review-store.mjs',
+  'test-review-schema.mjs',
   // [localpatch:memory-intent-wire] 3d 接线：预筛不拉卡、匹配到才动、群里不答盘点、失败可见。
   'test-memory-intent-wire.mjs',
   // 2026-12-07：掉层提示的功能断言（diffStageDemotions/stageCountsOf 真实调用，不是源码字符串）

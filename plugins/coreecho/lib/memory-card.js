@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 记忆卡（插件宿主侧）—— 唯一维护者。
  *
  * 分工：
@@ -19,6 +19,8 @@ import {
 } from '../../../src/character-persona.js?rev=20261211-v8';
 // [localpatch:self-model] 伙伴「自我」shadow：tick 里算一份（只算不注入），落观测行看「她对自己的认知」。
 import { buildSelfModel } from '../../../src/self-model.js?rev=20261211-v8';
+// [localpatch:review-schema] 她的整理稿并进「稳定认知」再预生成 prompt（交接单 §3，路线 D）
+import { withReviewSchemas } from '../../../src/review-schema.js?rev=20261211-v8';
 import { backupFile, listBackups, readJson, readUnified, writeJsonAtomic, writeTextAtomic } from './store.js';
 import {
   DEFAULT_MEMORY_CARD_CONFIG, addManualMemory, addMemoryRecord, archiveDecayedToFull, clearFirstMeeting,
@@ -157,6 +159,24 @@ export function memoryCardIdle() {
 
 export function memoryCardConfig(unified = readUnified().config) {
   return normalizeMemoryCardConfig(unified?.memoryCard ?? EMPTY_CONFIG);
+}
+/**
+ * [localpatch:review-schema] 生成 prompt 之前，把她的整理稿并进「稳定认知」。
+ * 只在渲染副本上合并：不落盘、不改 card、平台可见性过滤照旧；review.enabled !== true 时原样返回。
+ * 权重由 core 算（一次整理封顶 2.5 份），这里不许手抬。
+ */
+function cardForPrompt(card, config, now) {
+  try {
+    const review = readUnified().config?.review ?? {};
+    return withReviewSchemas(card, {
+      dir: path.dirname(pathsNow().json),
+      reviewConfig: review,
+      schemaTopN: config?.schema?.schemaTopN,
+      now,
+    });
+  } catch {
+    return card;
+  }
 }
 
 export function memoryCardPaths() {
@@ -997,7 +1017,7 @@ export function compactMemoryCardNow({ targetRatio = 0.8, config = memoryCardCon
     const archived = archiveDecayedToFull(pathsNow(), card, config, now);
     const steps = compactMemoryCard(card, config, { targetRatio, now });
     card.lastMaintenanceAt = new Date(now).toISOString();
-    const saved = saveMemoryCardOutputs(pathsNow(), card, config, now, runtimeSharing, currentMoodValence(now));
+    const saved = saveMemoryCardOutputs(pathsNow(), cardForPrompt(card, config, now), config, now, runtimeSharing, currentMoodValence(now));
     saveFullMemoryCard(pathsNow(), config, now);
     promptCache = new Map();
     return { ok: true, steps, archived, ...saved, status: memoryCardStatusNow(config) };
@@ -1140,7 +1160,7 @@ export function applyMemoryCardAction(action, payload = {}, { config = memoryCar
     if (changed) {
       archived += archiveDecayedToFull(pathsNow(), card, config, now);
       card.updatedAt = new Date(now).toISOString();
-      saveMemoryCardOutputs(pathsNow(), card, config, now, runtimeSharing, currentMoodValence(now));
+      saveMemoryCardOutputs(pathsNow(), cardForPrompt(card, config, now), config, now, runtimeSharing, currentMoodValence(now));
       saveFullMemoryCard(pathsNow(), config, now);
       promptCache = new Map();
     }
@@ -1161,7 +1181,7 @@ export function restoreMemoryCardBackup(name, { config = memoryCardConfig(), now
     fs.copyFileSync(resolved, pathsNow().json);
     const card = readCardSafe();
     archiveDecayedToFull(pathsNow(), card, config, now);
-    saveMemoryCardOutputs(pathsNow(), card, config, now, runtimeSharing, currentMoodValence(now));
+    saveMemoryCardOutputs(pathsNow(), cardForPrompt(card, config, now), config, now, runtimeSharing, currentMoodValence(now));
     saveFullMemoryCard(pathsNow(), config, now);
     promptCache = new Map();
     return { ok: true, status: memoryCardStatusNow(config) };
