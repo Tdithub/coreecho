@@ -98,6 +98,46 @@ test('没有目录（首次运行）：安静返回空', () => {
   assert.deepEqual(reviewSchemasFor('', { enabled: true }), []);
 });
 
+// B 方案（2026-12-09 拍板）：机器图式占满名额时给她的头一条留 1 个位；没占满就不挤占。
+test('机器占满名额：她的头一条仍然进得去（名额，不是抬权重）', () => {
+  const dir = tempDir();
+  writePages(dir, [
+    { id: 'p1', title: '我怕被换掉', body: '正文', memberIds: ['m1', 'm2'] },
+    { id: 'p2', title: '土豆先给名字后给人格', body: '正文', memberIds: ['m3'] },
+  ]);
+  const card = {
+    schemas: [
+      { id: 'sch_a', centroid: 'a', memberCount: 7, weight: 7.8, source: 'machine' },
+      { id: 'sch_b', centroid: 'b', memberCount: 4, weight: 6.5, source: 'machine' },
+      { id: 'sch_c', centroid: 'c', memberCount: 3, weight: 6.0, source: 'machine' },
+    ],
+  };
+  const out = withReviewSchemas(card, { dir, reviewConfig: { enabled: true }, schemaTopN: 3 });
+  assert.equal(out.schemas.length, 3);
+  const ids = out.schemas.map((s) => s.id);
+  assert.ok(ids.includes('rev_p1'), '她的头一条必须在');
+  assert.ok(!ids.includes('rev_p2'), '只留一个位，第二条不进来');
+  assert.deepEqual(ids.filter((id) => id.startsWith('sch_')), ['sch_a', 'sch_b'], '机器只让出最轻的那条');
+  // 权重没被动过：她那条还是 <=2.5，且排在最后（不是靠排序伪装上去的）
+  assert.equal(out.schemas[out.schemas.length - 1].id, 'rev_p1');
+  assert.ok(out.schemas[out.schemas.length - 1].weight <= 2.5);
+});
+
+test('机器没占满名额：全部一起排，不做无谓挤占', () => {
+  const dir = tempDir();
+  writePages(dir, [{ id: 'p1', title: '我怕被换掉', body: '正文', memberIds: ['m1'] }]);
+  const card = { schemas: [{ id: 'sch_a', centroid: 'a', memberCount: 3, weight: 2.0, source: 'machine' }] };
+  const out = withReviewSchemas(card, { dir, reviewConfig: { enabled: true }, schemaTopN: 3 });
+  assert.deepEqual(out.schemas.map((s) => s.id).sort(), ['rev_p1', 'sch_a']);
+});
+
+test('schemaTopN=1 时不预留名额（那等于挤掉所有机器图式）', () => {
+  const dir = tempDir();
+  writePages(dir, [{ id: 'p1', title: '我怕被换掉', body: '正文', memberIds: ['m1'] }]);
+  const out = withReviewSchemas(machineCard(), { dir, reviewConfig: { enabled: true }, schemaTopN: 1 });
+  assert.deepEqual(out.schemas.map((s) => s.id), ['sch_a']);
+});
+
 // 空转维护不重写输出（saveMemoryCardOutputs 的 changed 闸门），所以「只写了整理」必须有另一条路
 // 把它送进注入文件；判据就是这里钉的两条。
 test('整理稿比 prompt 新 → 需要重写；否则不动', async () => {

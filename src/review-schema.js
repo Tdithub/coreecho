@@ -51,6 +51,9 @@ export function reviewSchemasFor(dir = '', reviewConfig = {}, now = Date.now()) 
 
 /**
  * 返回「带上她的整理」的 card 副本；任何一步不成立都原样返回入参（同一个引用）。
+ *
+ * 名额规则（B 方案）：机器图式已经占满 `schemaTopN`（`schemaTopN >= 2`）时，
+ * 先留 1 个名额给她的头一条，其余按权重取机器图式；机器没占满就照常一起排。
  * @param {object} card 记忆卡
  * @param {{dir?:string, reviewConfig?:object, schemaTopN?:number, now?:number}} options
  */
@@ -60,7 +63,16 @@ export function withReviewSchemas(card, { dir = '', reviewConfig = {}, schemaTop
   if (!hers.length) return card;
   const machine = Array.isArray(card.schemas) ? card.schemas : [];
   const maxTotal = Number.isFinite(Number(schemaTopN)) && Number(schemaTopN) > 0 ? Number(schemaTopN) : 8;
-  const merged = schema.mergeReviewSchemas(machine, hers, { maxTotal });
+  // [localpatch:review-schema-slot] 她写的东西要能被看见（2026-12-09 用户拍板 B 方案）。
+  // 实情：`schemaTopN = 3`，机器图式现在 7 条全在 5.2~7.9，她的整理封顶 2.5 →
+  // 纯按权重排永远被 slice 切掉，接好的线等于白接。只在「机器图式已经占满名额」时
+  // 给她留 1 个位；有余量就照常全部参与排序（不做无谓的挤占）。
+  // 注意：**不是抬权重**（P9 认知惯性不许动），她那条数值仍是 2.5、行内排在最末。
+  const byWeight = (list) => [...(Array.isArray(list) ? list : [])].sort((a, b) => (Number(b?.weight) || 0) - (Number(a?.weight) || 0));
+  const crowded = machine.length >= maxTotal && maxTotal >= 2;
+  const machinePart = crowded ? byWeight(machine).slice(0, maxTotal - 1) : machine;
+  const hersPart = crowded ? byWeight(hers).slice(0, 1) : hers;
+  const merged = schema.mergeReviewSchemas(machinePart, hersPart, { maxTotal });
   if (merged.length === machine.length && merged.every((s, i) => s?.id === machine[i]?.id)) return card;
   return { ...card, schemas: merged };
 }
