@@ -1,4 +1,4 @@
-/**
+﻿/**
  * 记忆卡（插件宿主侧）—— 唯一维护者。
  *
  * 分工：
@@ -627,6 +627,40 @@ function appendStageDemotions(notices, now) {
 }
 
 /**
+ * [localpatch:memory-stage-obs] 档位分布快照（设计稿验收 T9 的「一致性」那一半）。
+ *
+ * 为什么要单独留一份 .json：`.jsonl` 是事件流（append-only，只回答「谁掉下来了」），
+ * 想知道「现在各档各多少人」得自己扫全表重算。这份快照就是那个数的一行答案。
+ *
+ * 2026-12-09 之前这份 .json **没有任何写入者**——它是 jsonl 迁移前留下的旧快照，
+ * 一直停在 12-07 的数字上（staging 640/long 0，而卡片真实是 1152/87）。清单拿它比对，
+ * 看着像「下沉机制从没跑过」，其实只是没人写。补上写入端，旧文件才不再是谎话。
+ */
+function writeStageCountsSnapshot(counts, pending, now) {
+  const file = path.join(pathsNow().dir, 'stage-demotions.json');
+  const tmp = `${file}.tmp`;
+  const body = {
+    v: 1,
+    counts: counts || {},
+    // 还在等她表态的提议条数。**按卡片数**，不是按「本轮 notices」——
+    // 安静的一轮里 notices 是空的，可卡上明明还挂着十几条待表态，读的人会以为清空了。
+    pending: Number(pending) > 0 ? Number(pending) : 0,
+    updatedAt: new Date(now).toISOString(),
+  };
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(tmp, `${JSON.stringify(body)}\n`, { encoding: 'utf8', mode: 0o600 });
+    // 原子替换：半截文件比旧数字更糟（读的人分不清是坏了还是没更新）
+    fs.renameSync(tmp, file);
+    return body;
+  } catch (e) {
+    try { fs.rmSync(tmp, { force: true }); } catch {}
+    console.warn('[memory-stage-obs] 档位快照写入失败（已忽略）：', e?.message ?? e);
+    return null;
+  }
+}
+
+/**
  * [localpatch:self-model] 伙伴「自我」shadow 观测：一天一行，只记聚合 + 摘要，不记正文。
  * 边界同 forgetting-shadow：① 只写结构摘要（世界观/价值观/状态），不写记忆正文；② 1MB 滚动 .1；
  * ③ 写失败只记日志不抛（观察档不影响维护主流程）。
@@ -820,6 +854,10 @@ export function runMemoryCardMaintenance({ forceDecay = false, config = memoryCa
       appendStageDemotions(notices, now);
       result.stageNotices = notices;
       result.stageCounts = stageSnapshot.counts;
+      // 档位分布快照：让「现在各档多少人」有个直接读的地方，不用每次扫 1239 条记录。
+      // 待表态条数按卡片数（安静的一轮 notices 为空，但卡上可能还挂着提议）。
+      const pendingCount = (result.card?.records || []).filter((r) => r?.pendingDemotion).length;
+      result.stageCountsSnapshot = writeStageCountsSnapshot(result.stageCounts, pendingCount, now);
     } catch (e) {
       result.stageNoticesError = String(e?.message ?? e);
     }

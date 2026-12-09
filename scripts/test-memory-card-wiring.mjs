@@ -1,4 +1,4 @@
-// 记忆卡「接线」静态回归：核心模块单测通过，不代表桥接/调度器/控制台真的用上了它。
+﻿// 记忆卡「接线」静态回归：核心模块单测通过，不代表桥接/调度器/控制台真的用上了它。
 // 这里只读源码断言关键接线，不启动服务、不写真实数据。
 import assert from 'node:assert/strict';
 import { readBridgeSource } from './lib/bridge-source.mjs'; // [core-extraction:P7b-2] 桥接 + 搬出的路由模块
@@ -41,6 +41,10 @@ assert.match(memoryPlugin, /events: emergencyEvents/, '紧急状态没有用真�
 // 总闸关闭时必须同时清群块：reserved2 下桥接只要 map 存在就直接用，不回退全局块，
 // 漏清 = 「总闸关了但群里还在注入旧记忆」。
 assert.match(memoryPlugin, /emergency\.off[\s\S]{0,700}memory-card-prompt-qq-groups\.json/, '总闸分支没有清空按会话群块');
+// 1c) 档位分布快照必须有写入者（T9 的一致性那一半）。
+// 修之前 stage-demotions.json 停在 12-07：清单比它和 memory-card 的真实分布，永远对不上。
+assert.match(memoryPlugin, /function writeStageCountsSnapshot\(counts, pending, now\)/, '档位快照没有写入函数');
+assert.match(memoryPlugin, /result\.stageCountsSnapshot = writeStageCountsSnapshot\(/, '维护流程没有真的写档位快照（函数白写）');
 
 // 2) B站 调度器：每次醒来的统一上下文里有记忆卡（仅 B站 公开 scope）。
 assert.match(scheduler, /memoryCardPromptBlock\('bili'\)/, 'B站调度器没有注入记忆卡');

@@ -66,7 +66,9 @@ export function cognitionPromptBlock(out, opt = {}) {
   }
   // [localpatch:memory-stage-keep] 3b：分层状态进认知块。
   // 「一直记得」= 长期层盘点（她主动回想时先看到最重要的事实）；
-  // 「正在变模糊」= 本轮维护里掉层的记录（插件写 stage-demotions.json，桥接读）。
+  // 「正在变模糊」= 本轮维护里掉层的记录（插件 append 到 **stage-demotions.jsonl**，
+  // 桥接读的是那个 .jsonl；同名 .json 是另一码事——只存各档人数的快照，别混）。
+  // 2026-12-09 修正：原注释写成 .json，读者会去找错文件（那份 json 长期没人写，数字停在旧值）。
   // 两段都只在有内容时才出现——分层关着 / 卡里没有长期记忆时，这一块完全不存在（旧行为）。
   const stage = opt.stage && typeof opt.stage === 'object' ? opt.stage : null;
   if (stage) {
