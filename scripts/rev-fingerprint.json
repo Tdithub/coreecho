@@ -1,6 +1,6 @@
 {
   "rev": "20261211-v4",
-  "at": "2026-12-09T11:24:16.104Z",
+  "at": "2026-12-09T11:31:39.403Z",
   "files": [
     {
       "file": "core/affect.js",
@@ -72,7 +72,7 @@
     },
     {
       "file": "core/prompt-budget.js",
-      "hash": "1e7a2fc391ff5023"
+      "hash": "396ef9e8410eb8e3"
     },
     {
       "file": "core/recall-eval.js",
@@ -100,7 +100,7 @@
     },
     {
       "file": "core/self-memory.js",
-      "hash": "1fa2880ac93a3492"
+      "hash": "f6e8fa7b30cbb29c"
     },
     {
       "file": "core/skill-panel.js",

@@ -1,4 +1,4 @@
-﻿// 量一次「四个块真实多大」，再算默认预算会怎么切。
+// 量一次「四个块真实多大」，再算默认预算会怎么切。
 // 目的：让「开不开 promptBudget」这个决定有数字可依，而不是凭感觉。
 // 用法：node scripts/measure-prompt-blocks.mjs [角色目录]
 import { readFileSync, existsSync } from 'node:fs';
@@ -32,10 +32,8 @@ const mem = latestMemoryChars();
 const personCardChars = 300; // 人物卡典型 200~400 字，取中间值
 
 // 3) 别的块：走真实文件量，拿不到的标估算
-const selfChars = (() => {
-  const t = read(join(charDir, 'self.md')) || read(join(charDir, 'self-identity.md'));
-  return t.trim().length;
-})();
+//   self.md（认知卡）2026-12-09 撤出注入（用户判定与日记+认知模型重复），这里不再计入；
+//   文件还在角色包里，但读它的人已经删了，量它只会把数字撑大。
 const digestLines = (() => {
   const dir = join(charDir, 'daily');
   if (!existsSync(dir)) return 0;
@@ -44,7 +42,7 @@ const digestLines = (() => {
 
 const blocks = [
   { id: 'persona', label: '人格卡', chars: composed.chars, measured: true },
-  { id: 'misc', label: '情绪/摘录/世界/自述', chars: Math.min(1200, selfChars + 400), measured: selfChars > 0 },
+  { id: 'misc', label: '情绪/摘录/叶/世界', chars: 400, measured: false },
   { id: 'tools', label: '管理员规则/音量', chars: 400, measured: false },
   { id: 'memory', label: '人物卡+记忆卡', chars: mem.chars + personCardChars, measured: mem.chars > 0 },
 ];
@@ -52,7 +50,7 @@ const blocks = [
 const total = blocks.reduce((s, b) => s + b.chars, 0);
 console.log(`角色目录：${charDir || '(未找到)'}`);
 console.log(`记忆注入日志最近一条：${mem.chars} 字（${mem.at || '—'}）`);
-console.log(`self.md：${selfChars} 字　daily 样本：${digestLines} 字节\n`);
+console.log(`daily 样本：${digestLines} 字节（self.md 已撤出注入，不计入）\n`);
 
 console.log('块                字符    来源');
 console.log('------------------ ------  ----------');

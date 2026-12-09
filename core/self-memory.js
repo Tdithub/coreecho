@@ -39,9 +39,12 @@ export const SELF_MEMORY_LAYERS = Object.freeze({
   }),
   self: Object.freeze({
     id: 'self', label: '自述「我」', author: 'her',
-    inject: true, budget: 'misc', findable: true,
+    // 2026-12-09 用户判定（m04821）：「以日记为准，我们还有认知模型，这个功能有点重复了」
+    //   → 撤出注入（inject:false）、也不再有专用写入口的需要：日记记经历、认知模型给身份，
+    //   self.md 不再是「她自写的必经一层」。文件与登记保留，只为将来检索/考古时认得出它是什么。
+    inject: false, retired: true, budget: 'misc', findable: true,
     maxNotes: null, maxChars: 5000,
-    note: '她写给自己的自述；现在只能靠通用 write_file 改，缺专用工具（待补）',
+    note: '已撤：与日记+认知模型（self-model）重复，注入读盘已删（bridge selfPromptLine 一并删）',
   }),
   room: Object.freeze({
     id: 'room', label: '房间笔记', author: 'her',

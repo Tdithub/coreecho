@@ -57,13 +57,14 @@ test('房间笔记上限 80 条：超出部分进待归档，旧在前', () => {
   assert.equal(d.retire.length, 0, '日记不设条数上限');
 });
 
-test('注入选择：只给她写的三层，空内容跳过，统计字数', () => {
+test('注入选择：只给她写的层（自述已撤，只认日记+笔记），空内容跳过，统计字数', () => {
   const contents = { diary: '日记正文', self: '自述正文', room: '笔记', leaves: '系统算的', digest: '摘要' };
   const her = selectSelfMemoryLayers({ contents });
-  assert.deepEqual(her.layers.map((l) => l.id).sort(), ['diary', 'room', 'self'], '默认只选她自己写的');
-  assert.equal(her.totalChars, '日记正文'.length + '自述正文'.length + '笔记'.length);
+  // 2026-12-09 m04821：self 层 inject:false（与日记+认知模型重复），即使有内容也不进注入
+  assert.deepEqual(her.layers.map((l) => l.id).sort(), ['diary', 'room'], '默认只选她自己写的、且仍可注入的层');
+  assert.equal(her.totalChars, '日记正文'.length + '笔记'.length);
   const all = selectSelfMemoryLayers({ contents, author: '*' });
-  assert.equal(all.layers.length, 5, 'author=* 拿全部');
+  assert.equal(all.layers.length, 4, 'author=* 拿全部可注入的（self 已撤）');
   const excluded = selectSelfMemoryLayers({ contents, exclude: ['diary'] });
   assert.equal(excluded.layers.some((l) => l.id === 'diary'), false);
 });

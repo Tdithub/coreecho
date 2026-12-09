@@ -40,7 +40,7 @@ assert.match(
   // 2026-12-09 [localpatch:self-first]：认知卡（self）提到 persona 前面（交接单 §1.4）；
   // [localpatch:skill-catalog]：技能层（叶）插在 misc 之后、tools 之前
   // （「怎么做」贴着操作性说明，且永远排在 memory 前面——记忆该被截时先截它）。
-  /const joinBlocks = \(b\) => \[b\.self, b\.persona, b\.misc, b\.skills, b\.tools, b\.memory\]\.filter\(Boolean\)\.join\('\\n\\n'\)/,
+  /const joinBlocks = \(b\) => \[b\.persona, b\.misc, b\.skills, b\.tools, b\.memory\]\.filter\(Boolean\)\.join\('\\n\\n'\)/,
   'roleHintForMode 的块次序不对（self→persona→misc→skills→tools→memory；人物卡+记忆卡同归 memory）',
 );
 

@@ -25,25 +25,22 @@ check('roleHintForMode 里真的调用了它', () => {
     '没找到 applyPromptBudget(texts, budgetCfg) 调用');
 });
 
-check('六块文本按 id 收进 texts（self/persona/misc/skills/tools/memory）', () => {
+check('五块文本按 id 收进 texts（persona/misc/skills/tools/memory；self 已于 2026-12-09 撤）', () => {
   const m = bridge.match(/const\s+texts\s*=\s*\{([^}]*)\}/);
   assert(m, '没找到 const texts = {...}');
-  for (const id of ['self', 'persona', 'misc', 'skills', 'tools', 'memory']) {
+  for (const id of ['persona', 'misc', 'skills', 'tools', 'memory']) {
     assert(new RegExp(`\\b${id}\\s*:`).test(m[1]), `texts 里缺 ${id}`);
   }
 });
 
-check('注入顺序：她自己的字（self）排在我给的设定（persona）前面', () => {
-  // joinBlocks 的数组顺序就是注入顺序（交接单 2026-12-09 §1.4）
+check('认知卡（self）已撤出注入：没有 b.self，也没有再读 selfPromptLine', () => {
+  // 2026-12-09 m04821：用户判定 self.md 与日记+认知模型重复 → 撤。这条 check 守着它别被再接线回来。
   const jb = bridge.match(/const\s+joinBlocks\s*=\s*\(b\)\s*=>\s*\[([^\]]*)\]/);
   assert(jb, '没找到 joinBlocks 的块顺序');
-  const order = jb[1].split(',').map((s) => s.trim());
-  const iSelf = order.indexOf('b.self');
-  const iPersona = order.indexOf('b.persona');
-  assert(iSelf >= 0 && iPersona >= 0, `joinBlocks 里缺 b.self 或 b.persona：${order.join(' ')}`);
-  assert(iSelf < iPersona, `self 应排在 persona 之前，实际顺序 ${order.join(' ')}`);
-  // 认知卡不能又混回 misc —— 那样会在同一张纸条上出现两次
-  assert(!/miscText\s*=\s*\([^;]*selfPromptLine\(\)/.test(bridge), 'miscText 里又混进了 selfPromptLine()');
+  const order = jb[1].split(',').map((s) => s.trim()).filter(Boolean);
+  assert(!order.includes('b.self'), `joinBlocks 里又有 b.self 了：${order.join(' ')}`);
+  assert(!/selfPromptLine\(/.test(bridge), 'bridge 里又出现 selfPromptLine() 调用');
+  assert(/b\.persona.*b\.misc/.test(order.join(',')), 'persona 应在 misc 前');
 });
 
 check('默认关：没配 promptBudget.enabled=true 时输出与改造前一致', () => {

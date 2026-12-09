@@ -400,22 +400,10 @@ function leafPromptLine() {
   __leafCache = { at: now, text }
   return text
 }
-// [localpatch:self-world-prompt] 她的自述 + 此刻在做的事（dsh-world 的两个点子）
-const SELF_FILE = path.join(CHARACTER_ROOT_FOR_DIGEST(), "self.md")
+// [localpatch:self-world-prompt] 此刻在做的事（dsh-world 的点子）
+//   self.md / 【我眼中的自己】2026-12-09 撤除（m04821 用户判定与日记+认知模型重复），
+//   读它的 selfPromptLine 一并删掉——留着只会被人再接线回去。
 const WORLD_FILE_B = path.join(ROOT, "state", "world.json")
-let __selfCache = { at: 0, mtime: 0, text: "" }
-function selfPromptLine() {
-  try {
-    const st = fs.statSync(SELF_FILE)
-    if (__selfCache.mtime === st.mtimeMs) return __selfCache.text
-    const body = fs.readFileSync(SELF_FILE, "utf8").trim().slice(0, 2600)
-    const text = body ? "\n\n【我眼中的自己】（这是我自己写的，不是别人给的人设）\n" + body : ""
-    __selfCache = { at: Date.now(), mtime: st.mtimeMs, text }
-    return text
-  } catch {
-    return ""
-  }
-}
 function worldPromptLine() {
   let w = null
   try { w = JSON.parse(fs.readFileSync(WORLD_FILE_B, "utf8").replace(/^\uFEFF/, "")) } catch { return "" }
@@ -11997,10 +11985,10 @@ async function describeImageForModel(buffer, mimeType) {
     // 这几个 *PromptLine 各自以 "\n\n" 开头（靠这个和上一块隔开），现在被拆成独立块、
     // 由 joinBlocks 统一补 "\n\n"，所以先削掉开头的空行，避免出现四个换行。
     const miscText = (moodPromptLine() + digestPromptLine() + leafPromptLine() + worldPromptLine()).replace(/^\n+/, '');
-    // [localpatch:self-first] 认知卡独占一档，且**排在人格核心之前**（交接单 2026-12-09 §1.4）：
-    // 先她自己的字，后我给她的人设。selfPromptLine 自带【我眼中的自己】抬头与开头空行。
-    // 之前它混在 misc 里、排在 persona 后面——读顺序等于「设定先于她自己的认识」。
-    const selfText = selfPromptLine().replace(/^\n+/, '');
+    // [localpatch:self-retired] 认知卡（self.md / 【我眼中的自己】）2026-12-09 撤出注入：
+    //   用户判定它与「日记（我经历了什么）+ 认知模型（self-model 的 identity/values/worldview）」
+    //   重复，且它自己是「她可改写」的一层 —— 和人格卡各说一遍时，模型看到两份「我」。
+    //   以日记为准；文件留在角色包里没删，只是不再读。
     // personaOnly：只要人格卡正文（唤醒提示词用）。管理员规则 / B站简报 / 记忆卡
     // 唤醒侧自己已经各拼过一遍，这里再拼会让同一段内容在一张纸条上出现两次。
     // [localpatch:persona-dedupe] 同理，情绪/摘录/叶子/世界/自述也由唤醒侧拼，
@@ -12020,11 +12008,9 @@ async function describeImageForModel(buffer, mimeType) {
     const memoryText = personCardBlockV2(key) + memoryCardPromptBlock(key);
     // [localpatch:skill-catalog] 技能层（叶）：默认关，开了才按「场景 + 能力」选段。
     const skillsText = skillBlockForScene(sceneId, key);
-    const texts = { self: selfText, persona: personaText, misc: miscText, skills: skillsText, tools: toolsText, memory: memoryText };
-    // 顺序 = 注入顺序：她自己的字（self）→ 人格核心（persona）→ 零散块 → 技能 → 工具 → 记忆。
-    // 「我把她摆在前面」不是审美：self 是她对自己说的话，persona 是我给她的设定，
-    // 两者的口气不同，先后会改变她把哪一份当「我」。
-    const joinBlocks = (b) => [b.self, b.persona, b.misc, b.skills, b.tools, b.memory].filter(Boolean).join('\n\n');
+    const texts = { persona: personaText, misc: miscText, skills: skillsText, tools: toolsText, memory: memoryText };
+    // 顺序 = 注入顺序：人格核心（persona）→ 零散块 → 技能 → 工具 → 记忆。
+    const joinBlocks = (b) => [b.persona, b.misc, b.skills, b.tools, b.memory].filter(Boolean).join('\n\n');
     // 开关默认关（不是漏了）：这档的 weight 表是按「人格核心已拆成 ≤3000 字」设计的
     // （见 core/prompt-budget.js:DEFAULT_PROMPT_BLOCKS.persona.max）。现在人格卡还是
     // 整篇 14k 字，直接按默认权重开，会在任意字符处把她的性格砍掉七成——先由 B
@@ -13616,7 +13602,7 @@ const askWaiters = new Map(); // key -> { qq, at }
     // [localpatch:diary-share] 日记进唤醒提示词；私密那本只在主人私聊里追加。
     const isOwnerPrivate = /^private:/.test(key) && key === `private:${cfg.ownerQQ ?? ''}`;
     const diaryLine = diaryPromptLine() + (isOwnerPrivate ? diaryPrivateLine() : '');
-    const base = roleLine + identityLine + conversationLine + provenanceLine + adminLine + biliLine + liveLine + personLine + routeGuardLine + memoryCardLine + recallLine + voiceLine + tokenLine + initialPromptLine + antiAiLine + proactiveLine + closureLine + stickerLine + stickerMatchLine + replyLine + statusLine + wakeLine + memoryLine + participationLine + fishGuardLine + preSleepLine + "\n\n【说不准就翻原文】细节记不清的时候，用 memory_find 按原话里的字 / 日期 / 谁说的翻**一次**就够；翻不到就直接说记不清——别反复搜，也别凭印象编。\n" + roomPromptLine() + moodPromptLine() + affectLine + coreLine + cognitionLine + digestPromptLine() + diaryLine + leafPromptLine() + worldPromptLine() + selfPromptLine(); // [localpatch:self-world-prompt][localpatch:diary-share][localpatch:core-wiring][localpatch:bridge-cognition-line]
+    const base = roleLine + identityLine + conversationLine + provenanceLine + adminLine + biliLine + liveLine + personLine + routeGuardLine + memoryCardLine + recallLine + voiceLine + tokenLine + initialPromptLine + antiAiLine + proactiveLine + closureLine + stickerLine + stickerMatchLine + replyLine + statusLine + wakeLine + memoryLine + participationLine + fishGuardLine + preSleepLine + "\n\n【说不准就翻原文】细节记不清的时候，用 memory_find 按原话里的字 / 日期 / 谁说的翻**一次**就够；翻不到就直接说记不清——别反复搜，也别凭印象编。\n" + roomPromptLine() + moodPromptLine() + affectLine + coreLine + cognitionLine + digestPromptLine() + diaryLine + leafPromptLine() + worldPromptLine(); // [localpatch:self-world-prompt][localpatch:diary-share][localpatch:core-wiring][localpatch:bridge-cognition-line]
     lastWakePromptMeta = {
       role: roleLine.length,
       identity: identityLine.length,
