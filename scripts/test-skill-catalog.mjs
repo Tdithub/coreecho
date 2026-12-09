@@ -13,12 +13,13 @@ function tmpSkills(files) {
   return dir;
 }
 
-test('front-matter：五个字段全读出来', () => {
+test('front-matter：六个字段全读出来（含 triggers）', () => {
   const entry = parseSkillFile(`---
 id: points-rule
 title: 好感份数
 scenes: qq-group, qq-private
 requires: core.relation, core.mood
+triggers: 好感, 份数, 自己人
 weight: 1.4
 ---
 好感靠用，不靠刷。
@@ -27,6 +28,7 @@ weight: 1.4
   assert.equal(entry.title, '好感份数');
   assert.deepEqual(entry.scenes, ['qq-group', 'qq-private']);
   assert.deepEqual(entry.requires, ['core.relation', 'core.mood']);
+  assert.deepEqual(entry.triggers, ['好感', '份数', '自己人'], 'triggers 也是列表字段');
   assert.equal(entry.weight, 1.4);
   assert.equal(entry.text, '好感靠用，不靠刷。');
 });

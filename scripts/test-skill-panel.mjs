@@ -151,3 +151,44 @@ test('用进退废影响注入排序：用得多的高权重技能排前，退�
   assert.equal(ids.includes('c.retired'), false, '退役技能不注入（退）');
   assert.deepEqual(ids.slice(0, 2).sort(), ['a.old', 'b.used'].sort());
 });
+
+// ── triggers（话题命中加权：按需出现，而不是永远排前排）──
+const trigCatalog = normalizeSkillCatalog([
+  { id: 'c.light', title: '轻', scenes: ['common'], weight: 0.9, triggers: ['名片', '昵称'], text: '分量轻的卡：改名片。' },
+  { id: 'c.heavy', title: '重', scenes: ['common'], weight: 1.6, text: '分量重的卡：好感。' },
+]);
+
+test('triggers：没聊到时轻卡排后面，聊到了就抬到前面', () => {
+  const none = selectSkills({ scene: 'qq-private', catalog: trigCatalog, config: { enabled: true } });
+  assert.deepEqual(none.used.map((u) => u.id), ['c.heavy', 'c.light'], '没命中：按 weight');
+  const hit = selectSkills({ scene: 'qq-private', catalog: trigCatalog, config: { enabled: true }, context: '能不能把你昵称改一下' });
+  assert.deepEqual(hit.used.map((u) => u.id), ['c.light', 'c.heavy'], '命中 ×3 权重 → 抬到前面');
+  assert.equal(hit.used.find((u) => u.id === 'c.light').hit, 1, '记下命中次数（日志要用）');
+});
+
+test('triggers：多个词命中算多次；triggerBonus=0 时话题不改变顺序', () => {
+  const r = selectSkills({ scene: 'qq-private', catalog: trigCatalog, config: { enabled: true }, context: '名片、昵称都想改' });
+  assert.equal(r.used.find((u) => u.id === 'c.light').hit, 2);
+  const off = selectSkills({ scene: 'qq-private', catalog: trigCatalog, config: { enabled: true, triggerBonus: 0 }, context: '昵称' });
+  assert.deepEqual(off.used.map((u) => u.id), ['c.heavy', 'c.light']);
+});
+
+test('triggers：归一会去掉空词、最多 12 个', () => {
+  const list = normalizeSkillCatalog([{
+    id: 'x', title: 'x', scenes: ['common'], text: 'x',
+    triggers: [' a ', '', null, ...Array.from({ length: 15 }, (_, i) => `k${i}`)],
+  }]);
+  assert.deepEqual(list[0].triggers[0], 'a');
+  assert.equal(list[0].triggers.length, 12);
+});
+
+test('预算不够整条就不塞半条：整卡要么进去，要么记 omitted，不出现省略号', () => {
+  const list = normalizeSkillCatalog([
+    { id: 'a.big', title: '大', scenes: ['common'], weight: 5, text: '甲'.repeat(120) },
+    { id: 'a.small', title: '小', scenes: ['common'], weight: 1, text: '乙'.repeat(10) },
+  ]);
+  const r = selectSkills({ scene: 'qq-private', catalog: list, config: { enabled: true }, maxChars: 100 });
+  assert.deepEqual(r.used.map((u) => u.id), ['a.small'], '第一条放不下就跳过，后面短卡整条进来');
+  assert.equal(r.text.includes('…'), false);
+  assert.ok(r.omitted.some((o) => o.id === 'a.big' && o.reason === 'maxChars'));
+});

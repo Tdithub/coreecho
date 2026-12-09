@@ -24,6 +24,7 @@ export const DEFAULT_SKILL_CONFIG = Object.freeze({
   maxChars: 1200,        // 技能块总预算（字符）
   maxSkills: 6,          // 最多注入几条
   requireCapabilities: true, // 能力门槛：没能力的技能不注入
+  triggerBonus: 2,       // 上下文命中卡片 triggers 时的权重倍数（0 = 不按话题加权）
   header: '【动手用的经验】', // 块标题；空字符串 = 不加标题
 });
 
@@ -40,6 +41,7 @@ export function normalizeSkillConfig(input) {
     maxChars: clampInt(raw.maxChars, d.maxChars, 200, 8000),
     maxSkills: clampInt(raw.maxSkills, d.maxSkills, 1, 24),
     requireCapabilities: raw.requireCapabilities !== false,
+    triggerBonus: clampInt(raw.triggerBonus, d.triggerBonus, 0, 20),
     header: typeof raw.header === 'string' ? raw.header.slice(0, 24) : d.header,
   };
 }
@@ -64,6 +66,9 @@ export function normalizeSkillCatalog(list, { maxTextChars = 800 } = {}) {
       scenes: scenes.length ? [...new Set(scenes)] : ['common'],
       requires: (Array.isArray(item.requires) ? item.requires : [])
         .map((r) => String(r ?? '').trim()).filter(Boolean).slice(0, 12),
+      // [localpatch:skill-triggers] 触发词：最近几条消息里出现就没收「该用的时候没有」。
+      triggers: (Array.isArray(item.triggers) ? item.triggers : [])
+        .map((t) => String(t ?? '').trim()).filter(Boolean).slice(0, 12),
       weight: Number.isFinite(Number(item.weight)) ? Number(item.weight) : 1,
       enabled: item.enabled !== false,
       // [localpatch:skill-usage] 使用记录必须活着穿过归一化，否则「用进退废」一重载就归零。
@@ -85,9 +90,10 @@ export function normalizeSkillCatalog(list, { maxTextChars = 800 } = {}) {
  * @param {Array} [opts.catalog] 已归一化的技能目录
  * @param {object} [opts.config] 技能配置
  * @param {number} [opts.maxChars] 覆盖预算
- * @returns {{ text, chars, used: Array<{id,title,chars}>, omitted: Array<{id,reason}>, enabled }}
+ * @param {string} [opts.context] 最近几条消息的原文（按 triggers 命中加权用）
+ * @returns {{ text, chars, used: Array<{id,title,chars,hit}>, omitted: Array<{id,reason}>, enabled }}
  */
-export function selectSkills({ scene = '', capabilities = [], catalog = [], config = {}, maxChars, now } = {}) {
+export function selectSkills({ scene = '', capabilities = [], catalog = [], config = {}, maxChars, now, context = '' } = {}) {
   const cfg = normalizeSkillConfig(config);
   if (!cfg.enabled) {
     return { text: '', chars: 0, used: [], omitted: [], enabled: false };
@@ -96,6 +102,7 @@ export function selectSkills({ scene = '', capabilities = [], catalog = [], conf
   const caps = new Set((Array.isArray(capabilities) ? capabilities : []).map((c) => String(c ?? '').trim()));
   const budget = clampInt(maxChars, cfg.maxChars, 0, 8000);
   const list = normalizeSkillCatalog(catalog);
+  const ctx = String(context ?? '').toLowerCase();
 
   const visible = [];
   const omitted = [];
@@ -109,9 +116,13 @@ export function selectSkills({ scene = '', capabilities = [], catalog = [], conf
     }
     // 场景精确匹配优先于 common：同一件事，专用经验比通用经验更值得先给。
     const sceneRank = skill.scenes.includes(sc) ? 1 : 0;
-    // [localpatch:skill-usage] 排序用「有效权重」：声明的 weight × 使用加成（用进退废）。
-    const effWeight = effectiveSkillWeight(skill, { now: now ?? Date.now(), config });
-    visible.push({ skill, sceneRank, effWeight });
+    // [localpatch:skill-triggers] 话题命中：最近消息里有卡片的触发词，就把这张卡抬上来。
+    const hits = (ctx && skill.triggers.length)
+      ? skill.triggers.filter((t) => ctx.includes(t.toLowerCase())).length
+      : 0;
+    // [localpatch:skill-usage] 排序用「有效权重」：声明的 weight × 使用加成（用进退废）× 话题命中加成。
+    const effWeight = Math.round(effectiveSkillWeight(skill, { now: now ?? Date.now(), config }) * (hits ? 1 + cfg.triggerBonus : 1) * 1000) / 1000;
+    visible.push({ skill, sceneRank, effWeight, hits });
   }
   visible.sort((a, b) => {
     const w = (b.effWeight || 0) - (a.effWeight || 0);
@@ -123,25 +134,19 @@ export function selectSkills({ scene = '', capabilities = [], catalog = [], conf
   const used = [];
   const blocks = [];
   let remain = budget;
-  for (const { skill } of visible) {
+  for (const { skill, hits } of visible) {
     if (used.length >= cfg.maxSkills) { omitted.push({ id: skill.id, reason: 'maxSkills' }); continue; }
     const head = `· ${skill.title}\n`;
     const body = skill.text;
     const need = head.length + body.length + 1;
     if (need > remain) {
-      // 预算不够整条时：能放下就截断收下，放不下就记 omitted（不半条塞进去）。
-      if (remain > head.length + 40) {
-        const cut = body.slice(0, Math.max(0, remain - head.length - 1));
-        blocks.push(`${head}${cut}…`);
-        used.push({ id: skill.id, title: skill.title, chars: head.length + cut.length + 1 });
-        remain = 0;
-      } else {
-        omitted.push({ id: skill.id, reason: 'maxChars' });
-      }
+      // 预算不够整条就不塞半条：半条规则比没有更糟（干跑时 407 字的「轻量记忆」被切成 85 字，只剩一句半）。
+      // 按权重继续往下试，后面更短的卡还有机会整条进来。
+      omitted.push({ id: skill.id, reason: 'maxChars' });
       continue;
     }
     blocks.push(`${head}${body}`);
-    used.push({ id: skill.id, title: skill.title, chars: need });
+    used.push({ id: skill.id, title: skill.title, chars: need, hit: hits });
     remain -= need;
   }
   if (!blocks.length) return { text: '', chars: 0, used: [], omitted, enabled: true };

@@ -23,9 +23,18 @@ check('bridge.js 导入 loadSkillCatalog 与 selectSkills', () => {
     "没找到 selectSkills 的 import");
 });
 
-check('roleHintForMode 里按当前场景取技能块', () => {
-  assert(/const\s+skillsText\s*=\s*skillBlockForScene\(\s*sceneId\s*\)/.test(bridge),
-    '没找到 skillBlockForScene(sceneId) 调用');
+check('roleHintForMode 里按当前场景 (+ 会话) 取技能块', () => {
+  assert(/const\s+skillsText\s*=\s*skillBlockForScene\(\s*sceneId\s*(?:,\s*key\s*)?\)/.test(bridge),
+    '没找到 skillBlockForScene(sceneId[, key]) 调用');
+});
+
+check('话题上下文来自 recentChat（triggers 靠它命中）', () => {
+  const m = bridge.match(/function\s+skillBlockForScene[\s\S]*?\n  \}/);
+  assert(m, '没找到 skillBlockForScene 函数体');
+  const body = m[0];
+  assert(/recentChat\.get\(key\)/.test(body), '没从 recentChat 取最近几条对话当 context');
+  assert(/selectSkills\(\{[^}]*\bcontext\b/.test(body), 'selectSkills 没拿到 context');
+  assert(/话题命中/.test(body), '日志没标出「话题命中」的技能');
 });
 
 check('技能块收进 texts 并参与拼接', () => {

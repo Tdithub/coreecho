@@ -80,6 +80,8 @@ export function parseSkillFile(rawText, { fallbackId = '' } = {}) {
     // 空数组会被 core 归一化成 ['common']，这里不用特意兜底
     scenes: splitList(meta.scenes),
     requires: splitList(meta.requires),
+    // [localpatch:skill-triggers] 触发词也走同一套列表解析（中文逗号/空白都认）
+    triggers: splitList(meta.triggers),
     weight: Number.isFinite(weight) ? weight : 1,
     text: body,
   };
