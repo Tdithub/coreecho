@@ -16,9 +16,9 @@ import path from 'node:path';
 import { BACKUP_DIR, QQ_CONFIG, QQ_STATE_DIR, STATE_DIR, maskPath } from './paths.js';
 import {
   activeMemoryPaths, activePlatformStateDir,
-} from '../../../src/character-persona.js?rev=20261211-v4';
+} from '../../../src/character-persona.js?rev=20261211-v5';
 // [localpatch:self-model] 伙伴「自我」shadow：tick 里算一份（只算不注入），落观测行看「她对自己的认知」。
-import { buildSelfModel } from '../../../src/self-model.js?rev=20261211-v4';
+import { buildSelfModel } from '../../../src/self-model.js?rev=20261211-v5';
 import { backupFile, listBackups, readJson, readUnified, writeJsonAtomic, writeTextAtomic } from './store.js';
 import {
   DEFAULT_MEMORY_CARD_CONFIG, addManualMemory, addMemoryRecord, archiveDecayedToFull, clearFirstMeeting,
@@ -26,19 +26,19 @@ import {
   markOwnerNotified, memoryCardStatus, mergeMemories, normalizeMemoryCardConfig,
   readAllFullRecords, recallFullMemory, refreshInitialState, renderFullMemoryCard, renderMemoryCard,
   saveFullMemoryCard, saveMemoryCardOutputs, shouldNotifyOwner,
-} from '../../../core/index.js?rev=20261211-v4';
-import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.js?rev=20261211-v4';
-import { readMoodValence } from '../../../core/index.js?rev=20261211-v4';
-import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261211-v4';
-import { mineUserEntries } from '../../../src/user-model-miner.js?rev=20261211-v4';
-import { diaryImpulse, diaryPromptHint } from '../../../src/diary.js?rev=20261211-v4';
-import { emergencyState } from '../../../src/emergency-switch.js?rev=20261211-v4';
-import { recentDegradations } from '../../../src/degradation-log.js?rev=20261211-v4';
-import { orchestrateMemory, securityRecordFilter, tierRecordFilter } from '../../../src/memory-orchestration.js?rev=20261211-v4';
+} from '../../../core/index.js?rev=20261211-v5';
+import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.js?rev=20261211-v5';
+import { readMoodValence } from '../../../core/index.js?rev=20261211-v5';
+import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261211-v5';
+import { mineUserEntries } from '../../../src/user-model-miner.js?rev=20261211-v5';
+import { diaryImpulse, diaryPromptHint } from '../../../src/diary.js?rev=20261211-v5';
+import { emergencyState } from '../../../src/emergency-switch.js?rev=20261211-v5';
+import { recentDegradations } from '../../../src/degradation-log.js?rev=20261211-v5';
+import { orchestrateMemory, securityRecordFilter, tierRecordFilter } from '../../../src/memory-orchestration.js?rev=20261211-v5';
 // [localpatch:memory-stage-keep] 记忆自主权（keep / letGo）与分层盘点：一律走 core/index.js 门面
 // （直连 src/memory-*.js 会被 test-core-rev-sync 判为跨层裸 import）。
-import { keepMemoryRecord, letGoMemoryRecord, postponeDemotion } from '../../../core/index.js?rev=20261211-v4';
-import { stageInventory, stageOf, pendingDemotions } from '../../../core/index.js?rev=20261211-v4';
+import { keepMemoryRecord, letGoMemoryRecord, postponeDemotion } from '../../../core/index.js?rev=20261211-v5';
+import { stageInventory, stageOf, pendingDemotions } from '../../../core/index.js?rev=20261211-v5';
 import { createCoreRuntime } from '../../../runtime/index.js';
 import { DSH_HOME } from './paths.js';
 

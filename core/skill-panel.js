@@ -133,7 +133,10 @@ export function selectSkills({ scene = '', capabilities = [], catalog = [], conf
 
   const used = [];
   const blocks = [];
-  let remain = budget;
+  // [localpatch:skill-header-budget] 标题也吃预算：原来 remain 只从正文算起，
+  //   【动手用的经验】这 8 个字白拿——真机干跑跑出 3008 字（预算 3000），多出来的正好是标题。
+  //   标题按「header + \n」占位先扣，chars 才真的 ≤ maxChars。
+  let remain = budget - (cfg.header ? cfg.header.length + 1 : 0);
   for (const { skill, hits } of visible) {
     if (used.length >= cfg.maxSkills) { omitted.push({ id: skill.id, reason: 'maxSkills' }); continue; }
     const head = `· ${skill.title}\n`;

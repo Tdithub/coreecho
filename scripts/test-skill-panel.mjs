@@ -182,6 +182,18 @@ test('triggers：归一会去掉空词、最多 12 个', () => {
   assert.equal(list[0].triggers.length, 12);
 });
 
+test('标题也吃预算：chars 不超过 maxChars（原来标题白拿 8 个字，干跑出过 3008/3000）', () => {
+  const list = normalizeSkillCatalog(
+    Array.from({ length: 12 }, (_, i) => ({
+      id: `c${i}`, title: `卡${i}`, scenes: ['common'], weight: 1, text: '字'.repeat(60),
+    })),
+  );
+  const r = selectSkills({ scene: 'qq-private', catalog: list, config: { enabled: true, maxSkills: 99 }, maxChars: 400 });
+  assert.ok(r.chars > 0, '应该有卡进来');
+  assert.ok(r.chars <= 400, `chars ${r.chars} 超过 maxChars 400`);
+  assert.ok(r.text.startsWith('【动手用的经验】'), '标题应在最前');
+});
+
 test('预算不够整条就不塞半条：整卡要么进去，要么记 omitted，不出现省略号', () => {
   const list = normalizeSkillCatalog([
     { id: 'a.big', title: '大', scenes: ['common'], weight: 5, text: '甲'.repeat(120) },

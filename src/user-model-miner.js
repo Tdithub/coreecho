@@ -15,7 +15,7 @@
  *   · 不读文件、不联网；不写记忆卡；
  *   · 私密（sensitive）与已遗忘的记录不参与（collectSubjectSignals 已过滤）。
  */
-import { assessStability, collectSubjectSignals } from './user-model.js?rev=20261211-v4';
+import { assessStability, collectSubjectSignals } from './user-model.js?rev=20261211-v5';
 
 export const USER_MODEL_MINER_VERSION = 2;
 
