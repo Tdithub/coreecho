@@ -97,3 +97,14 @@ test('没有目录（首次运行）：安静返回空', () => {
   assert.deepEqual(loadReviewPages(path.join(os.tmpdir(), 'review-schema-does-not-exist')), []);
   assert.deepEqual(reviewSchemasFor('', { enabled: true }), []);
 });
+
+// 空转维护不重写输出（saveMemoryCardOutputs 的 changed 闸门），所以「只写了整理」必须有另一条路
+// 把它送进注入文件；判据就是这里钉的两条。
+test('整理稿比 prompt 新 → 需要重写；否则不动', async () => {
+  const { shouldRefreshForReview } = await import('../plugins/coreecho/lib/memory-card.js');
+  assert.equal(shouldRefreshForReview({ pagesMtimeMs: 2000, promptMtimeMs: 1000 }), true);
+  assert.equal(shouldRefreshForReview({ pagesMtimeMs: 1000, promptMtimeMs: 2000 }), false);
+  assert.equal(shouldRefreshForReview({ pagesMtimeMs: 1000, promptMtimeMs: 1000 }), true, '同毫秒也算新（宁可多渲一次）');
+  assert.equal(shouldRefreshForReview({ pagesMtimeMs: 0, promptMtimeMs: 1000 }), false, '没有整理稿就别动');
+  assert.equal(shouldRefreshForReview({}), false);
+});

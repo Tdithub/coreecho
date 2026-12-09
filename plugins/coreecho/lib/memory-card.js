@@ -21,6 +21,7 @@ import {
 import { buildSelfModel } from '../../../src/self-model.js?rev=20261211-v8';
 // [localpatch:review-schema] 她的整理稿并进「稳定认知」再预生成 prompt（交接单 §3，路线 D）
 import { withReviewSchemas } from '../../../src/review-schema.js?rev=20261211-v8';
+import { REVIEW_STORE_FILE } from '../../../src/bridge/review-store.js?rev=20261211-v8';
 import { backupFile, listBackups, readJson, readUnified, writeJsonAtomic, writeTextAtomic } from './store.js';
 import {
   DEFAULT_MEMORY_CARD_CONFIG, addManualMemory, addMemoryRecord, archiveDecayedToFull, clearFirstMeeting,
@@ -176,6 +177,40 @@ function cardForPrompt(card, config, now) {
     });
   } catch {
     return card;
+  }
+}
+/** [localpatch:review-schema] 空转维护不会重写输出（saveMemoryCardOutputs 的 changed 闸门），
+ *  所以「只写了整理」这一路以前要等到下次记忆变化才进得了「稳定认知」。
+ *  判据很笨但够用：整理稿比 prompt 文件新，就重渲染一次。 */
+export function shouldRefreshForReview({ pagesMtimeMs = 0, promptMtimeMs = 0 } = {}) {
+  const pages = Number(pagesMtimeMs) || 0;
+  const prompt = Number(promptMtimeMs) || 0;
+  if (!pages) return false;
+  return prompt <= pages;
+}
+
+function refreshPromptForReview(now = Date.now(), config = memoryCardConfig()) {
+  try {
+    const dir = path.dirname(pathsNow().json);
+    let pagesMtimeMs = 0;
+    try {
+      pagesMtimeMs = fs.statSync(path.join(dir, REVIEW_STORE_FILE)).mtimeMs;
+    } catch {
+      return { ok: true, skipped: 'no-pages' };
+    }
+    let promptMtimeMs = 0;
+    try {
+      promptMtimeMs = fs.statSync(pathsNow().promptQq).mtimeMs;
+    } catch {}
+    if (!shouldRefreshForReview({ pagesMtimeMs, promptMtimeMs })) return { ok: true, skipped: 'fresh' };
+    const card = readCardSafe();
+    const merged = cardForPrompt(card, config, now);
+    if (merged === card) return { ok: true, skipped: 'no-review-schema' };
+    saveMemoryCardOutputs(pathsNow(), merged, config, now, memoryCardRuntimeSharing(), currentMoodValence(now));
+    promptCache = new Map();
+    return { ok: true, refreshed: true, schemas: merged.schemas?.length ?? 0 };
+  } catch (error) {
+    return { ok: false, error: String(error?.message || error) };
   }
 }
 
@@ -1259,6 +1294,10 @@ export function startMemoryCardTimer({ log = () => {}, callBridge, onIngested } 
       const beforeIds = new Set((loadMemoryCard(pathsNow())?.records ?? []).map((r) => r.id));
       const result = await runMemoryCardMaintenance();
       if (result.disabled) return;
+      // [localpatch:review-schema] 只写了整理、卡没变时也要让「稳定认知」看得到：整理稿比 prompt 新就重写一次。
+      const reviewRefresh = refreshPromptForReview(Date.now());
+      if (reviewRefresh.refreshed) log('整理稿已并入「稳定认知」：重写注入文件');
+      else if (reviewRefresh.ok === false) log(`整理稿并入失败：${reviewRefresh.error}`);
       if (result.changed) {
         // maxChars 为 0 表示「不限」，直接印 0 会让日志永远显示「162977/0 字」，像卡坏了。
         log(`记忆卡已整理：新增 B站 ${result.addedBili ?? 0} 条 / QQ ${result.addedQq ?? 0} 条${result.addedPet ? ` / 桌宠 ${result.addedPet} 条` : ''}，当前 ${result.status.percent}%（${result.status.chars}/${result.status.maxChars || '不限'} 字）`);
