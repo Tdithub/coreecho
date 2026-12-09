@@ -48,9 +48,13 @@ export const SELF_MEMORY_LAYERS = Object.freeze({
   }),
   room: Object.freeze({
     id: 'room', label: '房间笔记', author: 'her',
-    inject: true, budget: 'misc', findable: true,
+    // [localpatch:room-not-injected] 2026-12-09：正文**不进注入**，只注入目录（文件名列表）。
+    //   原因：她的房间册子里放着必须藏起来的东西（暗号答案、只对自己说的话）。
+    //   一旦有人把 room 正文接进提示词，暗号就公开了 —— 这是硬边界，不是省字。
+    //   她要看正文：自己去读（read_file / 册子），或由 memory_find 检索命中后按需打开。
+    inject: false, budget: 'misc', findable: true,
     maxNotes: 80, maxChars: 200,
-    note: '随手记（好奇心笔记、答应过的事）。dsh-world 是插件加时间戳 + 80 条上限，我们还没有',
+    note: '随手记（好奇心笔记、答应过的事、暗号册子）。正文只读不注入；dsh-world 是插件加时间戳 + 80 条上限',
   }),
   // ── 以下不是她写的，登记是为了让「谁写的」这件事一眼可查 ──
   leaves: Object.freeze({
