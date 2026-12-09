@@ -206,3 +206,68 @@ test('reviewPagesToDocs：字段对齐 memory-find，at/scene/persons 不丢', a
   // 脏数据不炸
   assert.deepEqual(m.reviewPagesToDocs([null, {}, { id: 'x' }]), []);
 });
+
+// ── [localpatch:review-as-schema] 整理稿 → 图式（补认知断链） ──
+test('reviewPagesToSchemas：她的整理变成图式，且标明是主观层', async () => {
+  const m = await import('../src/review-anchor.js');
+  const pages = [
+    { id: 'r1', title: '边界不是墙，是约定', period: '2026-12-08', at: T0, body: '正文',
+      memberIds: ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7'] },
+    { id: 'r2', title: '他只是怕孤单', period: '12-07', at: T0, body: '正文', memberIds: ['m8'] },
+    { id: 'bad', title: '', body: '没标题' },
+  ];
+  const schemas = m.reviewPagesToSchemas(pages, { now: T0 });
+  assert.equal(schemas.length, 2, '坏条目被过滤');
+  assert.equal(schemas[0].centroid, '边界不是墙，是约定', '她的标题作为质心');
+  assert.equal(schemas[0].source, 'review', '必须标明来源是她的整理');
+  assert.equal(schemas[0].confidence, 0.6, '比机器图式 0.8 低——主观层');
+  assert.deepEqual(schemas[0].memberIds.length, 7);
+  assert.ok(schemas[0].weight > schemas[1].weight, '整理过的事更多 → 分量稍重（对数温和）');
+  assert.equal(schemas[0].id, 'rev_r1', 'id 加 rev_ 前缀，不与机器图式撞');
+});
+
+test('mergeReviewSchemas：两组都保留，按权重合并，受 maxTotal 截断', async () => {
+  const m = await import('../src/review-anchor.js');
+  const sch = await import('../src/schema.js');
+  const machine = [
+    { id: 'sch_a', centroid: '机灵', weight: 6, source: 'schema' },
+    { id: 'sch_b', centroid: '嘴硬', weight: 3, source: 'schema' },
+  ];
+  const hers = m.reviewPagesToSchemas([
+    { id: 'r1', title: '其实是怕孤单', body: 'x', memberIds: ['m1', 'm2'] }, // weight 2
+    { id: 'r2', title: '想明白的一件事', body: 'x', memberIds: ['m1'] },     // weight 1.5
+  ]);
+  const merged = sch.mergeReviewSchemas(machine, hers);
+  assert.equal(merged.length, 4, '两组并存（不去重同主题：立场可能不同）');
+  assert.deepEqual(merged.map((x) => x.source).sort(), ['review', 'review', 'schema', 'schema']);
+  assert.equal(merged[0].id, 'sch_a', '权重高的在前');
+  // 截断
+  assert.equal(sch.mergeReviewSchemas(machine, hers, { maxTotal: 2 }).length, 2);
+  // 重复 id 去重
+  const dup = sch.mergeReviewSchemas(machine, [{ ...machine[0], centroid: '重复' }]);
+  assert.equal(dup.length, 2, '同 id 只留一个');
+  // 空输入
+  assert.deepEqual(sch.mergeReviewSchemas(), []);
+});
+
+// ── [localpatch:cognition-inertia] 认知惯性：整理稿只推动、不翻盘 ──
+test('整理稿权重有封顶：概括再多也压不过机器图式', async () => {
+  const m = await import('../src/review-anchor.js');
+  const many = m.reviewPagesToSchemas([
+    { id: 'p1', title: '想通了一件大事', body: 'x', memberIds: Array.from({ length: 30 }, (_, i) => `m${i}`) },
+  ])[0];
+  assert.ok(many.weight <= 2.5, `封顶 2.5（实际 ${many.weight}）`);
+  // 机器图式的典型量级（(mean+bonus)×成员数，7 个成员就 4+）
+  assert.ok(many.weight < 4, '永远低于机器图式典型权重——推动而非翻盘');
+  // 对数温和：1 条 → 30 条，权重涨幅有限（不是线性膨胀）
+  const one = m.reviewPagesToSchemas([{ id: 'p2', title: 't', body: 'x', memberIds: ['m0'] }])[0];
+  assert.ok(many.weight - one.weight < 1.5, `涨幅温和（${one.weight} → ${many.weight}）`);
+});
+
+test('整理稿不参与情绪取向：source=review 且不写效价字段', async () => {
+  const m = await import('../src/review-anchor.js');
+  const s = m.reviewPagesToSchemas([{ id: 'p1', title: 't', body: 'x', memberIds: ['m1'] }])[0];
+  assert.equal(s.source, 'review');
+  assert.equal('eValencePos' in s, false, '整理稿不带效价——情绪另有自己的倾向');
+  assert.equal('eValenceNeg' in s, false);
+});

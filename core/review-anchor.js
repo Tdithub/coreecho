@@ -32,6 +32,13 @@ export const DEFAULT_REVIEW_CONFIG = Object.freeze({
   // 打开才显示，且只显示**她自己写的**字段——系统不推断、不补全。
   showMeta: false,
   affectDecayDays: 45,     // 温度随时间变冷的时间常数（天）：久远的事自然凉下来
+  // [localpatch:cognition-inertia] 认知惯性：整理稿只**推动**认知，不翻盘。
+  //   原则（用户 2026-12-09 提醒）：认知模型本来就不完全受新记忆影响，情绪也另有倾向。
+  //   落地口径与 PC 端 liking 的「证据量置信收缩 net×n/(n+k)」同一条纪律：
+  //   一次整理＝一条证据，即使它概括了十条记忆，也只按宗数算、不按条数算。
+  reviewSchemaBase: 1.0,   // 单篇整理的基础权重（机器图式常到 4~10，它永远不压过）
+  reviewSchemaStep: 0.25,  // 每多概括一条记忆，权重 +0.25（对数，越加越钝）
+  reviewSchemaMax: 2.5,    // 封顶：再多的整理也压不过机器图式
 });
 
 const clampInt = (v, fb, lo, hi) => {
@@ -54,6 +61,9 @@ export function normalizeReviewConfig(input) {
     showAffect: raw.showAffect !== false,
     showMeta: raw.showMeta === true,
     affectDecayDays: clampInt(raw.affectDecayDays, d.affectDecayDays, 1, 3650),
+    reviewSchemaBase: Number.isFinite(Number(raw.reviewSchemaBase)) ? Number(raw.reviewSchemaBase) : d.reviewSchemaBase,
+    reviewSchemaStep: Number.isFinite(Number(raw.reviewSchemaStep)) ? Number(raw.reviewSchemaStep) : d.reviewSchemaStep,
+    reviewSchemaMax: Number.isFinite(Number(raw.reviewSchemaMax)) ? Number(raw.reviewSchemaMax) : d.reviewSchemaMax,
   };
 }
 
@@ -273,6 +283,50 @@ export function reviewPagesToDocs(pages = [], { kind = 'review', config = {} } =
       persons: page.persons,
       period: page.period,
     }));
+}
+
+/**
+ * [localpatch:review-as-schema] 整理稿 → 图式（2026-12-09 用户指出的缺口）。
+ *
+ * 为什么该接：整理稿本身就是「从很多条零碎记忆里提炼出来的模式」——那正是图式要的东西。
+ * 而 buildSchemas 是从**原文**聚类，属于让机器重新聚一遍；她已经聚好了，不该被忽略。
+ *
+ * 与机器图式的区别（必须标出来）：
+ *   source: 'review'     ← 她的整理，不是机器聚类
+ *   confidence: 0.6      ← 低于机器图式的 0.8：主观层，可能有美化/记错
+ *   centroid: 她写的标题  ← 她的话比机器聚出的碎片更像「印象」
+ * 冲突时原文优先，整理稿作为「她的理解」单列——与「主观层可改、客观层不可改」同一条纪律。
+ *
+ * @returns {Array<{id,centroid,memberIds,memberCount,weight,source,confidence,period,reviewedAt}>}
+ */
+export function reviewPagesToSchemas(pages = [], { config = {}, now = Date.now() } = {}) {
+  const cfg = normalizeReviewConfig(config);
+  const out = [];
+  for (const raw of Array.isArray(pages) ? pages : []) {
+    const r = normalizeReviewPage(raw, cfg);
+    if (!r.ok) continue;
+    const page = r.page;
+    const memberIds = Array.isArray(page.memberIds) ? page.memberIds.slice() : [];
+    // [localpatch:cognition-inertia] 分量按「一次整理」算，不按概括了多少条算——
+    //   一次整理＝一条证据（同 liking 的 count/(count+k) 精神）。
+    //   机器图式 weight 常到 4~10，整理稿封顶 2.5：它推动印象，但压不过机器从原文聚出的模式。
+    const memberCount = memberIds.length;
+    const rawWeight = cfg.reviewSchemaBase + Math.log2(1 + memberCount) * cfg.reviewSchemaStep;
+    const weight = Math.round(Math.max(0.3, Math.min(cfg.reviewSchemaMax, rawWeight)) * 1000) / 1000;
+    out.push({
+      id: `rev_${page.id}`,
+      centroid: page.title,
+      memberIds,
+      memberCount,
+      weight,
+      source: 'review',
+      confidence: 0.6,
+      period: page.period,
+      reviewedAt: page.at || now,
+    });
+  }
+  out.sort((a, b) => b.weight - a.weight);
+  return out;
 }
 
 /**

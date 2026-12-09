@@ -167,6 +167,30 @@ export function buildSchemas(records, cfg = DEFAULT_SCHEMA_CONFIG) {
 }
 
 /** 维护：重建图式（派生自当前记录），保留跨维护的 createdAt 连续性，写回 card.schemas。 */
+/**
+ * [localpatch:review-as-schema] 合并机器图式与她的整理（2026-12-09）。
+ * 判据：两组都保留（机器=从原文聚出的模式，review=她想明白的结论），
+ * 按 weight 降序合并、按 id 去重、受 maxTotal 截断。
+ * 为什么不去重「同主题」：主题相近但立场可能不同——原文说「她讨厌被管」，
+ * 她的整理说「我其实只是怕孤单」，两者的价值恰恰在于并存。
+ * @param {Array} schemas 机器图式（buildSchemas）
+ * @param {Array} reviewSchemas reviewPagesToSchemas
+ * @returns {Array} 合并后的列表（新数组，不改入参）
+ */
+export function mergeReviewSchemas(schemas = [], reviewSchemas = [], { maxTotal = 8 } = {}) {
+  const seen = new Set();
+  const merged = [];
+  for (const item of [...(Array.isArray(schemas) ? schemas : []), ...(Array.isArray(reviewSchemas) ? reviewSchemas : [])]) {
+    if (!item || !item.id) continue;
+    const id = String(item.id);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    merged.push({ ...item });
+  }
+  merged.sort((a, b) => (Number(b.weight) || 0) - (Number(a.weight) || 0));
+  return Number.isFinite(Number(maxTotal)) && maxTotal > 0 ? merged.slice(0, maxTotal) : merged;
+}
+
 export function refreshSchemas(card, schemaCfg = DEFAULT_SCHEMA_CONFIG, now = Date.now()) {
   if (schemaCfg.enabled !== true) return { changed: 0, schemas: 0 };
   const next = buildSchemas(card?.records ?? [], schemaCfg);
