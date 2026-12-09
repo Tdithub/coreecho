@@ -1,6 +1,6 @@
 {
-  "rev": "20261209-v5",
-  "at": "2026-12-09T01:41:15.157Z",
+  "rev": "20261209-v6",
+  "at": "2026-12-09T01:57:34.006Z",
   "files": [
     {
       "file": "core/affect.js",
@@ -12,7 +12,7 @@
     },
     {
       "file": "core/core-terminal.js",
-      "hash": "3dd1fdb2b156e98a"
+      "hash": "5cb48fdfed2ecbeb"
     },
     {
       "file": "core/forgetting-curve.js",
@@ -20,7 +20,7 @@
     },
     {
       "file": "core/index.js",
-      "hash": "5933b533fffd4968"
+      "hash": "a67544a30da7eb21"
     },
     {
       "file": "core/liking.js",
@@ -28,11 +28,11 @@
     },
     {
       "file": "core/memory-card.js",
-      "hash": "0708e1c2aec9258d"
+      "hash": "2c53a867e1a52782"
     },
     {
       "file": "core/memory-consolidation.js",
-      "hash": "1e52f11abfe4cfd0"
+      "hash": "bf07a648c3595ecc"
     },
     {
       "file": "core/memory-find.js",
@@ -56,7 +56,7 @@
     },
     {
       "file": "core/mind-model.js",
-      "hash": "b533666e526ed2a8"
+      "hash": "8546bd20339fa7c2"
     },
     {
       "file": "core/mood-valence.js",
@@ -68,7 +68,7 @@
     },
     {
       "file": "core/predict-affect.js",
-      "hash": "d86231df7ba09dfc"
+      "hash": "99480cd6b2da3045"
     },
     {
       "file": "core/prompt-budget.js",
@@ -76,19 +76,19 @@
     },
     {
       "file": "core/recall-eval.js",
-      "hash": "82f6f5cfe471dbf0"
+      "hash": "2763f8c92bc58d2e"
     },
     {
       "file": "core/recall-purpose.js",
-      "hash": "7e8998001ef6cad6"
+      "hash": "416b63496f1815ac"
     },
     {
       "file": "core/recall-rerank.js",
-      "hash": "1fb84cf3bfb35041"
+      "hash": "b3f3400f8004e4ee"
     },
     {
       "file": "core/recall-sampling.js",
-      "hash": "5e0ccd0308ba5bb9"
+      "hash": "60258ad380a0465f"
     },
     {
       "file": "core/review-anchor.js",
@@ -96,7 +96,7 @@
     },
     {
       "file": "core/schema.js",
-      "hash": "9c9ad6a22784c782"
+      "hash": "a707d55bad653788"
     },
     {
       "file": "core/self-memory.js",
@@ -140,11 +140,11 @@
     },
     {
       "file": "core/support/venue-gate.js",
-      "hash": "7eba5cdc5a67b1c0"
+      "hash": "2654bcb08161cccb"
     },
     {
       "file": "core/timeline.js",
-      "hash": "08b83b125e469d32"
+      "hash": "478062dbad271114"
     },
     {
       "file": "core/vector-memory.js",

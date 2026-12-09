@@ -55,6 +55,93 @@ export const VENUE_RANK = Object.freeze({ public: 0, 'semi-public': 1, private: 
 /** 好感五档（relations.js 的档位名 → tier 数字）。 */
 export const RELATION_TIERS = Object.freeze({ 陌生: 0, 眼熟: 1, 熟人: 2, 亲近: 3, 自己人: 4 });
 
+// [localpatch:cognition-relation-slot] 关系栏的唯一出口。
+//
+// 背景：档位这件事以前有三份彼此独立、部分重复的定义——
+//   ① 本文件的 RELATION_TIERS（数值档，场地闸在用）
+//   ② src/relations.js 的 RELATION_TIER_LABELS / RELATION_TIER_HINTS（标签，人物卡在用）
+//   ③ src/person-card.js 又转出一层 PERSON_TIER_* 别名
+// 再加一份「认知块里的关系栏」，只会让四份定义继续漂移。所以关系栏不新造词表：
+// **这里只写唯一的一次**（标签 + 提示语 + 份数门槛），人物卡和认知块都来读它。
+//
+// 口径（这才是「好感怎么决定」的准确定义）：
+//   · 档位由**份数**推导，不由 tier 字段自行声明（thresholds 与 src/relations.js 一致）。
+//   · 没档案 = points 缺省 = 0 份 = 陌生——但这**不等于**「确认是陌生人」：
+//     `entry` 为 null/undefined 时 `known:false`，调用方必须区分「没依据」和「确实陌生」。
+//   · 认知栏只说**事实**（几分、哪档），要不要少看点什么由 venue-gate 的 steps 决定，
+//     两件事分开，谁也不替谁做主。
+export const RELATION_POINTS_THRESHOLDS = Object.freeze([0, 5, 12, 22, 40]);
+
+/** 份数 → 档位（0~4）。份数缺省按 0 算。 */
+export function relationTierOfPoints(points) {
+  const n = Number(points);
+  const pts = Number.isFinite(n) ? n : 0;
+  let tier = 0;
+  for (let i = 0; i < RELATION_POINTS_THRESHOLDS.length; i += 1) {
+    if (pts >= RELATION_POINTS_THRESHOLDS[i]) tier = i;
+  }
+  return tier;
+}
+
+/** 档位标签（relations.js 的 RELATION_TIER_LABELS 就是这一串，保持一致）。 */
+export const RELATION_TIER_LABELS = Object.freeze(['陌生', '眼熟', '熟人', '亲近', '自己人']);
+
+/**
+ * 档位提示语：描述「这一档她大概怎么待人」。用于人物卡尾注与认知栏尾注。
+ * 与 src/relations.js 的 RELATION_TIER_HINTS 同源，测试钉住两边一致。
+ *
+ * 注意：认知栏只取**第一小句**（见 relationSlotOf 的 hint 用法）——
+ * 提示语本身是给人看的人物小传，整句塞进一行「关系：」会把一行撑成一段。
+ */
+export const RELATION_TIER_HINTS = Object.freeze([
+  '客气、不主动、只答不问',
+  '会接梗、偶尔反问一句',
+  '开始叫名字、记得上次聊的事',
+  '嘴硬心软、会主动分享',
+  '会松懈、露出小女孩那一面；娇还是会撒，傲娇也还在',
+]);
+
+/**
+ * 关系栏：把一个人的关系档案压成一句可注入的事实描述。
+ *
+ * 这是认知块「加一栏关系」的唯一拼装处，人物卡与场地闸都从这里取口径，不各自造词。
+ *
+ * @param {object|null|undefined} entry relations.json 里的单条档案（可为 null）
+ * @param {{isOwner?: boolean, now?: number}} [opt]
+ * @returns {{known:boolean, name:string, tier:number, label:string, points:number, hint:string, line:string}}
+ *   known=false 表示**没有档案**（不是"确认陌生"）；此时 tier/points 仍是 0，
+ *   但 line 会明说「没打过交道的记录」，调用方据此决定要不要说人坏话。
+ */
+export function relationSlotOf(entry, opt = {}) {
+  const known = entry !== null && entry !== undefined && typeof entry === 'object';
+  const isOwner = opt.isOwner === true;
+  // 档案里 points 才是真值来源；缺 points 才退回 tier 字段；两样都没有才算 0 份。
+  const rawPoints = known ? Number(entry.points) : NaN;
+  const points = Number.isFinite(rawPoints)
+    ? rawPoints
+    : (known ? RELATION_POINTS_THRESHOLDS[relationTier(entry.tier)] : 0);
+  // 主人恒为「自己人」那一档（他本来就在最高处，份数少了不该被降级）。
+  const tier = isOwner ? 4 : relationTierOfPoints(points);
+  const label = RELATION_TIER_LABELS[tier] || RELATION_TIER_LABELS[0];
+  const name = known && typeof entry.name === 'string' ? entry.name.trim() : '';
+  // 只取提示语的第一小句：整句是人物小传，塞进一行「关系：」会把一行撑成一段。
+  const fullHint = RELATION_TIER_HINTS[tier] || '';
+  const hint = fullHint.split(/[；;]/)[0].trim();
+  const who = name || (known ? '' : '这个人');
+  let line;
+  if (!known) {
+    // 没有档案：说实话，不要假装熟。份数栏留空而不是写 0，免得读成"评估过、很生"。
+    line = `${who}：没有打过交道的记录`;
+  } else if (isOwner) {
+    // 主人不报份数：当着主人念「40 份」读起来像在给人际关系记账，交情不是账本。
+    // 档位 + 提示语已经说清关系形态，份数对他没有信息量。
+    line = `${who}：${label}${hint ? ` · ${hint}` : ''}`;
+  } else {
+    line = `${who}：${label} · ${points} 份${hint ? ` · ${hint}` : ''}`;
+  }
+  return { known, name: who, tier, label, points, hint, line };
+}
+
 export const DEFAULT_VENUE_GATE_CONFIG = Object.freeze({
   enabled: false,
   relation: Object.freeze({ enabled: false, minTierForPrivate: 3 }),

@@ -9,6 +9,11 @@ import {
   DEFAULT_VENUE_GATE_CONFIG,
   normalizeVenueGateConfig,
   SEMI_PUBLIC_STEPS_RECOMMENDED,
+  RELATION_POINTS_THRESHOLDS,
+  RELATION_TIER_LABELS,
+  RELATION_TIER_HINTS,
+  relationTierOfPoints,
+  relationSlotOf,
   recordVenueCeiling,
   venueVisible,
   effectiveVenueRank,
@@ -253,4 +258,86 @@ test('venueFilter：默认配置下等价于「逐条 venueVisible && relationVi
       assert.deepEqual(viaFilter, viaLoop, `${venue}/rel=${rel}`);
     }
   }
+});
+
+// [localpatch:cognition-relation-slot] 关系栏：好感度 → 一行事实（认知块「关系：」的来源）。
+// 这一组钉的是「好感怎么决定」的准确定义，而不是拼出来的字符串好不好看。
+
+test('relationSlotOf：没档案 ≠ 陌生，known 必须为 false 且不报份数', () => {
+  for (const empty of [null, undefined]) {
+    const slot = relationSlotOf(empty);
+    assert.equal(slot.known, false, '没档案 known 必须是 false');
+    assert.equal(slot.points, 0);
+    assert.equal(slot.label, '陌生');
+    assert.match(slot.line, /没有打过交道的记录/);
+    // 关键：不能说成「陌生 · 0 份」——那是把「没依据」误读成「确认生人」
+    assert.doesNotMatch(slot.line, /0 份/, '没档案不该报 0 份');
+    assert.doesNotMatch(slot.line, /陌生/, '没档案不该下定论说陌生');
+  }
+});
+
+test('relationSlotOf：档位由份数推导，边界与 thresholds 对齐', () => {
+  assert.deepEqual([...RELATION_POINTS_THRESHOLDS], [0, 5, 12, 22, 40]);
+  const cases = [
+    [0, 0, '陌生'], [4, 0, '陌生'],
+    [5, 1, '眼熟'], [11, 1, '眼熟'],
+    [12, 2, '熟人'], [21, 2, '熟人'],
+    [22, 3, '亲近'], [39, 3, '亲近'],
+    [40, 4, '自己人'],
+  ];
+  for (const [points, tier, label] of cases) {
+    assert.equal(relationTierOfPoints(points), tier, `${points} 份该是 ${label}`);
+    const slot = relationSlotOf({ name: 'X', points });
+    assert.equal(slot.tier, tier);
+    assert.equal(slot.label, label);
+  }
+});
+
+test('relationSlotOf：points 优先于 tier 字段（tier 是推导结果，不是输入）', () => {
+  // 档案里 tier 写 4 但只有 5 份 → 以份数为准（眼熟），避免手改 tier 伪造交情
+  const slot = relationSlotOf({ name: 'X', tier: 4, points: 5 });
+  assert.equal(slot.tier, 1);
+  assert.equal(slot.label, '眼熟');
+});
+
+test('relationSlotOf：没有 points 时才退回 tier 字段', () => {
+  const slot = relationSlotOf({ name: 'X', tier: 3 });
+  assert.equal(slot.tier, 3);
+  assert.equal(slot.label, '亲近');
+});
+
+test('relationSlotOf：主人恒为自己人，即使份数很低', () => {
+  const slot = relationSlotOf({ name: '土豆', points: 0 }, { isOwner: true });
+  assert.equal(slot.tier, 4);
+  assert.equal(slot.label, '自己人');
+});
+
+test('relationSlotOf：主人那行不报份数（交情不是账本）', () => {
+  const slot = relationSlotOf({ name: '土豆', points: 40 }, { isOwner: true });
+  assert.match(slot.line, /自己人/);
+  assert.doesNotMatch(slot.line, /40 份/, '当着主人念份数像在记账');
+});
+
+test('relationSlotOf：提示语只取第一小句，一行不撑成一段', () => {
+  for (const points of [0, 5, 12, 22, 40]) {
+    const slot = relationSlotOf({ name: 'X', points });
+    assert.ok(!slot.hint.includes('；'), `第 ${slot.tier} 档提示语应只留第一小句：${slot.hint}`);
+    assert.ok(slot.line.length <= 40, `一行不该超过 40 字：${slot.line}（${slot.line.length} 字）`);
+  }
+});
+
+test('relationSlotOf：全档位输出稳定可读（真机三例的形状）', () => {
+  const daleth = relationSlotOf({ name: 'Daleth', points: 5 });
+  assert.equal(daleth.line, 'Daleth：眼熟 · 5 份 · 会接梗、偶尔反问一句');
+  const owner = relationSlotOf({ name: '土豆', points: 40 }, { isOwner: true });
+  assert.equal(owner.line, '土豆：自己人 · 会松懈、露出小女孩那一面');
+  const stranger = relationSlotOf(null);
+  assert.equal(stranger.line, '这个人：没有打过交道的记录');
+});
+
+test('档位标签/提示语与 src/relations.js 同源（防第四份定义漂移）', async () => {
+  const rel = await import('../src/relations.js');
+  assert.deepEqual([...RELATION_TIER_LABELS], rel.RELATION_TIER_LABELS);
+  assert.deepEqual([...RELATION_TIER_HINTS], rel.RELATION_TIER_HINTS);
+  assert.deepEqual([...RELATION_POINTS_THRESHOLDS], rel.RELATION_TIER_THRESHOLDS);
 });

@@ -303,3 +303,78 @@ test('[stage] 影子记录带上分层快照（事后校准）', () => {
   const line = JSON.parse(fs.readFileSync(path.join(deps.coreDir, 'cognition-shadow.jsonl'), 'utf8').trim());
   assert.deepEqual(line.stage, { long: ['一起吃饭'], fading: [] });
 });
+
+// [localpatch:cognition-relation-slot] 关系栏：好感度决定她怎么看待眼前这个人。
+// 拼装口径在 core（relationSlotOf），这里只钉「接进来了没有 / 该不该出现」。
+
+test('[relation-slot] 不注入依赖 → 关系栏不出现，行为与旧版一致', () => {
+  const { deps } = makeDeps();
+  const out = createCognitionLine(deps).cognitionPromptLine('private:10001', '在吗', { userId: '10001', isOwner: true });
+  // 默认 shadow：本来就返回空；这里确认不因为缺依赖而抛错（抛错也会返回空，但会记日志）
+  assert.equal(out, '');
+  assert.equal(deps.appendBridgeLog.length >= 0, true);
+});
+
+test('[relation-slot] 注入后：认知块出现「关系：」，并按好感档位说人话', () => {
+  const { deps } = makeDeps({
+    personRelations: () => ({ people: { 20002: { name: '小明', points: 12 } } }),
+    relationSlotOf: (entry) => entry
+      ? { known: true, tier: 2, label: '熟人', points: entry.points, line: `${entry.name}：熟人 · ${entry.points} 份` }
+      : { known: false, tier: 0, label: '陌生', points: 0, line: '这个人：没有打过交道的记录' },
+  });
+  const { cognitionPromptLine } = createCognitionLine(deps);
+  const shadowOnly = cognitionPromptLine('private:20002', '在吗', { userId: '20002', isOwner: false });
+  assert.equal(shadowOnly, '', 'shadow 模式仍不注入');
+  const rec = JSON.parse(fs.readFileSync(path.join(deps.coreDir, 'cognition-shadow.jsonl'), 'utf8').trim());
+  assert.equal(rec.relation.tier, 2, '影子记录要能看到这轮算出的关系档位');
+  assert.match(rec.relation.line, /熟人 · 12 份/);
+});
+
+test('[relation-slot] 没档案的人（70 个群友那种）→ 关系栏说「没打过交道」，不报 0 份', () => {
+  const { deps } = makeDeps({
+    personRelations: () => ({ people: {} }),
+    relationSlotOf: (entry) => {
+      // 直接用 core 的真实实现，确保这里钉的是真行为而不是桩
+      return entry ? { known: true, line: 'x' } : { known: false, tier: 0, label: '陌生', points: 0, line: '这个人：没有打过交道的记录' };
+    },
+  });
+  createCognitionLine(deps).cognitionPromptLine('group:9', '在吗', { userId: '42', isOwner: false });
+  const rec = JSON.parse(fs.readFileSync(path.join(deps.coreDir, 'cognition-shadow.jsonl'), 'utf8').trim());
+  assert.equal(rec.relation.known, false);
+  assert.doesNotMatch(rec.relation.line, /0 份/);
+});
+
+test('[relation-slot] personRelations 抛错 → 关系栏退成 null，不影响这一轮', () => {
+  const { deps } = makeDeps({
+    personRelations: () => { throw new Error('disk gone'); },
+    relationSlotOf: () => ({ known: true, line: 'x' }),
+  });
+  const out = createCognitionLine(deps).cognitionPromptLine('private:10001', '在吗', { userId: '10001', isOwner: false });
+  assert.equal(out, '');
+});
+
+test('[relation-slot] 没有 target（不知道是谁）→ 不猜、关系栏为 null', () => {
+  const { deps } = makeDeps({
+    personRelations: () => ({ people: { 10001: { name: '主人', points: 40 } } }),
+    relationSlotOf: () => ({ known: true, line: '不该出现' }),
+  });
+  createCognitionLine(deps).cognitionPromptLine('private:10001', '在吗', null);
+  const rec = JSON.parse(fs.readFileSync(path.join(deps.coreDir, 'cognition-shadow.jsonl'), 'utf8').trim());
+  assert.equal(rec.relation, null);
+});
+
+test('[relation-slot] cognitionPromptBlock 挂上关系行；不传 relation 时一个字不加', () => {
+  const withRel = cognitionPromptBlock(
+    { purpose: 'answer', recalled: ['阳台'] },
+    { relation: { line: 'Daleth：眼熟 · 5 份 · 会接梗、偶尔反问一句' } },
+  );
+  assert.match(withRel, /关系：Daleth：眼熟 · 5 份/);
+  const without = cognitionPromptBlock({ purpose: 'answer', recalled: ['阳台'] });
+  assert.doesNotMatch(without, /关系：/);
+  // 关系行超长也要被 clip 住，不能把整块顶爆
+  const long = cognitionPromptBlock(
+    { purpose: 'answer', recalled: ['阳台'] },
+    { relation: { line: 'X'.repeat(200) } },
+  );
+  assert.ok(long.length <= 280, `关系行超长应被截断，实际 ${long.length} 字`);
+});

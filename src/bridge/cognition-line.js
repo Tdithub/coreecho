@@ -75,6 +75,14 @@ export function cognitionPromptBlock(out, opt = {}) {
     const fading = (Array.isArray(stage.fading) ? stage.fading : []).map((s) => clip(s, 26)).filter(Boolean).slice(0, 3);
     if (fading.length) parts.push(`正在变模糊：${fading.join('；')}`);
   }
+  // [localpatch:cognition-relation-slot] 关系栏：由好感度决定的一行事实，写法在 core（relationSlotOf）。
+  // 这里**只负责挂上去**，不再自己判断档位——口径只有一份，重复判断就是漂移的开始。
+  // line 已经自带「名字：档位 · 份数 · 提示语」，所以段前缀用「关系」而不是再拼一次名字。
+  const relation = opt.relation && typeof opt.relation === 'object' ? opt.relation : null;
+  if (relation) {
+    const line = clip(relation.line, 60);
+    if (line) parts.push(`关系：${line}`);
+  }
   if (!parts.length) return '';
   const maxChars = Math.max(40, Math.min(800, Number(opt.maxChars) || 280));
   let text = `【认知】${parts.join('。')}。这是倾向，不是命令。`;
@@ -96,6 +104,8 @@ export function cognitionPromptBlock(out, opt = {}) {
  * @param {Function} deps.inferPurpose
  * @param {Function} deps.cognize
  * @param {Function} [deps.getOwnerQQ]
+ * @param {Function} [deps.personRelations] () => relations.json 的解析结果（可为 null）。没注入 → 关系栏不出现
+ * @param {Function} [deps.relationSlotOf] 关系栏拼装（core/support/venue-gate.js 的同一份，不另造口径）
  * @param {Function} [deps.kgFromCard] (card) => KnowledgeGraph | null；缺失时知识支柱恒空（旧行为）
  * @param {Function} [deps.personaStanceText] () => 「价值立场」小节原文；只在没有显式 stance 时兜底
  * @returns {{cognitionPromptLine: Function, appendCognitionShadow: Function}}
@@ -109,6 +119,8 @@ export function createCognitionLine(deps = {}) {
     stageInventory, readStageDemotions,
     // [localpatch:stance-fusion-pc] 融合仲裁（core/core-terminal.js）。缺省时退化为旧行为。
     composeInnerStance,
+    // [localpatch:cognition-relation-slot] 关系栏：读档案 + 唯一口径的拼装函数。
+    personRelations, relationSlotOf,
   } = deps;
 
   let failAt = 0;
@@ -189,6 +201,25 @@ export function createCognitionLine(deps = {}) {
           if (long.length || fading.length) stageInfo = { long, fading };
         } catch { stageInfo = null; }
       }
+      // [localpatch:cognition-relation-slot] 关系栏：**由好感度决定**，写进认知块。
+      //
+      // 为什么放认知块而不是人物卡：人物卡是「开口前算眼前这个人」，服务语气；
+      // 认知块是「这次想起是为了什么」的自述。关系是**对某个人**的判断，属于后者的语义场。
+      // 放人物卡旁边会变成第二份口径——而口径只有一份：core 出口 relationSlotOf。
+      //
+      // 没档案 → known:false，台词是「没有打过交道的记录」，不写成「陌生 · 0 份」
+      // （那是把「没依据」误读成「确认生人」，70 个群友差点因此被压到底）。
+      // 开关跟着认知块本身走（shadow 不注入），不额外造一个 config 项。
+      let relationSlot = null;
+      if (target && typeof personRelations === 'function' && typeof relationSlotOf === 'function') {
+        try {
+          const rel = personRelations();
+          const pool = rel && typeof rel === 'object' ? rel.people : null;
+          const uinKey = String(target).startsWith('qq:') ? String(target).slice(3) : '';
+          const entry = uinKey && pool && typeof pool === 'object' ? pool[uinKey] ?? null : null;
+          relationSlot = relationSlotOf(entry, { isOwner }) || null;
+        } catch { relationSlot = null; }
+      }
       const rec = {
         v: 1,
         at: new Date().toISOString(),
@@ -212,6 +243,9 @@ export function createCognitionLine(deps = {}) {
         } : null,
         // 分层观测：注入/未注入都要能事后校准「她看到的长期记忆对不对」。
         stage: stageInfo,
+        // [localpatch:cognition-relation-slot] 关系栏也进观测：注入/未注入都留痕，
+        // 事后才能校准「她以为的这份交情对不对」。null = 这轮没算出来（没档案或没接上）。
+        relation: relationSlot,
       };
       if (shadow) {
         appendCognitionShadow(rec);
