@@ -13,6 +13,7 @@ export function registerOptionalTools({
   registerCoopanion,
   registerDiary,
   registerReview,
+  registerMemoryFind,
   registerAgentTask,
   registerMemoryAgency,
   qqbotRoot,
@@ -69,6 +70,17 @@ export function registerOptionalTools({
     }
   } catch (error) {
     pluginLog('[review] 注册失败：', String(error?.message ?? error));
+  }
+
+  // [localpatch:memory-find] 她「自己翻」的那只手（memory_find）。
+  // 默认开：只读，不进注入，关它的理由只有一个——想让她老实说「记不清」而不是去翻。
+  try {
+    if (typeof registerMemoryFind === 'function') {
+      const findCfg = readUnified().config?.memoryFind ?? {};
+      registerMemoryFind(ctx, { enabled: findCfg.enabled !== false, log: (m) => pluginLog(m) });
+    }
+  } catch (error) {
+    pluginLog('[memory-find] 注册失败：', String(error?.message ?? error));
   }
 
   // 行动层入口（世界模型三段式的第二段）：默认关；开着且 shadow 时只记「它想调哪个工具」不执行。

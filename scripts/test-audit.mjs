@@ -227,6 +227,8 @@ const tests = [
   'test-self-memory.mjs',
   // [localpatch:memory-find] 她「自己翻」的检索判据。
   'test-memory-find.mjs',
+  // [localpatch:memory-find] 接线：memory_find 真的能翻到（记忆原文/整理稿/房间册子），退三层找房间。
+  'test-memory-find-wiring.mjs',
   // [localpatch:review-anchor] 睡前整理 + 锚点：只注入标题、按需展开。
   'test-review-anchor.mjs',
   // [localpatch:review-store] 宿主侧整理本子：落盘/改口/打开记账/按标题打开/分页，正文不进注入。
