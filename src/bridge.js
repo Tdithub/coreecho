@@ -11928,12 +11928,14 @@ async function describeImageForModel(buffer, mimeType) {
   const SKILL_CAPS_QQ = Object.freeze([
     ...SKILL_CAPS_CORE,
     'qq.send', 'qq.image', 'qq.sticker', 'qq.voice', 'qq.transcribe', 'qq.poke', 'qq.card',
+    'qq.profile',
+    'video.watch',
     'bili.comment', 'bili.danmaku', 'bili.diary', 'bili.watch',
   ]);
   const SKILL_CAPS_BY_SCENE = Object.freeze({
     'qq-group': SKILL_CAPS_QQ,
     'qq-private': SKILL_CAPS_QQ,
-    bili: Object.freeze([...SKILL_CAPS_CORE, 'bili.comment', 'bili.danmaku', 'bili.diary', 'bili.watch']),
+    bili: Object.freeze([...SKILL_CAPS_CORE, 'video.watch', 'bili.comment', 'bili.danmaku', 'bili.diary', 'bili.watch']),
     pet: Object.freeze([...SKILL_CAPS_CORE, 'pet.say']),
   });
 
