@@ -396,3 +396,49 @@ test('滋味快照：写入时算好存进整理稿，注入时不再需要 reco
   // 6) 坏快照被丢
   assert.equal(m.normalizeReviewPage({ id: 'r3', title: 't', body: 'b', affect: { warmth: 99 } }).page.affect, null);
 });
+
+// ── [localpatch:review-venue] 跨场地整理：让「会被丢掉」可见 ──
+test('跨场地判据：同场地不算、跨场地要判出来、查不到的成员不参与', async () => {
+  const m = await import('../src/review-anchor.js');
+  const recs = [
+    { id: 'a', platform: 'qq', conversationKey: 'private:1' },
+    { id: 'b', platform: 'qq', conversationKey: 'group:99' },
+    { id: 'c', platform: 'qq', conversationKey: 'group:99' },
+    { id: 'd', platform: 'bili', scope: 'bili' },
+  ];
+  // 同场地
+  const same = m.reviewVenueMismatch(['b', 'c'], recs);
+  assert.equal(same.mixed, false, '同一个群的两条不算跨场地');
+  assert.equal(same.venueCount, 1);
+  // 私聊 + 群 → 跨（群里看不见私聊）
+  const cross = m.reviewVenueMismatch(['a', 'b', 'c'], recs);
+  assert.equal(cross.mixed, true);
+  assert.equal(cross.venueCount, 2);
+  assert.deepEqual(cross.venues.map((v) => v.venue), ['group:99', 'private:1'], '多的排前');
+  // QQ + B站 → 跨（B站对外开放，最严重）
+  assert.equal(m.reviewVenueMismatch(['a', 'd'], recs).mixed, true);
+  // 查不到的成员不参与判断，但要报数
+  const ghost = m.reviewVenueMismatch(['a', 'zzz'], recs);
+  assert.equal(ghost.mixed, false, '只剩一个已知场地，不算跨');
+  assert.equal(ghost.missing, 1, 'missing 要如实报');
+  // 空输入
+  assert.equal(m.reviewVenueMismatch([], recs).mixed, false);
+  assert.equal(m.reviewVenueMismatch(['a'], []).missing, 1);
+});
+
+test('场地标签与提示：人话，且不跨场地时为空', async () => {
+  const m = await import('../src/review-anchor.js');
+  assert.equal(m.venueLabel('private:1'), '私聊 1');
+  assert.equal(m.venueLabel('group:99'), '群 99');
+  assert.equal(m.venueLabel('bili'), 'B站');
+  assert.equal(m.venueLabel(''), '未知场地');
+  assert.equal(m.reviewVenueHint({ mixed: false }), '', '不跨就不提示');
+  assert.equal(m.reviewVenueHint(null), '');
+  const hint = m.reviewVenueHint(m.reviewVenueMismatch(
+    ['a', 'b'],
+    [{ id: 'a', conversationKey: 'private:1' }, { id: 'b', conversationKey: 'group:99' }],
+  ));
+  assert.match(hint, /2 个不同场地/);
+  assert.match(hint, /会被丢掉/, '说清后果');
+  assert.match(hint, /拆成两页|只引用同一个场地/, '给出两条出路');
+});

@@ -348,6 +348,78 @@ export function stampReviewAffect(draft, records = [], { now = Date.now(), confi
   return affect ? { ...src, affect: { ...affect, at: now } } : src;
 }
 
+// ══════════════════════════════════════════════════════════════════════════
+// [localpatch:review-venue] 跨场地整理：让「会被丢掉」这件事可见（2026-12-09 用户选方案 1）
+//   现状：图式注入用 filterSchemasByVisible，要求**全部成员可见**才留 —— 严格且零泄露。
+//   代价：一页整理如果引用了私聊 + 群两种记忆，在任何场地都不可见，而且**静默消失**。
+//   本节只做「判据 + 提示」：她写的时候就知道这页会被丢，可以当场改成两页。
+//   不做任何放宽 —— 放宽（任一可见）会让私聊措辞漏进群、QQ 措辞漏进 B站。
+// ══════════════════════════════════════════════════════════════════════════
+
+/** 一条记忆属于哪个场地：优先 conversationKey（private:1 / group:99），退回 platform+scope。 */
+export function venueOfRecord(rec) {
+  const ck = String(rec?.conversationKey ?? '').trim();
+  if (ck) return ck;
+  const platform = String(rec?.platform ?? '').trim() || 'unknown';
+  const scope = String(rec?.scope ?? '').trim();
+  return scope ? `${platform}:${scope}` : platform;
+}
+
+/** 场地 id 转人话：「private:1」→「私聊 1」，「group:99」→「群 99」。 */
+export function venueLabel(venue) {
+  const v = String(venue ?? '').trim();
+  const m = /^(private|group|pet|bili)(?::(.*))?$/.exec(v);
+  if (!m) return v || '未知场地';
+  const kind = { private: '私聊', group: '群', pet: '桌宠', bili: 'B站' }[m[1]] ?? m[1];
+  const tail = m[2] ? ` ${m[2]}` : '';
+  return `${kind}${tail}`;
+}
+
+/**
+ * 判一页整理是否跨场地（只算不写；纯函数）。
+ * @param {string[]} memberIds 这一页引用的记忆 id
+ * @param {Array} records 记忆卡的记录（用来查每条属于哪个场地）
+ * @returns {{ mixed:boolean, venues:Array<{venue,label,count}>, venueCount:number, resolved:number, missing:number }}
+ *   mixed=true → 注入时整页会被 filterSchemasByVisible 丢掉；missing = 查不到的成员数（不知道场地，不参与判断）
+ */
+export function reviewVenueMismatch(memberIds, records = [], { maxExamples = 3 } = {}) {
+  const ids = new Set((Array.isArray(memberIds) ? memberIds : []).map(String).filter(Boolean));
+  if (!ids.size) return { mixed: false, venues: [], venueCount: 0, resolved: 0, missing: 0 };
+  const byVenue = new Map();
+  let resolved = 0;
+  for (const rec of Array.isArray(records) ? records : []) {
+    if (!rec) continue;
+    const id = String(rec.id ?? '');
+    if (!ids.has(id)) continue;
+    resolved += 1;
+    const venue = venueOfRecord(rec);
+    byVenue.set(venue, (byVenue.get(venue) || 0) + 1);
+  }
+  const venues = [...byVenue.entries()]
+    .map(([venue, count]) => ({ venue, label: venueLabel(venue), count }))
+    .sort((a, b) => b.count - a.count);
+  return {
+    mixed: venues.length > 1,
+    venues: venues.slice(0, Math.max(1, Math.floor(Number(maxExamples) || 3))),
+    venueCount: venues.length,
+    resolved,
+    missing: ids.size - resolved,
+  };
+}
+
+/**
+ * 生成给她的提示（review_write 的返回里带出来）；不跨场地 / 判断不了场地时给空串。
+ * 语气按她的写法：不训人，说清后果和两条出路。
+ */
+export function reviewVenueHint(mismatch) {
+  const m = mismatch && typeof mismatch === 'object' ? mismatch : null;
+  if (!m || m.mixed !== true) return '';
+  const places = (m.venues || []).map((v) => v.label).filter(Boolean);
+  const where = places.join('、');
+  return `这页引用了 ${m.venueCount} 个不同场地的记忆（${where}），注进提示词时整页会被丢掉——`
+    + '要么拆成两页各写一边，要么只引用同一个场地的记忆。';
+}
+
 /**
  * 「打开」一个锚点：按需返回正文（支持分段）。
  * @param {object} opts { pages, docs?, id, offset=0, limit }
