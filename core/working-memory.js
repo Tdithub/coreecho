@@ -106,6 +106,37 @@ export function normalizeWorkingItem(input, { now = Date.now(), config = {} } = 
 }
 
 /**
+ * [localpatch:working-from-thoughts] 适配层：把桥接的 `pendingThoughts`
+ * 直接映射成工作台条目（2026-12-10，配合 PC 端「不另养 state」的裁决）。
+ *
+ * 为什么需要它：裁决是「方向让 bridge 改调 selectWorkingForInjection，而不是另建
+ * working.json」。那 bridge 就得把手上已有的 pendingThoughts 转成条目——
+ * 逐字段手拼最容易漏 expiresAt（两套过期规则迟早漂），所以在这里给一个固定映射。
+ *
+ * 语义：pendingThoughts 天然就是「想说还没说」→ 默认 kind='unsaid'。
+ * 真要区分「答应过要问」的那种，调用方显式传 kind='pending'。
+ *
+ * @param {Array<{text, at?, expiresAt?, kind?}>} thoughts
+ * @returns {Array} 已规整的条目（空文本丢弃；缺 at 用 now；缺 expiresAt 用 ttlHours）
+ */
+export function fromPendingThoughts(thoughts = [], { now = Date.now(), config = {}, defaultKind = 'unsaid' } = {}) {
+  const cfg = normalizeWorkingConfig(config);
+  const out = [];
+  for (const t of Array.isArray(thoughts) ? thoughts : []) {
+    if (!t) continue;
+    const text = String(t.text ?? '').trim();
+    if (!text) continue;
+    const at = Number(t.at) > 0 ? Number(t.at) : now;
+    const expiresAt = Number(t.expiresAt) > 0 ? Number(t.expiresAt) : at + cfg.ttlHours * 3_600_000;
+    const r = normalizeWorkingItem({ id: t.id, kind: t.kind ?? defaultKind, text, at, expiresAt }, { now, config: cfg });
+    if (!r.ok) continue;
+    // normalizeWorkingItem 按 ttlHours 重算 expiresAt；这里要保留桥接给的原值
+    out.push({ ...r.item, expiresAt });
+  }
+  return out;
+}
+
+/**
  * 清一遍工作台：过期即弃（不归档、不留底），超量丢最旧。
  * @returns {{ kept: Array, dropped: Array<{id, reason}> }}
  */

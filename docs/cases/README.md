@@ -6,6 +6,7 @@
 
 | 日期 | 案例 | 一句话 | 版本 |
 | --- | --- | --- | --- |
+| 2026-12-10 | [T1/T7/T9 的观测缺口：补可观测输出（2026-12-10）](2026-12-10-prompt-observability.md) | 「人格≤30%」判据在总量降到 5.6k 后失真（真机 36.4%）→ 改绝对字数 3000、比例降为观测；补 promptBudgetDigest + 采样（超阈值立刻/否则每20轮）；顺带补 fromPendingThoughts 适配 | 未发布 |
 | 2026-12-10 | [第四支笔的入口：correct_memory（2026-12-10）](2026-12-10-correct-memory-tool.md) | core 的 correctMemoryRecord 早写好但零消费者；补工具 + QQ 白名单 + action 分派三条链（白名单那条正是 PITFALLS #164「注册≠能用」）；与 keep/letgo 共用 agency.enabled 开关 | 未发布 |
 | 2026-12-10 | [降级可以，静默不行：注入失败必须留痕（PITFALLS #168）](2026-12-10-silent-degradation.md) | 四个同模式的坑（BOM/rev/空档/目录回退）都是「提示词少一段、日志没一行」；立三条规矩：拼注入失败要留痕、空串要区分「本来没有」与「本该有但取不到」、golden 要数次数 | 未发布 |
 | 2026-12-10 | [待定区减一 + 命名口径修正（2026-12-10）](2026-12-10-pending-cleared-naming.md) | decideWakeRhythm 只是别名调用（改用正名，行为零变化）；recall-eval 不是"欠接线"而是分类错误——它依赖两个机制所以进不了 support，迁 scripts/lib/ 后 CORE_PENDING 2→1 | 未发布 |

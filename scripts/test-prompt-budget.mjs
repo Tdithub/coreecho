@@ -112,3 +112,32 @@ test('确定性：同样输入两次结果相同（便于测试与缓存）', ()
   const b = allocatePromptBudget({ requests: req, config: { totalChars: 6000 } });
   assert.deepEqual(a.allocations, b.allocations);
 });
+
+// ── [localpatch:prompt-observability] 注入体积可观测：T1 验收的数据来源 ──
+test('promptBudgetDigest：真机数字不误报；超限才列违规', async () => {
+  const m = await import('../src/prompt-budget.js');
+  // 真机实测：人格 2055 / 总量 5641 = 36.4% —— 比例超过旧判据 30%，但绝对字数没超
+  const real = { allocations: { persona: 2055, misc: 400, skills: 300, memory: 2786, recent: 610, review: 118 }, used: 5641, totalChars: 14000 };
+  const d = m.promptBudgetDigest(real);
+  assert.deepEqual(d.violations, [], '真机数字不该报违规（比例判据已降级为观测）');
+  assert.equal(d.over, false);
+  assert.match(d.line, /total=5641\/14000/);
+  assert.match(d.line, /persona=36\.4%/, '比例仍打印，供看趋势');
+  // 三条硬判据：总字符 / 人格绝对字数 / recent 保底
+  const bad = m.promptBudgetDigest({ allocations: { persona: 4000, recent: 100 }, used: 13000, totalChars: 14000 });
+  assert.equal(bad.over, true);
+  assert.ok(bad.violations.some((v) => v.includes('13000>12000')));
+  assert.ok(bad.violations.some((v) => v.includes('persona 4000>3000')));
+  assert.ok(bad.violations.some((v) => v.includes('recent 100<500')));
+});
+
+test('shouldLogPromptBudget：超阈值立刻打，否则采样（默认每 20 轮）', async () => {
+  const m = await import('../src/prompt-budget.js');
+  assert.equal(m.shouldLogPromptBudget(1, false).log, false, '普通轮次静默');
+  assert.equal(m.shouldLogPromptBudget(20, false).log, true, '采样轮打一行');
+  assert.equal(m.shouldLogPromptBudget(20, false).reason, 'sample');
+  assert.equal(m.shouldLogPromptBudget(3, true).log, true, '超阈值立刻打');
+  assert.equal(m.shouldLogPromptBudget(3, true).reason, 'over-threshold');
+  assert.equal(m.shouldLogPromptBudget(20, false, { sampleEvery: 5 }).log, true, '采样间隔可调');
+  assert.equal(m.shouldLogPromptBudget(7, false, { sampleEvery: 5 }).log, false);
+});

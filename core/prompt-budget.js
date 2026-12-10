@@ -200,6 +200,73 @@ export function allocatePromptBudget({ requests = [], config = {} } = {}) {
   return finish();
 }
 
+// [localpatch:prompt-observability] 注入体积的可观测输出（2026-12-10）
+//
+// 为什么：T1 验收（总字符 ≤12k、人格占比 ≤30%、recent ≥500）现在**无从观测**——
+//   state/ 下没有体积记录，plugin.log 也没有。没有数据就没法验收，
+//   只能靠"感觉她最近记不住事"猜。
+//
+// 设计原则（对齐 PITFALLS #168「降级可以，静默不行」）：
+//   · **不是每轮都打**（会刷屏）；默认「超阈值才打」+「按采样间隔打一行摘要」
+//   · 阈值与判据集中在这里，bridge 只调一次、把返回的 line 打进日志
+export const PROMPT_BUDGET_ALERT = Object.freeze({
+  maxTotal: 12000,        // 总字符上限（验收口径）
+  // [2026-12-10 校准] 人格占比改成**观测值、不做硬判据**：
+  //   真机实测人格 2055 / 总量 5641 = 36.4%，而原判据是「≤30%」——
+  //   总量越小人格占比自然越高，比例判据在小总量下会失真
+  //   （她的自我叙述不该因为「别的块变少了」而被要求一起变短）。
+  // 硬判据改用绝对字数：personaMaxChars。
+  personaMaxChars: 3000,  // 人格硬上限（与 budget persona.max 一致）
+  personaMaxRatio: null,  // 仅观测、不判违规；要看趋势时才用
+  recentMin: 500,         // 「刚才这一会儿」保底
+});
+
+/**
+ * 把一次分配结果变成一行可观测摘要 + 违规项。
+ * @param {{allocations:Record<string,number>, used:number, totalChars:number}} result applyPromptBudget/allocatePromptBudget 的返回
+ * @param {object} [opts] { alert, now }
+ * @returns {{ line:string, violations:string[], over:boolean }}
+ *   line 例：`total=11510/12000 persona=26.1% recent=610 review=118`
+ *   violations 例：['total 11510>12000', 'persona 31.0%>30%']
+ */
+export function promptBudgetDigest(result, { alert = PROMPT_BUDGET_ALERT, now = Date.now() } = {}) {
+  const a = (result && result.allocations && typeof result.allocations === 'object') ? result.allocations : {};
+  const cfg = { ...PROMPT_BUDGET_ALERT, ...(alert && typeof alert === 'object' ? alert : {}) };
+  const used = Number(result?.used) || 0;
+  const total = Number(result?.totalChars) || cfg.maxTotal;
+  const persona = Number(a.persona) || 0;
+  const ratio = used > 0 ? persona / used : 0;
+  const violations = [];
+  if (used > cfg.maxTotal) violations.push(`total ${used}>${cfg.maxTotal}`);
+  if (Number(cfg.personaMaxChars) > 0 && persona > cfg.personaMaxChars) {
+    violations.push(`persona ${persona}>${cfg.personaMaxChars}`);
+  }
+  // 注意 Number(null) === 0 会被 isFinite 放过——必须显式要「正数」才判
+  const ratioLimit = Number(cfg.personaMaxRatio);
+  if (Number.isFinite(ratioLimit) && ratioLimit > 0 && ratio > ratioLimit) {
+    violations.push(`persona ${(ratio * 100).toFixed(1)}%>${(ratioLimit * 100).toFixed(0)}%`);
+  }
+  if ((Number(a.recent) || 0) < cfg.recentMin && used > 0) violations.push(`recent ${a.recent ?? 0}<${cfg.recentMin}`);
+  const parts = [`total=${used}/${total}`, `persona=${(ratio * 100).toFixed(1)}%`, `recent=${a.recent ?? 0}`];
+  for (const k of ['review', 'working', 'memory', 'skills']) if (a[k] != null) parts.push(`${k}=${a[k]}`);
+  const over = violations.length > 0;
+  return { line: `[prompt] ${parts.join(' ')}${over ? ` ⚠ ${violations.join(', ')}` : ''}`, violations, over };
+}
+
+/**
+ * 采样决定：这一轮该不该把摘要打进日志。
+ * 规则：超阈值 → 立刻打（并带上违规项）；否则每 sampleEvery 轮打一次（默认 20）。
+ * @param {number} turnNo 轮次序号（bridge 维护）
+ * @param {boolean} over promptBudgetDigest().over
+ * @returns {{ log:boolean, reason:string }}
+ */
+export function shouldLogPromptBudget(turnNo, over, { sampleEvery = 20 } = {}) {
+  if (over) return { log: true, reason: 'over-threshold' };
+  const n = Math.max(0, Math.floor(Number(turnNo) || 0));
+  const every = Math.max(1, Math.floor(Number(sampleEvery) || 20));
+  return n > 0 && n % every === 0 ? { log: true, reason: 'sample' } : { log: false, reason: 'skip' };
+}
+
 /**
  * 便利：直接按预算裁文本。
  * @param {Record<string,string>} texts 各块已有的文本

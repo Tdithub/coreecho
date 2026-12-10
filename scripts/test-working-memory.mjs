@@ -86,3 +86,24 @@ test('工作台不产出任何 W/分层字段：它就是「不是记忆」', ()
   assert.equal('topic' in WORKING_KINDS, false, 'topic 不在这里——否则就是两份「刚才在聊什么」');
   assert.equal('mood' in WORKING_KINDS, false, 'mood 不在这里——否则两个情绪值打架');
 });
+
+// ── [localpatch:working-from-thoughts] pendingThoughts 适配（配合 PC「不另养 state」裁决）──
+test('fromPendingThoughts：透传 expiresAt、缺省补 TTL、空文本丢弃', async () => {
+  const m = await import('../src/working-memory.js');
+  const now = NOW;
+  const items = m.fromPendingThoughts([
+    { text: '刚才想说谢谢', at: now - H },
+    { text: '要问他周末有空没', at: now - 2 * H, kind: 'pending', expiresAt: now + 24 * H },
+    { text: '   ' },
+    null,
+  ], { now });
+  assert.equal(items.length, 2, '空文本与 null 丢弃');
+  assert.equal(items[0].kind, 'unsaid', '默认 unsaid（pendingThoughts 天然是「想说没说」）');
+  assert.equal(items[0].expiresAt, now - H + 36 * H, '缺 expiresAt 时按默认 TTL 补');
+  assert.equal(items[1].kind, 'pending', '可显式指定 pending');
+  assert.equal(items[1].expiresAt, now + 24 * H, '桥接给的 expiresAt 原样保留（不重算）');
+  // 端到端：映射后直接可注入
+  const r = m.selectWorkingForInjection(items, { now, config: ON });
+  assert.equal(r.items.length, 2);
+  assert.match(r.text, /没说出口的：刚才想说谢谢/);
+});
