@@ -11,6 +11,7 @@
 //   2. 路径存在：插件 import 的每条 src/X.js 必须真实存在（防路径漂移）；
 //   3. core 内部 ?rev= 单值（模块级状态才不分裂）——privacy 是无 rev 例外（跨 core 与 plugins/lib 双域）。
 import fs from 'node:fs';
+import { fileHash } from './lib/rev-hash.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -177,13 +178,8 @@ console.log('## 6. core 内容指纹：改了 core 没 bump rev 直接红（2026
       ok(false, '指纹基线为空（重跑 node scripts/bump-rev.mjs --fingerprint-only）');
     } else {
       const crypto = (await import('node:crypto')).default ?? await import('node:crypto');
-      // 行尾归一：指纹要认「内容」，不认 checkout 的换行风格。基线是在 LF 工作区生成的；
-      // 在 core.autocrlf=true 的 clone 上按原始字节算，同一个 blob 会算成另一个 sha1，
-      // 于是「没人改 core」也报过期（2026-12-10 在 CRLF worktree 里实测踩到，一处误判
-      // 让整条 §6 看着像代码被改过）。bump-rev.mjs 用同一套归一，两边才可比。
-      const sha1 = (f) => crypto.createHash('sha1')
-        .update(fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n'))
-        .digest('hex').slice(0, 16);
+      // [localpatch:rev-fingerprint-crlf] 与 bump-rev 共用同一口径（归一化换行再哈希）
+      const sha1 = (f) => fileHash(f);
       const cur = new Map();
       const walk = (dir) => {
         for (const name of fs.readdirSync(dir).sort()) {

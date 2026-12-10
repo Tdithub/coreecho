@@ -20,6 +20,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 // test-core-rev-sync 校验「指纹对不上 = 改了 core 没 bump」。
 // 用法：node scripts/bump-rev.mjs --fingerprint-only  → 只重算指纹不改 rev
 import crypto from 'node:crypto';
+import { fileHash } from './lib/rev-hash.mjs';
 
 export function fingerprintCore() {
   const coreDir = path.join(ROOT, 'core');
@@ -30,11 +31,7 @@ export function fingerprintCore() {
       if (fs.statSync(full).isDirectory()) { walk(full); continue; }
       if (!name.endsWith('.js')) continue;
       const rel = path.relative(ROOT, full).replace(/\\/g, '/');
-      // 与 scripts/test-core-rev-sync.mjs §6 同一套归一：指纹认内容，不认 checkout 的换行风格
-      // （CRLF worktree 上按原始字节算会把同一个 blob 算成另一个 sha1，见 2026-12-10 那次误判）。
-      const hash = crypto.createHash('sha1')
-        .update(fs.readFileSync(full, 'utf8').replace(/\r\n/g, '\n'))
-        .digest('hex').slice(0, 16);
+      const hash = fileHash(full);
       files.push({ file: rel, hash });
     }
   };

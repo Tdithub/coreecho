@@ -6,6 +6,7 @@
 
 | 日期 | 案例 | 一句话 | 版本 |
 | --- | --- | --- | --- |
+| 2026-12-10 | [rev 指纹在 Windows clone 上恒红：CRLF（2026-12-10）](2026-12-10-rev-fingerprint-crlf.md) | 我误判成「push 前中间态」，PC 诊断对：指纹按工作区字节算，Windows worktree 是 CRLF；修法归一化换行 + 抽到 scripts/lib/rev-hash.mjs。第一版 import 了 CLI 脚本，导致把全仓 rev 刷空，靠 git checkout 回滚 | 未发布 |
 | 2026-12-10 | [注入块登记表补注：notes 全局段 + 工作台（2026-12-10）](2026-12-10-injection-register-notes.md) | 按「新块必须登记」规矩，把 PC 端新增的全局注入段（最近两天日记+整理稿锚点，场景感知）与工作台层登记进架构文档；并核实 PC 报的「origin rev-sync 红」已不成立 | 未发布 |
 | 2026-12-10 | [工作台：临时状态不落长期库（2026-12-10）](2026-12-10-working-memory-layer.md) | 她原话「临时状态别往长期库里塞，留着只会脏」→ 新增 working-memory 层：无 W/无分层/过期即弃、同类覆盖、独立 working 预算档；与记忆的分界写成表 | 未发布 |
 | 2026-12-10 | [记忆纠正：她的第四支笔（2026-12-10）](2026-12-10-memory-correction.md) | 她原话「记错了得有回头的路」→ correctMemoryRecord：原文不动 + 正确说法另存一条 + 降可信度；三个实现坑（revisionId 索引越界 / corrects 被构造器丢 / 三字段漏白名单） | 未发布 |
