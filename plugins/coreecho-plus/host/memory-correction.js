@@ -32,6 +32,12 @@ const RECALL_DESCRIPTION =
   '翻一条记忆的纠正史：看它原来写的是什么、我后来改成了什么、什么时候改的。'
   + '怀疑自己记错、想核对原话时用。';
 
+/** tools.register 要求的渲染器：把 execute 的返回值变成一条文本给模型看。 */
+function render(_args, value) {
+  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  return [{ type: 'text', text }];
+}
+
 export function registerMemoryCorrection(ctx, { enabled, log, config } = {}) {
   if (enabled !== true) {
     log?.('[memory-correction] 未开启（memoryCard.agency.enabled 不是 true），跳过注册');
@@ -47,7 +53,18 @@ export function registerMemoryCorrection(ctx, { enabled, log, config } = {}) {
     log?.('[memory-correction] 未找到 tools 服务，第四支笔未注册');
     return { registered: 0 };
   }
-  const register = (tool) => tools.register(tool);
+  const register = (tool) => {
+    try {
+      const dispose = tools.register(tool);
+      return dispose;
+    } catch (error) {
+      // [localpatch:output-contract] 2026-12-11：tools.register 要求每个工具声明
+      //   output:{schema,render}，漏了会整条抛 `must declare output { schema, render, presentationMeta? }`。
+      //   注册失败必须可见（AGENTS.md §1.7），不能吞。
+      log?.(`[memory-correction] ${tool?.name ?? '?'} 注册失败：${error?.message ?? error}`);
+      return undefined;
+    }
+  };
 
   const run = async (action, payload) => applyMemoryCardAction(action, payload, { config });
 
@@ -63,6 +80,7 @@ export function registerMemoryCorrection(ctx, { enabled, log, config } = {}) {
       },
       required: ['id'],
     },
+    output: { schema: {}, render },
     async execute(args = {}) {
       const id = String(args.id ?? '').trim();
       if (!id) return { ok: false, code: 'MISSING_ID', error: '缺少记忆 id', hint: '从记忆清单里拿 id 再来' };
@@ -102,6 +120,7 @@ export function registerMemoryCorrection(ctx, { enabled, log, config } = {}) {
       properties: { id: { type: 'string', description: '要回看的记忆 id' } },
       required: ['id'],
     },
+    output: { schema: {}, render },
     async execute(args = {}) {
       const id = String(args.id ?? '').trim();
       if (!id) return { ok: false, code: 'MISSING_ID', error: '缺少记忆 id', hint: '从记忆清单里拿 id 再来' };

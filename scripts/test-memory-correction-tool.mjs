@@ -19,7 +19,14 @@ function fakeCtx() {
   const tools = new Map();
   return {
     tools,
-    get: (name) => (name === 'tools' ? { register: (def) => tools.set(def.name, def) } : undefined),
+    get: (name) => (name === 'tools' ? { register: (def) => {
+        // [localpatch:output-contract] 真宿主 tools.register 会校验 output 声明，
+        // 漏了直接抛 must declare output { schema, render, presentationMeta? }（2026-12-11 真机踩过）。
+        if (!def.output || typeof def.output !== 'object' || typeof def.output.render !== 'function') {
+          throw new Error(`tool "${def.name}" must declare output { schema, render, presentationMeta? }`);
+        }
+        tools.set(def.name, def);
+      } } : undefined),
   };
 }
 

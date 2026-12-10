@@ -5734,8 +5734,11 @@ JSON 标准不支持注释，文件当场非法；而我是"先落盘、再 pars
 
 **规矩**：
 - 插件里注册工具只写 `const tools = ctx?.get?.('tools')`；拿不到就**明确记一行**「未找到 tools 服务，未注册」再返回，别静默成功。
+- **声明 `output: { schema: {}, render }`**——换了正确契约之后仍会撞第二条规矩：
+  `[memory-correction] 注册失败： tool "correct_memory" must declare output { schema, render, presentationMeta? }`（2026-12-11 重启后真机抓到）。
+  `tools.register` 强制要渲染器，漏了整条抛；照 `memory-agency.js` 的 `function render(_args, value) { return [{ type:'text', text }] }` 抄。
 - 写测试的假宿主也要按同一契约：`get: (name) => name === 'tools' ? { register } : undefined`，
-  否则测试会用 `registerTool` 一路绿、真机一路红（这次就是）。
+  **而且要在假 `register` 里断言 `def.output.render` 是函数**——假宿主太宽松，测试会一路绿、真机一路红（这次就是连踩两下）。
 - 「注册成功 ≠ 能用」是两件事（#164 是白名单那一半）：`[xxx] 已注册` 和 `denied-watch` 都要看。
 
 **顺带**：诊断这类"日志说没跑"时，先分清**哪份配置**——桥接读仓库根 `config.json`，
