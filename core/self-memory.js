@@ -169,6 +169,12 @@ export function renderDiaryDigest(entries = [], { days = 2, maxChars = 800, now 
   };
 }
 
+// ⚠️ [2026-12-10 裁决] 下面两个函数（normalizeSelfWrite / planSelfNoteRetention）
+//   是「房间笔记写入规整 + 80 条上限」的**参考实现，未被采用**。
+//   实机上这件事由 `plugins/coreecho/lib/room-tidy.js` 做（超 80 条搬进 _归档/，只搬不删），
+//   已在跑且有测试。**不要把它们接线回去**——否则同一件事两份口径，
+//   上限值和搬运策略会漂（这正是 PITFALLS 里「双份口径」那一类）。
+//   保留原因：单测口径 + 万一将来要挪进 core 时有参照。
 /**
  * 规整一条自写层的写入内容（类比 dsh-world 的 note_add）。
  * @param {string} layerId 层 id

@@ -33,9 +33,15 @@ export const DEFAULT_PROMPT_BLOCKS = Object.freeze({
   cognition: { weight: 0.08, min: 0, max: 1000 },
   // 刚才这一会儿：保底且受保护——她抱怨「抓不到刚聊到哪儿」就是这块被挤没了
   recent: { weight: 0.20, min: 500, max: 3000, protected: true },
-  // [localpatch:anchor-meta] 睡前整理的锚点（她自己的叙事，只给标题）。
-  //   单独一档，不和日签/房间/此刻挤同一个 misc——否则谁先收集谁占，
-  //   她的整理会随机挤掉别的块（或反过来被挤掉）。
+  // [localpatch:anchor-meta] 这一档现在**只服务睡前那一刻**：
+  //   每轮注入的【我整理过的】：已由 plugins/coreecho-plus/host/notes.js 的全局段
+  //   直接注入（走 DSH systemPrompt，不经过本预算表）；桥接侧只剩
+  //   「睡前候选清单」（3~5 条标题让她挑），且只在 preSleep=true 时才有内容。
+  //
+  //   平时 want=0 时**一分预算都不占**（2026-12-10 两边各自实测：
+  //   want=0 → cap=min(0,max)=0 → floor=0，注水循环 `0 > 0` 为假直接退出，
+  //   别的块分配逐字不变）。所以留着它零开销，别因为"看着像死档"就删——
+  //   删了会让超预算时候选清单改吃 misc 的 max，把「一句话能说清」换成「以后要重新推导」。
   review: { weight: 0.12, min: 200, max: 1200 },
   // [localpatch:working-memory] 工作台：此刻在聊什么 / 没说出口的（过期即弃，不是记忆）
   working: { weight: 0.08, min: 100, max: 600 },
