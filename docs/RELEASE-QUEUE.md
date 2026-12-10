@@ -17,6 +17,23 @@
 
 ## 待发布
 
+## 批次 2026-12-10 22:40 · 降档处置权交给她自己（3e 语义反转 + kind 回归）
+
+- 覆盖提交：`9cb0217`（kind 回归修复）+ 本批次提交（自身清单接线）
+- 建议版本：**patch**（QQ 可见的差别：不再收到「回「1 留着」」这类攒批问话；她自己决定留或放）
+- 改了什么：
+  1. **先修真因**（`9cb0217`）：`src/bridge/stage-pending.js` 的 `proposalsFromQuery()` 漏了 `kind: 'proposed'`，
+     下游 `pendingProposals()` 一行 `continue` 把插件查到的清单全过滤成 0 → 12-09 之后掉档提议再没被问过。
+     补字段 + 正向回归用例；PITFALLS **#172** 记规矩（归一函数必须输出下游完整形状；每个 `continue` 配正向用例）。
+  2. **语义反转**（主人 2026-12-10 22:38 拍板「让她自己决定吧，拿不动再来找我」）：
+     · 新增 `renderPendingSelfPrompt(items)`：清单直接进她自己的提示词（gist + id + 剩余天数 + 两个工具名），
+       不再拼成「回「1 留着」」那种要主人表态的消息；
+     · `createStagePending` 新增 `refresh()`（只抓清单、落盘、**不发消息、不写 askedAt**）与 `cached()`；
+     · purpose tick 由 `maybeAsk()` 改为 `refresh()`；base prompt 末尾接 `stagePendingPromptLine()`；
+     · `maybeAsk` / `handleReply` 保留（主人主动回「1 留着」仍能识别，不废路径）。
+- 验证：`test-stage-pending` **35 passed**（原 33 + 自身清单 2 条）；`node scripts/test-audit.mjs` → `210/210`。
+- 真机：12-10 22:31 已手动问过一轮 5 条（`state/stage-pending.json` 有记账）；这轮之后默认不再由桥接问她主人。
+
 ## 批次 2026-12-10 09:35 · 认知线收口：去重① / 日记一天一篇 / 候选清单 / loadConfig 白名单
 
 - 覆盖提交：`HEAD`（另一会话实现 + 本会话收口提交，含 core rev bump → `20261211-v13`，119 文件 401 处）

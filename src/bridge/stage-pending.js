@@ -119,6 +119,30 @@ export function renderPendingAsk(items, { max = PENDING_MAX_PER_ROUND } = {}) {
 }
 
 /**
+ * [localpatch:stage-self-decide] 给**她自己看**的挂起清单（2026-12-10 主人拍板：
+ * 「让她自己决定吧，拿不动注意也可以来找我」）。
+ *
+ * 与 renderPendingAsk 的区别：那条是**问主人**（攒批发出去等他表态）；
+ * 这条进她自己的提示词，把处置权交回她——想留用 keep_memory，想放用 letgo_memory，
+ * 拿不准再自己开口问主人（她的会话本来就能发消息，不需要这里替她问）。
+ */
+export function renderPendingSelfPrompt(items, { max = PENDING_MAX_PER_ROUND } = {}) {
+  const list = (Array.isArray(items) ? items : []).slice(0, max);
+  if (!list.length) return '';
+  const lines = list.map((it, i) => {
+    const gist = clip(it?.gist, 30) || '（没有摘要）';
+    const days = Number(it?.daysLeft);
+    const left = Number.isFinite(days) ? `，还剩 ${Math.max(0, Math.round(days * 10) / 10)} 天` : '';
+    return `${i + 1}. ${gist}（${it?.id ?? ''}${left}）`;
+  });
+  return [
+    `【有 ${list.length} 件事在变模糊】分层正往下压，怎么处置你自己拿主意：`,
+    ...lines,
+    '想留着的用 keep_memory（id），想放下的用 letgo_memory（id）；拿不准就来找我问一句，别硬扛。',
+  ].join('\n');
+}
+
+/**
  * 解析主人的表态（纯函数）。返回：
  *   { keep: [id...], letGo: [id...], postpone: [id...] }（可能都空 = 没说话）
  * 解析不了就都空 —— 上层当「不是回答」，消息继续走正常流程。
@@ -199,6 +223,7 @@ export function createStagePending(deps = {}) {
     reAskAfterMs = DAY_MS,
   } = deps;
   const file = path.join(String(stateDir || '.'), 'stage-pending.json');
+  let cache = [];
 
   function readState() {
     try {
@@ -249,6 +274,39 @@ export function createStagePending(deps = {}) {
     }
     const snap = typeof readStageDemotions === 'function' ? readStageDemotions() : null;
     return pendingProposals(snap?.notices, { asked: state.asked });
+  }
+
+  /**
+   * [localpatch:stage-self-decide] 刷新「正在变模糊的清单」并缓存，供她的提示词用。
+   * 与 maybeAsk 的差别：**不问主人、不改 askedAt**，只把清单抓进来（含已被问过的），
+   * 让她自己在会话里决定 keep / letgo。
+   */
+  async function refresh() {
+    try {
+      const state = readState();
+      let items = [];
+      if (typeof requestPending === 'function') {
+        try {
+          const res = await requestPending();
+          if (res?.ok && Array.isArray(res.items)) items = proposalsFromQuery(res, { now: now() });
+        } catch { /* 查询失败就走事件流兜底 */ }
+      }
+      if (!items.length) {
+        const snap = typeof readStageDemotions === 'function' ? readStageDemotions() : null;
+        items = pendingProposals(snap?.notices, { asked: {} });
+      }
+      cache = items.slice(0, PENDING_MAX_PER_ROUND);
+      if (cache.length || state.items.length) writeState({ ...state, items: cache });
+      return cache;
+    } catch (error) {
+      try { log?.(`[stage-pending] 刷新挂起清单失败：${String(error?.message || error)}`); } catch {}
+      return cache;
+    }
+  }
+
+  /** 提示词用：上一次 refresh 的清单（同步、零 IO）。 */
+  function cached() {
+    return cache.slice();
   }
 
   /** 有该问的就问一次；没有就什么都不做（零副作用、零消息）。 */
@@ -336,5 +394,5 @@ export function createStagePending(deps = {}) {
     return { handled: true, reply, keep: results.keep, letGo: results.letGo, postpone: results.postpone };
   }
 
-  return Object.freeze({ maybeAsk, handleReply, _file: file });
+  return Object.freeze({ maybeAsk, handleReply, refresh, cached, _file: file });
 }

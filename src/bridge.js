@@ -77,7 +77,7 @@ import {
 import { cognizeOutreach, cooledFeedbackRecord, frustrationOf, noteOutreachFeedback } from './outreach-cognition.js?rev=20261211-v22';
 // [localpatch:stage-pending-wire] 3e 触发侧：掉档提议攒批问一次、她表态（keep/letGo）再落档。
 // 模块零 import，依赖构造时注入；VM harness 靠 context 注入 ...stagePendingModule。
-import { createStagePending } from './bridge/stage-pending.js?rev=20261211-v22';
+import { createStagePending, renderPendingSelfPrompt } from './bridge/stage-pending.js?rev=20261211-v22';
 // [localpatch:memory-intent-wire] 3d：自然语言表态（「这条留着」「忘了吧」「你还记得什么」）。
 // 规则在 core/memory-intent.js（纯函数、过线才动作），这里只接候选池与插件动作。
 import { createMemoryIntentWire } from './bridge/memory-intent-wire.js?rev=20261211-v22';
@@ -529,6 +529,20 @@ function diaryPrivateLine() {
   const pri = latestDiaryEntry(DIARY_PRIVATE);
   if (!pri) return '';
   return `\n【只给土豆看的那本日记】${pri.date}：${pri.body}`;
+}
+
+/**
+ * [localpatch:stage-self-decide] 「正在变模糊的清单」——把记忆的处置权交回她自己。
+ * 主人 2026-12-10 拍板：不攒批发给他，让她自己决定；拿不准她再自己开口问。
+ * 清单由 purpose tick 里的 stagePending.refresh() 刷新（同步读缓存，零 IO）。
+ */
+function stagePendingPromptLine() {
+  try {
+    const items = stagePending.cached();
+    if (!items.length) return '';
+    const block = renderPendingSelfPrompt(items);
+    return block ? `\n\n${block}` : '';
+  } catch { return ''; }
 }
 
 function moodPromptLine() {
@@ -10807,14 +10821,14 @@ async function describeImageForModel(buffer, mimeType) {
     if (purposeEvaluating || purposeRun || purposeWarming) return;
     // 机器模式没有主动性；峰时把主动搭话顺延到谷时（用户可关）。
     if (!backgroundTasksAllowed()) return;
-    // [localpatch:stage-pending-wire] 3e：掉档提议攒批问一次。放在目的 tick 里而不是另起定时器——
-    // 它俩抢的是同一个东西（主人的注意力），共用一道闸（机器模式/峰时/正在聊）才不会自相打扰。
-    // 没有待问的提议时零副作用：不发消息、不写文件。
+    // [localpatch:stage-pending-wire] 3e：掉档提议不再「攒批发给主人等他表态」，
+    // 改成刷新清单塞进她自己的提示词（主人 2026-12-10 拍板：让她自己决定，拿不准再来问）。
+    // 这里只读不写消息：没有待问项时零副作用。
     try {
-      const asked = await stagePending.maybeAsk();
-      if (asked?.asked > 0) log(`[分层] 已攒批询问 ${asked.asked} 条掉档提议`);
+      const items = await stagePending.refresh();
+      if (items.length) log(`[分层] 挂起清单已刷新：${items.length} 条（交给她自己处置）`);
     } catch (error) {
-      try { appendBridgeLog(`[stage-pending] 提问失败（不影响搭话）：${error?.message ?? error}`); } catch {}
+      try { appendBridgeLog(`[stage-pending] 刷新失败（不影响搭话）：${error?.message ?? error}`); } catch {}
     }
     // 2026-11-25 桌宠板块拆除：载体只剩 QQ，也没有专注模式了，这里不再有暂停条件。
     try {
@@ -13858,7 +13872,7 @@ const askWaiters = new Map(); // key -> { qq, at }
       if (notesBlock) notesLine = `\n\n${notesBlock}\n`;
     } catch (e) { notesWarnOnce(`[notes] 全局段拼装失败：${e?.message ?? e}`); }
     const diaryLine = isOwnerPrivate ? diaryPrivateLine() : '';
-    const base = roleLine + identityLine + conversationLine + provenanceLine + adminLine + biliLine + liveLine + personLine + routeGuardLine + memoryCardLine + recallLine + reviewLine + voiceLine + tokenLine + initialPromptLine + antiAiLine + proactiveLine + closureLine + stickerLine + stickerMatchLine + replyLine + statusLine + wakeLine + memoryLine + participationLine + fishGuardLine + preSleepLine + "\n\n【说不准就翻原文】细节记不清的时候，用 memory_find 按原话里的字 / 日期 / 谁说的翻**一次**就够；翻不到就直接说记不清——别反复搜，也别凭印象编。\n" + roomPromptLine() + moodPromptLine() + affectLine + coreLine + cognitionLine + digestPromptLine() + notesLine + diaryLine + leafPromptLine() + worldPromptLine(); // [localpatch:self-world-prompt][localpatch:diary-share][localpatch:core-wiring][localpatch:bridge-cognition-line][localpatch:review-wake]
+    const base = roleLine + identityLine + conversationLine + provenanceLine + adminLine + biliLine + liveLine + personLine + routeGuardLine + memoryCardLine + recallLine + reviewLine + voiceLine + tokenLine + initialPromptLine + antiAiLine + proactiveLine + closureLine + stickerLine + stickerMatchLine + replyLine + statusLine + wakeLine + memoryLine + participationLine + fishGuardLine + preSleepLine + "\n\n【说不准就翻原文】细节记不清的时候，用 memory_find 按原话里的字 / 日期 / 谁说的翻**一次**就够；翻不到就直接说记不清——别反复搜，也别凭印象编。\n" + roomPromptLine() + moodPromptLine() + affectLine + coreLine + cognitionLine + digestPromptLine() + notesLine + diaryLine + leafPromptLine() + worldPromptLine() + stagePendingPromptLine(); // [localpatch:self-world-prompt][localpatch:stage-self-decide][localpatch:diary-share][localpatch:core-wiring][localpatch:bridge-cognition-line][localpatch:review-wake]
     lastWakePromptMeta = {
       role: roleLine.length,
       identity: identityLine.length,

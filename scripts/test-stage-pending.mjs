@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  pendingProposals, renderPendingAsk, classifyReply, createStagePending, proposalsFromQuery, PENDING_MAX_PER_ROUND,
+  pendingProposals, renderPendingAsk, renderPendingSelfPrompt, classifyReply, createStagePending, proposalsFromQuery, PENDING_MAX_PER_ROUND,
 } from '../src/bridge/stage-pending.js';
 
 let pass = 0;
@@ -336,7 +336,43 @@ await t('查询抛异常也回退，不中断 tick', async () => {
   fs.rmSync(d, { recursive: true, force: true });
 });
 
-fs.rmSync(dir, { recursive: true, force: true });
-fs.rmSync(pdir, { recursive: true, force: true });
+console.log('\n[自身清单] 让她自己决定（[localpatch:stage-self-decide]）');
+t('清单带 id、剩余天数、两个工具名', () => {
+  const text = renderPendingSelfPrompt([
+    { id: 'mem_a', gist: '楼下的猫', daysLeft: 1.25 },
+    { id: 'mem_b', gist: '那天的话' },
+  ]);
+  assert(text.includes('【有 2 件事在变模糊】'), text);
+  assert(text.includes('楼下的猫（mem_a，还剩 1.3 天）'), text);
+  assert(text.includes('（mem_b）'), '没有天数时不硬编天数');
+  assert(text.includes('keep_memory') && text.includes('letgo_memory'), '要给出两个工具');
+  assert(!text.includes('回「1 留着」'), '这条不是问主人的那种格式');
+  eq(renderPendingSelfPrompt([]), '');
+});
+await t('refresh 只抓清单：不发消息、不动 askedAt', async () => {
+  const d = qdir('stage-self-');
+  const box = [];
+  const p = createStagePending({
+    fs, path, stateDir: d,
+    readStageDemotions: () => ({ notices: [] }),
+    requestPending: async () => ({ ok: true, items: [{ id: 'q1', gist: '只存在查询里的', to: 'quantum', daysLeft: 2 }] }),
+    sendToQQ: async (_k, msg) => { box.push(msg); },
+    applyAction: async () => ({ ok: true }),
+    ownerKey: () => 'private:10001',
+    backlogAllowed: () => true,
+    now: () => clock,
+    log: () => {},
+  });
+  const items = await p.refresh();
+  eq(items.length, 1);
+  eq(box.length, 0, 'refresh 不许给人发消息');
+  eq(p.cached().length, 1, '缓存里要有，提示词同步读它');
+  const st = JSON.parse(fs.readFileSync(path.join(d, 'stage-pending.json'), 'utf8'));
+  eq(st.askedAt, 0, 'refresh 不写 askedAt（那是问话记账）');
+  eq(st.items.length, 1, '清单本身落盘，重启后也能读到');
+  fs.rmSync(d, { recursive: true, force: true });
+});
+
+fs.rmSync(dir, { recursive: true, force: true });fs.rmSync(pdir, { recursive: true, force: true });
 console.log(`\n结果：${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
