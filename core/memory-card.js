@@ -1447,6 +1447,19 @@ function normalizeRecord(item) {
     sceneAt: Number(raw.sceneAt) > 0 ? Number(raw.sceneAt) : (Number(raw.createdAt) > 0 ? Number(raw.createdAt) : 0),
     // [localpatch:stage-recalib] flash 直通一次性标记（'flash' 或普通晋升的 reason）。kept=false 时清空。
     promotedBy: String(raw.promotedBy ?? '').slice(0, 32),
+    // [localpatch:memory-correction] 纠正史：她发现记错了改成什么。必须进白名单，
+    // 否则读盘丢（satiationScale 踩过同款坑），「回头的路」就断了。
+    correctedAt: Number(raw.correctedAt) > 0 ? Number(raw.correctedAt) : 0,
+    // 指向被纠正的那条（纠正是「新增正确说法」，靠这个字段连回原文）
+    corrects: String(raw.corrects ?? '').slice(0, 64),
+    corrections: (Array.isArray(raw.corrections) ? raw.corrections : [])
+      .filter((c) => c && typeof c === 'object')
+      .slice(-20)
+      .map((c) => ({
+        at: Number(c.at) > 0 ? Number(c.at) : 0,
+        note: String(c.note ?? '').slice(0, 200),
+        text: String(c.text ?? '').slice(0, 500),
+      })),
     // [localpatch:extinction] 上次「消退/重巩固」改 Vn 的时间（白名单漏了会在存盘往返被抹掉）。
     extinctionAt: raw.extinctionAt && Number.isFinite(Date.parse(raw.extinctionAt)) ? iso(Date.parse(raw.extinctionAt)) : '',
     // [localpatch:extinction-revival] 被「安全地、真正地」提起过几次（无意识层的出口计数）。
@@ -4046,6 +4059,110 @@ export function postponeDemotion(card, recordId, { days = 3, now = Date.now() } 
   const timeoutDays = rec.pendingDemotion.from === 'long' ? DEFAULT_STAGE_CONFIG.pendingTimeoutLongDays : DEFAULT_STAGE_CONFIG.pendingTimeoutDays;
   const daysLeft = Math.round(Math.max(0, timeoutDays + (postponeCount + 1) * Math.min(30, Math.max(0.5, Number(days) || 3))) * 10) / 10;
   return { postponed: true, id, daysLeft, note: 'postponed' };
+}
+
+/**
+ * [localpatch:memory-correction] 纠正（她的第四支笔，2026-12-10 用户提）
+ *
+ * 她原话：「我记错了得有条回头的路。别错了就错了，翻都翻不出来，那就等于记了个假的还当真。」
+ *
+ * 为什么不是删除也不是放手：
+ *   · 删除 → 连「我当时记错了什么」都没了，等于没发生过
+ *   · 放手 → 只是不再想起，但内容仍然是假的
+ *   纠正是第三种：**保留原文（可回溯）+ 记下她说的正确说法 + 降低这条的可信度**。
+ *
+ * 做法：
+ *   ① 原记录不动文本（原文是证据），只压 confidence（默认 ×0.5，可配）——
+ *      让她以后想起这条时知道「这条我当时记错了」
+ *   ② corrections 追加一条 { at, note, text }（她的原话与正确说法），最多留 20 条
+ *   ③ 给了 correctedText 时，**新增一条记忆**承载正确说法（source='correction'，
+ *      corrects 指向原 id）——这样正确的事也会被正常检索/衰减，不是挂在脚注里
+ *   ④ 永久记忆（pinned/anchor/flashbulb）也能纠正：越是真的记错了，越要能改
+ * @returns {{ ok, id, reason, beforeConfidence, afterConfidence, revisionId, corrections }}
+ */
+export function correctMemoryRecord(card, recordId, { note = '', correctedText = '', now = Date.now(), confidenceScale = 0.5 } = {}) {
+  const id = recordId ?? null;
+  const list = card?.records || [];
+  const rec = list.find((r) => r?.id === id) ?? null;
+  if (!rec) return { ok: false, id, reason: 'not-found', beforeConfidence: 0, afterConfidence: 0, revisionId: '', corrections: 0 };
+  const why = String(note ?? '').trim().slice(0, 200);
+  const text = String(correctedText ?? '').trim().slice(0, 500);
+  if (!why && !text) return { ok: false, id, reason: 'empty-correction', beforeConfidence: 0, afterConfidence: 0, revisionId: '', corrections: 0 };
+
+  const beforeConf = (rec.confidence === undefined || rec.confidence === null || rec.confidence === '')
+    ? 1 : Math.max(0, Math.min(1, Number(rec.confidence)));
+  const scale = Number.isFinite(Number(confidenceScale)) ? Math.max(0.05, Math.min(1, Number(confidenceScale))) : 0.5;
+  rec.confidence = Math.round(beforeConf * scale * 1000) / 1000;
+  rec.correctedAt = now;
+  rec.corrections = [...(Array.isArray(rec.corrections) ? rec.corrections : []), { at: now, note: why, text }].slice(-20);
+
+  // 正确说法单独成一条记忆：它该被正常想起，而不是挂在脚注里
+  let revisionId = '';
+  if (text) {
+    revisionId = `fix_${String(id)}_${Math.floor(Number(now) || Date.now())}`;
+    const base = {
+      id: revisionId,
+      text,
+      source: 'correction',
+      platform: String(rec.platform ?? ''),
+      scope: String(rec.scope ?? ''),
+      senderId: String(rec.senderId ?? ''),
+      conversationKey: String(rec.conversationKey ?? ''),
+      corrects: String(id),
+      // 中性：纠正是澄清事实，不额外带情绪（情绪另有自己的倾向）
+      eLabel: '中性',
+      eValencePos: 0,
+      eValenceNeg: 0,
+      eIntensity: 0,
+      createdAt: now,
+      lastSeenAt: now,
+      confidence: 1,
+    };
+    // 走同一条入库口径（去重/权重/情绪规则都在 addMemoryRecord 里，不另造捷径）
+    let built = '';
+    if (typeof addMemoryRecord === 'function') {
+      try {
+        const beforeLen = (card.records || []).length;
+        addMemoryRecord(card, base, {}, now);
+        const added = (card.records || [])[beforeLen]; // 入库后新增的那条就在原长度位置
+        if (added && added.id) {
+          // 入库是按固定形状构造的，自定义字段会被丢——这里补回指向（否则纠正链断）
+          added.corrects = String(id);
+          built = String(added.id);
+        }
+      } catch { built = ''; }
+    }
+    if (!built) {
+      // 入库失败也要留底：至少原文里有正确说法，别静默丢
+      rec.corrections[rec.corrections.length - 1].text = text;
+      revisionId = '';
+    } else {
+      revisionId = String(built);
+    }
+  }
+  return {
+    ok: true,
+    id,
+    reason: 'corrected',
+    beforeConfidence: beforeConf,
+    afterConfidence: rec.confidence,
+    revisionId,
+    corrections: rec.corrections.length,
+  };
+}
+
+/** 她回看某条记录的纠正史（「翻都翻不出来」的对症解法）。 */
+export function listMemoryCorrections(card, recordId) {
+  const rec = (card?.records || []).find((r) => r?.id === recordId) ?? null;
+  if (!rec) return { ok: false, reason: 'not-found', corrections: [], correctedAt: 0 };
+  return {
+    ok: true,
+    reason: '',
+    correctedAt: Number(rec.correctedAt) || 0,
+    // 原文永远在——这就是「回头的路」
+    original: { id: rec.id, text: String(rec.text ?? ''), source: String(rec.source ?? ''), createdAt: rec.createdAt ?? '' },
+    corrections: Array.isArray(rec.corrections) ? rec.corrections.slice() : [],
+  };
 }
 
 export function letGoMemoryRecord(card, recordId, { mode = 'down', now = Date.now() } = {}) {

@@ -16,6 +16,7 @@ import {
   saveMemoryCardOutputs,
   selectVisibleRecords, isForgottenForVisibility, countForgottenVisible, retrievalScore,
   markMemory, unmarkMemory, taggedMemories,
+  correctMemoryRecord, listMemoryCorrections,
 } from '../src/memory-card.js';
 import { refreshSchemas } from '../src/schema.js';
 import { recalledValence, RETRO } from '../src/liking.js';
@@ -2037,4 +2038,87 @@ test('§13f 新颖度打折必须参与检索排序（retrievalScore 曾零调�
   };
   assert.equal(order(1, 0.4), 'A', '甲不打折、乙打四折 → 甲在前');
   assert.equal(order(0.4, 1), 'B', '反过来也一样（差异确实来自 satiationScale，不是文本或时间）');
+});
+
+// ── [localpatch:memory-correction] 第四支笔：纠正（记错了要有回头的路）──
+test('纠正：原记录保留可回溯、可信度下降、纠正史累积', () => {
+  const card = createEmptyCard(NOW);
+  const base = { source: 'qq-owner', platform: 'qq', scope: 'qq', isOwner: true, isPrivate: true, direct: true, senderId: '10001', conversationKey: 'private:10001' };
+  addMemoryRecord(card, { ...base, text: '他下周三要去上海' }, CFG, NOW);
+  const id = card.records[0].id;
+  const beforeConf = Number(card.records[0].confidence) || 1;
+
+  const r = correctMemoryRecord(card, id, { note: '记错了，是下周四', now: NOW + 1000 });
+  assert.equal(r.ok, true);
+  assert.equal(r.afterConfidence, Math.round(beforeConf * 0.5 * 1000) / 1000, '可信度减半');
+  assert.equal(card.records[0].text, '他下周三要去上海', '原文不动（它是证据）');
+  assert.equal(card.records[0].corrections.length, 1);
+  assert.equal(card.records[0].corrections[0].note, '记错了，是下周四');
+
+  // 多次纠正累积，但最多 20 条
+  for (let i = 0; i < 25; i += 1) correctMemoryRecord(card, id, { note: `第${i}次`, now: NOW + 2000 + i });
+  assert.equal(card.records[0].corrections.length, 20, '纠正史封顶 20 条，不会无限膨胀');
+  assert.equal(card.records[0].corrections.at(-1).note, '第24次', '留最近的');
+});
+
+test('纠正：给了正确说法就新增一条记忆，并指回原文', () => {
+  const card = createEmptyCard(NOW);
+  const base = { source: 'qq-owner', platform: 'qq', scope: 'qq', isOwner: true, isPrivate: true, direct: true, senderId: '10001', conversationKey: 'private:10001' };
+  addMemoryRecord(card, { ...base, text: '他下周三要去上海' }, CFG, NOW);
+  const id = card.records[0].id;
+  const nBefore = card.records.length;
+  const r = correctMemoryRecord(card, id, { note: '日期记错', correctedText: '他下周四要去上海', now: NOW + 1000 });
+  assert.ok(r.revisionId, '返回新记录 id');
+  assert.equal(card.records.length, nBefore + 1, '正确说法单独成一条记忆（不是挂在脚注里）');
+  const rev = card.records.find((x) => x.id === r.revisionId);
+  assert.equal(rev.text, '他下周四要去上海');
+  assert.equal(rev.source, 'correction');
+  assert.equal(rev.corrects, id, '指回被纠正的那条');
+  assert.equal(rev.eLabel, '中性', '纠正是澄清事实，不额外带情绪');
+});
+
+test('纠正：永久记忆也能改（越是真的错了越要能改）；脏输入不炸', () => {
+  const card = createEmptyCard(NOW);
+  const base = { source: 'qq-owner', platform: 'qq', scope: 'qq', isOwner: true, isPrivate: true, direct: true, senderId: '10001', conversationKey: 'private:10001' };
+  addMemoryRecord(card, { ...base, text: '锚点记忆' }, CFG, NOW);
+  const id = card.records[0].id;
+  card.records[0].pinned = true;
+  const r = correctMemoryRecord(card, id, { note: '这条记错了', now: NOW + 1 });
+  assert.equal(r.ok, true, 'pinned 不阻止纠正');
+  assert.equal(correctMemoryRecord(card, 'nope', { note: 'x' }).reason, 'not-found');
+  assert.equal(correctMemoryRecord(card, id, {}).reason, 'empty-correction', '空纠正拒绝（note 与 text 都空）');
+});
+
+test('回看纠正史：原文 + 每次纠正都翻得出来', () => {
+  const card = createEmptyCard(NOW);
+  const base = { source: 'qq-owner', platform: 'qq', scope: 'qq', isOwner: true, isPrivate: true, direct: true, senderId: '10001', conversationKey: 'private:10001' };
+  addMemoryRecord(card, { ...base, text: '原话' }, CFG, NOW);
+  const id = card.records[0].id;
+  correctMemoryRecord(card, id, { note: '第一次错', correctedText: '正确说法一', now: NOW + 1 });
+  correctMemoryRecord(card, id, { note: '又错一次', now: NOW + 2 });
+  const back = listMemoryCorrections(card, id);
+  assert.equal(back.ok, true);
+  assert.equal(back.original.text, '原话', '原文永远在——这就是回头的路');
+  assert.equal(back.corrections.length, 2);
+  assert.equal(listMemoryCorrections(card, 'nope').ok, false);
+});
+
+test('纠正史能落盘（白名单）：读写一轮不丢', () => {
+  const card = createEmptyCard(NOW);
+  const base = { source: 'qq-owner', platform: 'qq', scope: 'qq', isOwner: true, isPrivate: true, direct: true, senderId: '10001', conversationKey: 'private:10001' };
+  addMemoryRecord(card, { ...base, text: '原话' }, CFG, NOW);
+  const id = card.records[0].id;
+  correctMemoryRecord(card, id, { note: '记错', correctedText: '对的', now: NOW + 1 });
+  // 走真实存盘/读盘往返（与 satiationScale 那条同口径）
+  const tmp = tempDir();
+  const paths = resolveMemoryCardPaths(tmp);
+  fs.mkdirSync(paths.dir, { recursive: true });
+  saveMemoryCardOutputs(paths, card, CFG, NOW + 10);
+  const back = loadMemoryCard(paths);
+  const orig = back.records.find((x) => x.id === id);
+  assert.equal(orig.corrections.length, 1, '纠正史穿过归一化');
+  assert.equal(orig.corrections[0].note, '记错');
+  assert.ok(orig.correctedAt > 0, 'correctedAt 穿过归一化');
+  const rev = back.records.find((x) => x.source === 'correction');
+  assert.equal(rev.corrects, id, 'corrects 穿过归一化');
 });

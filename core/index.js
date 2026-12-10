@@ -255,6 +255,8 @@ export {
   // 插件侧要在 act 通道与维护里用它们，必须从门面出去（直连 src/memory-*.js 会被
   // test-core-rev-sync 判为跨层裸 import）。
   keepMemoryRecord, letGoMemoryRecord, postponeDemotion, refreshMemoryStages,
+  // [localpatch:memory-correction] 第四支笔：纠正（原记录保留 + 正确说法另存一条）
+  correctMemoryRecord, listMemoryCorrections,
   // [localpatch:purpose-cooled-link] 3g-3：桥接把「被晾」这一轮沉淀成记忆，要走同一条入库口径
   // （去重/情绪/权重全在 addMemoryRecord 里），不能另造一条写卡捷径。
   addMemoryRecord,

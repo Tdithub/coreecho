@@ -77,6 +77,8 @@ const FLAT_EXPORTS = {
     // [localpatch:memory-stage-keep] 自主权三操作 + 分层结算（插件 act 通道 / 维护要用）
     // [localpatch:stage-postpone] 「再看看」顺延窗口也要经门面（桥接 → 插件 action=postpone）
     'keepMemoryRecord', 'letGoMemoryRecord', 'postponeDemotion', 'refreshMemoryStages',
+    // [localpatch:memory-correction] 第四支笔：纠正（原记录保留 + 正确说法另存一条 + 回看纠正史）
+    'correctMemoryRecord', 'listMemoryCorrections',
     // [localpatch:ingest-record] 3g 记忆沉淀：桥接算好一张 record，经插件 action=ingest-record 走正式入库口子
     // （去重/情绪/权重全在 addMemoryRecord 里），不能另造一条写卡捷径。
     'addMemoryRecord'],
