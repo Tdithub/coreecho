@@ -17,6 +17,37 @@
 
 ## 待发布
 
+## 批次 2026-12-10 08:58 · scene-gate 铺到第二块场地（通用守卫 + 声明式场地）
+
+- 覆盖提交：`865ebb0`（含 core rev 全仓 bump → `20261211-v12`，118 文件 398 处，一并在这笔里）
+- 建议版本：**patch**（用户可见行为零变化——`shadow` 仍 `true`，什么都不拦；变的是守卫能挂到
+  第二个通道，样本文件里开始出现 `venue:"dispatch"`）
+- case：[docs/cases/2026-12-10-scene-gate-coverage.md](cases/2026-12-10-scene-gate-coverage.md)
+- 改了什么：
+  1. `src/scene-tool-gate.js` 的 `decideSceneTool` 支持 `venue` / `channel` **声明式覆盖**，早返回
+     由「没有 sessionKey 就放行」改成 `(!sessionKey && !declaredVenue)`；判据仍是同一份 `sceneToolPolicy`。
+  2. 新 `plugins/coreecho/scene-gate-guard.mjs`（工厂）；`qq-scene-gate.mjs` 退化成薄壳，
+     `name` / `inject` / `apply` / `pickSceneGateConfig` 四个契约一字不改（两个 QQ preset 与壳文件仍指向它）。
+  3. 新 `plugins/coreecho/dispatch-scene-gate.mjs`（`venue/channel = 'dispatch'`）挂进
+     `dsh/agent-presets/coreecho-dispatch`（壳 `scene-gate.mjs` + `agent.cordis.yml` 一行），
+     生成器映射与 `presets/coreecho-dispatch.patch.yml` 一并重生成。
+  4. `package.json` 的 `exports`/`files` 加两个新文件（否则装完 preset 指向空气）。
+  5. 路径常量改为延迟计算（`DSH_HOME` 不再冻在 import 时刻）；denial 的 reason 带上规则原文。
+- 测过：`test-dispatch-scene-gate` 4/4（已进 core 档）、`test-scene-tool-gate` OK（+§4b 四组断言）、
+  `test-agent-preset-patches` 契约通过、`test-core-rev-sync` 一致、`npm run test:audit` core **203/203**。
+- 没做：`shadow` 没切真拦（没写矩阵就切 = 自锁，用户已定「先攒样本」）；重启后的端到端（真实
+  `venue:"dispatch"` 样本落地）**未验**，要等 DSH 重启 + 一次 `bili_watch`。
+
+```
+批次：2026-12-10 08:58 scene-gate 通用化 + dispatch 挂载（main@865ebb0；patch）
+case：docs/cases/2026-12-10-scene-gate-coverage.md
+发布动作：本条含 rev 全仓 bump 到 20261211-v12，若与其它批次的 rev 冲突按「取最高」合并即可（有 revfix 驱动）。
+装完要重启：preset 变更只在重启后生效；重启后触发一次 B站 工具才看得到 dispatch 样本。
+别再做的事：① 别把 shadow 直接切 false（矩阵为空 = 工具全禁，自锁）；
+            ② 别给 dispatch 造假会话 key 走 QQ 那套反查（它本来就没有会话身份）；
+            ③ 别把新文件漏在 package.json 之外（装完 preset 会指向空气）。
+```
+
 ## 批次 2026-12-09 02:00 · liking-recall：好感偏置补到「翻旧事」链（灰度最后一块）
 
 - 覆盖提交：`0c55659`（rev v16→`20261209-v2` 全仓 bump 一并在这笔）
