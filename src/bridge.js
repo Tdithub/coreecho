@@ -536,12 +536,19 @@ function diaryPrivateLine() {
  * 主人 2026-12-10 拍板：不攒批发给他，让她自己决定；拿不准她再自己开口问。
  * 清单由 purpose tick 里的 stagePending.refresh() 刷新（同步读缓存，零 IO）。
  */
+let __stagePendingLogAt = 0;
 function stagePendingPromptLine() {
   try {
     const items = stagePending.cached();
     if (!items.length) return '';
     const block = renderPendingSelfPrompt(items);
-    return block ? `\n\n${block}` : '';
+    if (!block) return '';
+    // 注入了就留一行证据（10 分钟一条），不然「她到底看没看到」只能靠猜。
+    if (Date.now() - __stagePendingLogAt > 600000) {
+      __stagePendingLogAt = Date.now();
+      try { appendBridgeLog(`[分层] 挂起清单已写进她的提示词：${items.length} 条 / ${block.length} 字`); } catch {}
+    }
+    return `\n\n${block}`;
   } catch { return ''; }
 }
 
