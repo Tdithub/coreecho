@@ -126,9 +126,11 @@ export function renderPendingAsk(items, { max = PENDING_MAX_PER_ROUND } = {}) {
  * 这条进她自己的提示词，把处置权交回她——想留用 keep_memory，想放用 letgo_memory，
  * 拿不准再自己开口问主人（她的会话本来就能发消息，不需要这里替她问）。
  */
-export function renderPendingSelfPrompt(items, { max = PENDING_MAX_PER_ROUND } = {}) {
-  const list = (Array.isArray(items) ? items : []).slice(0, max);
-  if (!list.length) return '';
+export function renderPendingSelfPrompt(items, { max = 8 } = {}) {
+  const all = Array.isArray(items) ? items : [];
+  if (!all.length) return '';
+  const list = all.slice(0, max);
+  const rest = all.length - list.length;
   const lines = list.map((it, i) => {
     const gist = clip(it?.gist, 30) || '（没有摘要）';
     const days = Number(it?.daysLeft);
@@ -136,9 +138,10 @@ export function renderPendingSelfPrompt(items, { max = PENDING_MAX_PER_ROUND } =
     return `${i + 1}. ${gist}（${it?.id ?? ''}${left}）`;
   });
   return [
-    `【有 ${list.length} 件事在变模糊】正往下沉：`,
+    `【有 ${all.length} 件事在变模糊】正往下沉：`,
     ...lines,
     '我要是还惦记着，就 keep_memory 把它按回上面；要是觉得已经过去了，letgo_memory 松一下手就行。真是拿不准，我再开口问一声。',
+    ...(rest > 0 ? [`……另外还有 ${rest} 条沉得更深的，先不翻。`] : []),
   ].join('\n');
 }
 
@@ -295,7 +298,7 @@ export function createStagePending(deps = {}) {
         const snap = typeof readStageDemotions === 'function' ? readStageDemotions() : null;
         items = pendingProposals(snap?.notices, { asked: {} });
       }
-      cache = items.slice(0, PENDING_MAX_PER_ROUND);
+      cache = items.slice(0, Math.max(PENDING_MAX_PER_ROUND, 8)); // 给她自己看的那份比「攒批问」多留几条
       if (cache.length || state.items.length) writeState({ ...state, items: cache });
       return cache;
     } catch (error) {
