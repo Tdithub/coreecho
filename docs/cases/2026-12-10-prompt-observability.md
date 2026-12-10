@@ -71,3 +71,31 @@ pendingThoughts → [{ kind:'unsaid'|'pending', text, at, expiresAt }]
 ```
 
 bridge 一行即可接入，不用再设计第二份过期策略。
+
+## 六、合并后的重复：`fromPendingThoughts` vs 桥接内联映射
+
+PC 端 `c7bd3f13` 接线时**自己写了一遍映射**（`src/bridge.js:9927` 附近）：
+
+```js
+pendingThoughts.filter(t => t && t.text).map(t => ({
+  id: t.id, kind: 'unsaid',
+  text: String(t.text) + (t.motivation ? `（${t.motivation}）` : ''),
+  at: Number(t.at || t.createdAt) || 0,
+  expiresAt: Number(t.expiresAt) || 0,
+}))
+```
+
+而我在同一天加了 `core/working-memory.js: fromPendingThoughts(thoughts)`，两者做同一件事。
+
+**这是我们的老毛病（PITFALLS「双份口径」一类）**，不是谁的错——两边都在为同一件事做准备。
+
+裁决建议（择一）：
+
+```text
+A. 桥接改调 fromPendingThoughts（1 行），motivation 的拼接留在桥接侧（那是展示，不是映射）
+B. 保留桥接内联，删掉 core 的 fromPendingThoughts 与其测试
+推荐 A：映射里最容易漂的是 expiresAt 语义（要不要重算、TTL 取谁的），
+        那属于判据，应该收在 core；motivation 只是文本装饰，留在桥接合理。
+```
+
+未定之前，两边都保留也不算错，但要记住：**改 expiresAt 规则时要同时改两处**。

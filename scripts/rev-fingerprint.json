@@ -1,6 +1,6 @@
 {
-  "rev": "20261211-v18",
-  "at": "2026-12-10T08:10:28.281Z",
+  "rev": "20261211-v20",
+  "at": "2026-12-10T08:22:11.437Z",
   "files": [
     {
       "file": "core/affect.js",
@@ -12,7 +12,7 @@
     },
     {
       "file": "core/core-terminal.js",
-      "hash": "31ace598572de14e"
+      "hash": "ba240bd97ff4c8bf"
     },
     {
       "file": "core/forgetting-curve.js",
@@ -20,7 +20,7 @@
     },
     {
       "file": "core/index.js",
-      "hash": "611913ca19ceb13f"
+      "hash": "cf4174fad1ded39d"
     },
     {
       "file": "core/liking.js",
@@ -28,11 +28,11 @@
     },
     {
       "file": "core/memory-card.js",
-      "hash": "24a71f3f072f0f84"
+      "hash": "8ca85ea50864d35e"
     },
     {
       "file": "core/memory-consolidation.js",
-      "hash": "e29a7bdb4e150f5c"
+      "hash": "3ae6dd87159e8195"
     },
     {
       "file": "core/memory-find.js",
@@ -56,7 +56,7 @@
     },
     {
       "file": "core/mind-model.js",
-      "hash": "3f5ee1f0b39c4bf8"
+      "hash": "dc58f71ad1b80d04"
     },
     {
       "file": "core/mood-valence.js",
@@ -68,7 +68,7 @@
     },
     {
       "file": "core/predict-affect.js",
-      "hash": "9d613ebfd846b9c3"
+      "hash": "c6d00fa795a6d300"
     },
     {
       "file": "core/prompt-budget.js",
@@ -76,27 +76,27 @@
     },
     {
       "file": "core/recall-purpose.js",
-      "hash": "320ed8998fd39547"
+      "hash": "c6de708b01493d02"
     },
     {
       "file": "core/recall-rerank.js",
-      "hash": "3d9f557e3710d984"
+      "hash": "55f1cbde248dac1a"
     },
     {
       "file": "core/recall-sampling.js",
-      "hash": "9752e2e04fb5c943"
+      "hash": "a5bd9c0b4dcb2d80"
     },
     {
       "file": "core/review-anchor.js",
-      "hash": "5af2a2a578685d84"
+      "hash": "ccb6e197b7c55d47"
     },
     {
       "file": "core/schema.js",
-      "hash": "118643feb40eb33a"
+      "hash": "ed01377519d493f5"
     },
     {
       "file": "core/self-memory.js",
-      "hash": "be38faaadef6f5ad"
+      "hash": "4840c1869732b6a8"
     },
     {
       "file": "core/skill-panel.js",
@@ -140,7 +140,7 @@
     },
     {
       "file": "core/timeline.js",
-      "hash": "867ce79605cdddec"
+      "hash": "94507969b997242f"
     },
     {
       "file": "core/vector-memory.js",
@@ -156,7 +156,7 @@
     },
     {
       "file": "core/working-memory.js",
-      "hash": "b5549fa49e21de13"
+      "hash": "67fd5d1dabfe4e85"
     }
   ]
 }
