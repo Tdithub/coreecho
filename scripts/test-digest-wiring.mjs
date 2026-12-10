@@ -93,6 +93,17 @@ test('T7 接线：没说过收尾时观察窗仍按配置算（不假装 0）', 
   });
 });
 
+test('T7 接线：落点在两条定时器分支之前（远未来续期也要记一行）', () => {
+  const src = read('src/bridge.js');
+  const call = src.indexOf('const restLine = restLineForV2(st);');
+  assert.ok(call > 0, 'restLineForV2 必须真的被调到');
+  const farFuture = src.indexOf('const MAX_TIMEOUT_MS = 100009;');
+  assert.ok(farFuture > 0);
+  assert.ok(call < farFuture,
+    '落点必须在 MAX_TIMEOUT 分支之前：真机收尾后冷却 20 分钟 > 100 秒步长，只走远未来续期分支，落在后面一行都不出（2026-12-10 实测踩过）');
+  assert.match(src, /st\.restLoggedAt = restLine\.closedAt;/, '同一次收尾要去重，靠 restLoggedAt');
+});
+
 test('T9 接线：插件真的调了 core 的 stageDigest，且带 records 分母', async () => {
   const src = read('plugins/coreecho/lib/memory-card.js');
   assert.match(src, /import \{[^}]*stageDigest[^}]*\} from '\.\.\/\.\.\/\.\.\/core\/index\.js\?rev=/,

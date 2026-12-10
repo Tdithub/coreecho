@@ -14896,6 +14896,16 @@ const askWaiters = new Map(); // key -> { qq, at }
     // Node setTimeout 超过 2^31-1ms 会按 1ms 触发；远未来定时器先等一小段后重新续期，
     // 而不是提前唤醒。这里刻意用 100 秒级的小步长（而不是 24 天的上限）：
     // 每次续期都会用 Date.now() 重新算剩余时间，系统时钟被校正/跳变时能很快纠正过来。
+    // [localpatch:t7-observability] 「她真的安静下来了」= 本轮潜水定时器挂上这一刻。
+    //   落点在这里、不在下面任何一条分支里：真机收尾后冷却 20 分钟（1.2M ms）> 100 秒步长，
+    //   只挂远未来续期分支——第一版落在「有限分支」末尾，结果真机一行都不出（2026-12-10 实测）。
+    //   续期每一百秒都会重新走到这里，靠 st.restLoggedAt 去重，同一次收尾只记一行；
+    //   没有收尾记录（没跟她说过回头见）的会话天然不产生这一行（restDigest 会说缺时间点）。
+    const restLine = restLineForV2(st);
+    if (restLine) {
+      st.restLoggedAt = restLine.closedAt;
+      log(`[rest] ${key} ${restLine.line}`);
+    }
     const MAX_TIMEOUT_MS = 100009;
     if (delay > MAX_TIMEOUT_MS) {
       st.sleepTimer = setTimeout(() => {
@@ -14912,14 +14922,6 @@ const askWaiters = new Map(); // key -> { qq, at }
     }, delay);
     st.sleepTimer.unref?.();
     log(`[reserved2] 设置有限潜水定时器 ${key}，剩余 ${Math.round(delay / 1000)}s`);
-    // [localpatch:t7-observability] 「她真的安静下来了」= 有限潜水定时器挂上这一刻。
-    //   只在这一条路径上打：服务重启后续期（上面 MAX_TIMEOUT 那段）不重复刷，
-    //   没有收尾记录（没跟她说过回头见）的会话天然不产生这一行（restDigest 会说缺时间点）。
-    const restLine = restLineForV2(st);
-    if (restLine) {
-      st.restLoggedAt = restLine.closedAt;
-      log(`[rest] ${key} ${restLine.line}`);
-    }
   }
 
   function cancelProactiveCheckV2(key) {
