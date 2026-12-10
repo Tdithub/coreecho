@@ -200,6 +200,9 @@ const SAFE_EXACT = new Set([
   'write_diary',
   'keep_memory',
   'letgo_memory',
+  // [localpatch:memory-correction] 第四支笔：记错了能回头（原话见 2026-12-10 case）
+  'correct_memory',
+  'recall_correction',
 ])
 
 // 给「插件兼容性体检」读取的只读快照：不要在别处再抄一份白名单。

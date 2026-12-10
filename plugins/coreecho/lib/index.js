@@ -36,6 +36,8 @@ import { registerNotes } from '../../coreecho-plus/host/notes.js?rev=20261211-v1
 import { registerAgentTask } from '../../coreecho-plus/host/agent-task.js';
 // [localpatch:memory-agency] P0-3c：keep_memory / letgo_memory 两支笔（同一进程直调 applyMemoryCardAction）。
 import { registerMemoryAgency } from '../../coreecho-plus/host/memory-agency.js?rev=20261211-v16';
+// [localpatch:memory-correction] 第四支笔：记错了能回头（correct_memory / recall_correction）
+import { registerMemoryCorrection } from '../../coreecho-plus/host/memory-correction.js?rev=20261211-v16';
 import { registerCoopanion } from '../../coreecho-plus/host/coopanion.js';
 // [localpatch:room-tidy] 房间笔记的上限 + 归档（只搬不删，core 判据在 self-memory）。
 import { startRoomTidyTimer, roomDirFor } from './room-tidy.js';
@@ -3899,6 +3901,7 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ${writeOut('$
     registerMemoryFind,
     registerAgentTask,
     registerMemoryAgency,
+    registerMemoryCorrection,
     qqbotRoot: QQBOT_ROOT,
   });
 

@@ -17,6 +17,7 @@ export function registerOptionalTools({
   registerMemoryFind,
   registerAgentTask,
   registerMemoryAgency,
+  registerMemoryCorrection,
   qqbotRoot,
 }) {
   // CUA computer operation provider; disabled means no provider or tool is registered.
@@ -130,5 +131,20 @@ export function registerOptionalTools({
     }
   } catch (error) {
     pluginLog('[memory-agency] 注册失败：', String(error?.message ?? error));
+  }
+
+  // [localpatch:memory-correction] 第四支笔：纠正（与 keep/letgo 同一把钥匙 memoryCard.agency.enabled）
+  // 不另开开关——多一个开关就多一处会被忘记打开的地方（PITFALLS #164「注册 ≠ 能用」的同款教训）。
+  try {
+    if (typeof registerMemoryCorrection === 'function') {
+      const agencyCfg = readUnified().config?.memoryCard?.agency ?? {};
+      registerMemoryCorrection(ctx, {
+        enabled: agencyCfg.enabled === true,
+        config: readUnified().config ?? {},
+        log: (m) => pluginLog(m),
+      });
+    }
+  } catch (error) {
+    pluginLog('[memory-correction] 注册失败：', String(error?.message ?? error));
   }
 }

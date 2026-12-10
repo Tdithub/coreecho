@@ -41,6 +41,8 @@ import { orchestrateMemory, securityRecordFilter, tierRecordFilter } from '../..
 // [localpatch:memory-stage-keep] 记忆自主权（keep / letGo）与分层盘点：一律走 core/index.js 门面
 // （直连 src/memory-*.js 会被 test-core-rev-sync 判为跨层裸 import）。
 import { keepMemoryRecord, letGoMemoryRecord, postponeDemotion } from '../../../core/index.js?rev=20261211-v16';
+// [localpatch:memory-correction] 第四支笔：纠正（保留原文 + 记正确说法 + 降可信度）
+import { correctMemoryRecord, listMemoryCorrections } from '../../../core/index.js?rev=20261211-v16';
 import { stageInventory, stageOf, pendingDemotions } from '../../../core/index.js?rev=20261211-v16';
 import { createCoreRuntime } from '../../../runtime/index.js';
 import { DSH_HOME } from './paths.js';
@@ -1136,6 +1138,28 @@ export function applyMemoryCardAction(action, payload = {}, { config = memoryCar
       }
       outcome = { letGo: result };
       changed = true;
+    } else if (action === 'correct') {
+      // [localpatch:memory-correction] 她发现记错了：原文不动、可信度下降、
+      // 给了正确说法就另存一条记忆（corrects 指回原文）。
+      const result = correctMemoryRecord(card, String(payload.id ?? ''), {
+        note: String(payload.note ?? ''),
+        correctedText: String(payload.text ?? ''),
+        now,
+      });
+      if (!result.ok) {
+        const code = result.reason === 'not-found' ? 'MEMORY_NOT_FOUND' : 'CORRECTION_EMPTY';
+        const error = result.reason === 'not-found' ? '记忆不存在' : '纠正必须带一句说明或正确说法';
+        return { ok: false, code, error, hint: '刷新记忆卡后重试；note 与 text 至少填一个' };
+      }
+      outcome = { correction: result };
+      changed = true;
+    } else if (action === 'corrections') {
+      // 回看纠正史（只读，不改卡）：原文 + 每次纠正的说明与正确说法
+      const result = listMemoryCorrections(card, String(payload.id ?? ''));
+      if (!result.ok) {
+        return { ok: false, code: 'MEMORY_NOT_FOUND', error: '记忆不存在', hint: '刷新记忆卡后重试' };
+      }
+      return { ok: true, changed: false, outcome: { corrections: result }, card };
     } else if (action === 'postpone') {
       // [localpatch:stage-postpone] 「再看看」：挂起的降档提议往后推 days 天（默认 3），上限 2 次。
       // 拒绝/超时都由 core 结算；这里只负责把窗口顺延，第三次必须表态。

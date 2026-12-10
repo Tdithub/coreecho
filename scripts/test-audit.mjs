@@ -230,6 +230,8 @@ const tests = [
   // [localpatch:her-voice] 给她看的文本标准：禁止机器量/需求文档腔漏进注入。
   // [localpatch:working-memory] 工作台：临时状态不落长期库（过期即弃）。
   'test-working-memory.mjs',
+  // [localpatch:memory-correction-tool] 第四支笔入口：注册 + QQ 白名单 + action 分支。
+  'test-memory-correction-tool.mjs',
   'test-her-voice.mjs',
   'test-rev-merge-driver.mjs',
   'test-text-repair.mjs',
