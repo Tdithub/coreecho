@@ -267,6 +267,16 @@ t('查询结果能直接被 pendingProposals 去重', () => {
   const items = proposalsFromQuery({ items: [{ id: 'a', gist: '猫', to: 'quantum', daysLeft: 2 }] }, { now });
   eq(pendingProposals(items, { asked: { a: items[0].pendingSince } }).length, 0, '问过的同一提议不再问');
 });
+// [localpatch:stage-pending-query-kind] 回归：查询条目必须能活着走到问话。
+// 之前 proposalsFromQuery 不带 kind，而 pendingProposals 首行就 `n.kind !== 'proposed' → continue`，
+// 结果是「查询成功 = 一条都不问」——真机上 17 条挂起从 2026-12-09 起就没再被问过。
+t('查询条目没被问过时必须问得出来（kind 回归）', () => {
+  const now = Date.UTC(2026, 11, 8);
+  const items = proposalsFromQuery({ ok: true, items: [{ id: 'q1', gist: '只存在查询里的', to: 'quantum', daysLeft: 1 }] }, { now });
+  eq(items[0].kind, 'proposed', '查询归一必须标 kind=proposed');
+  eq(pendingProposals(items, { asked: {} }).length, 1, '没问过的条目要被留下来');
+  eq(renderPendingAsk(items).includes('只存在查询里的'), true, '最终能渲染进问话正文');
+});
 
 console.log('\n[collectPending] 优先查询、失败回退事件流');
 const qdir = (name) => fs.mkdtempSync(path.join(os.tmpdir(), name));

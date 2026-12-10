@@ -83,6 +83,9 @@ export function proposalsFromQuery(payload, { now = Date.now() } = {}) {
     const daysLeft = Number(it.daysLeft);
     const tail = Number.isFinite(daysLeft) ? daysLeft : 0;
     out.push({
+      // [localpatch:stage-pending-query-kind] 必须补 kind：下游 pendingProposals 只收 kind==='proposed'，
+      // 查询路径（core pendingDemotions）不带这个字段，少了它 8 条提议会被静默清成「没有待问」。
+      kind: 'proposed',
       id,
       gist: clip(it?.gist, 30),
       from: String(it?.from ?? ''),
