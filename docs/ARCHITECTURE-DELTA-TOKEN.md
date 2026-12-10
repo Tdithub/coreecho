@@ -145,6 +145,7 @@ delivered latency p50=3386ms p90=5272ms avg=6911ms
 | 旋钮 | 默认 | 作用 | 改动后谁读 |
 | --- | --- | --- | --- |
 | `role.maxInjectChars` | 6000 | 人格总预算 | bridge/B站/桌宠 |
+| `promptBudget.totalChars` | 12000（core）/ 20000（本机） | 注入预算的**尺子**：只决定 `[prompt] total=X/N` 的告警线 | bridge |
 | `persona.md` | 角色核心 | 身份/底线/风格 | 三端注入 |
 | `persona.daily.md` | 空 | 近期状态 | 三端注入 |
 | `persona.scenes/*.md` | 空 | 平台场景 | 按平台/会话选 |
@@ -156,6 +157,11 @@ delivered latency p50=3386ms p90=5272ms avg=6911ms
 | `dsh.reasoningEffort` | max | 思考强度（**未改**） | DSH 会话 |
 
 > 人格内容不是“配置旋钮”，是用户手动编辑的文件。
+>
+> `promptBudget` 分两半：`totalChars` 是**尺子**（不裁剪，只定告警线），
+> `enabled` + `blocks` 才是**刀**（真按权重分配字数）。
+> 2026-12-11 按主人要求把本机的尺子抬到 20000（"后期可能会不够"），
+> core 默认仍是 12000 —— 那是对齐 PC 侧的验收口径，别在 core 里改默认值来对付本机需求。
 
 ---
 
