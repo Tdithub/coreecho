@@ -41,4 +41,16 @@ assert.ok(calls < 1000, '事件重试必须有界');
 assert.match(guard({ name: 'future_untrusted_tool' }), /白名单/);
 assert.equal(guard({ name: 'todo_write' }), undefined);
 assert.equal(guard({ name: 'mcp__web-search-safe__fixture' }), undefined);
+
+// 她自己的记忆/整理本子（2026-12-10）：registerReview / registerMemoryFind 早在 12-09 就注册成功，
+// plugin.log 也打了「已注册」，但执行期白名单没跟着放行 —— 真机上她拿到的是
+// 「工具 "review_write" 不在 QQ 桥接白名单内」，睡前整理整个功能等于没接。
+// 这组断言钉死「注册 ≠ 能用」：新增这类工具时，白名单必须同步，否则这里先红。
+for (const name of ['review_write', 'review_open', 'memory_find', 'read_diary', 'write_diary', 'keep_memory', 'letgo_memory']) {
+  assert.equal(guard({ name }), undefined, `${name} 应当在 QQ 白名单内（她自己的记忆/整理本子）`);
+}
+// 前缀匹配不能宽到把「长得像」的工具一起放进来。
+assert.match(guard({ name: 'review_write_v2' }), /白名单/);
+assert.match(guard({ name: 'read_diary2' }), /白名单/);
+
 console.log('✅ QQ 工具晚注册限制测试通过');

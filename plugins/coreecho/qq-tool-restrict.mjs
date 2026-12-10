@@ -186,6 +186,20 @@ const SAFE_EXACT = new Set([
   'search_context',
   'acp_status',
   'acp_cache',
+  // 她自己的记忆/整理本子（2026-12-10 补）：这些工具**没有路径参数**，落点由宿主锁定在
+  // 她的角色记忆目录内（<char>/memory），既不执行命令也不碰任意文件——
+  // 与上面「只操作上下文」的 compress 同一级别，所以放行。
+  // 教训：注册成功 ≠ 能用。registerReview 在 12-09 就把两支笔挂上了，plugin.log 也打了
+  // 「已注册」，但 QQ 会话被本文件的执行期白名单拦下，她拿到的是
+  // 「工具 "review_write" 不在 QQ 桥接白名单内」——白名单没跟着加，等于没接。
+  // 真机证据：state/tool-calls.jsonl（2026-12-10T00:44 / 01:45 两次 review_write ok:false）。
+  'review_write',
+  'review_open',
+  'memory_find',
+  'read_diary',
+  'write_diary',
+  'keep_memory',
+  'letgo_memory',
 ])
 
 // 给「插件兼容性体检」读取的只读快照：不要在别处再抄一份白名单。
