@@ -221,6 +221,8 @@ const tests = [
   'test-prompt-budget.mjs',
   // [localpatch:prompt-budget-wire] 预算接线：bridge 真的调它、默认关时不改输出。
   'test-prompt-budget-wiring.mjs',
+  // [localpatch:persona-budget-fit] 人格卡装不进 persona.max 时会被静默切尾——超了必须红。
+  'test-persona-budget-fit.mjs',
   // [localpatch:text-repair] 提示词文本修复：重复压缩/标点折叠/截断。
   // [localpatch:cases-index] docs/cases 索引守卫：修完 bug 必须登记（README 的规矩）。
   'cases-index-check.mjs',
@@ -683,6 +685,9 @@ const strict = process.argv.includes('--strict');
 // 必须留在 core 档——否则它只在 --full 里跑，等于日常根本没人守。
 const ALWAYS_CORE = new Set([
   'test-dispatch-scene-gate.mjs', // 临时 DSH_HOME + 假 ctx，不碰真配置/网络
+  // 故意的非 hermetic：读本机 persona.md 守「人格卡装得进 persona.max」（超了会被静默切尾）。
+  // 无网络、无 spawn；机器上没有当前角色包就自动跳过。要的是每次 core 审计都守这条。
+  'test-persona-budget-fit.mjs',
 ]);
 const lanes = new Map(tests.map((t) => {
   const base = path.basename(t);
