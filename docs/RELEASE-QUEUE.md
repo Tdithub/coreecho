@@ -27,7 +27,7 @@
      补字段 + 正向回归用例；PITFALLS **#172** 记规矩（归一函数必须输出下游完整形状；每个 `continue` 配正向用例）。
   2. **语义反转**（主人 2026-12-10 22:38 拍板「让她自己决定吧，拿不动再来找我」）：
      · 新增 `renderPendingSelfPrompt(items)`：清单直接进她自己的提示词（gist + id + 剩余天数 + 两个工具名），
-       不再拼成「回「1 留着」」那种要主人表态的消息；
+       不再拼成「回「1 留着」」那种要主人表态的消息；标题保留「【有 N 件事在变模糊】」（摆事实、有数量），正文第一人称陈述，不写「你自己拿主意」这类命令口气（PITFALLS #173）；
      · `createStagePending` 新增 `refresh()`（只抓清单、落盘、**不发消息、不写 askedAt**）与 `cached()`；
      · purpose tick 由 `maybeAsk()` 改为 `refresh()`；base prompt 末尾接 `stagePendingPromptLine()`；
      · `maybeAsk` / `handleReply` 保留（主人主动回「1 留着」仍能识别，不废路径）。
