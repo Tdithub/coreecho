@@ -552,14 +552,14 @@ function stagePendingPromptLine(pending = null) {
       // 静默也要留痕：pass 掉的原因（还没攒够 / 念过了 / 还没到重提窗口）比"没出现"有用。
       if (out?.reason && out.reason !== 'empty' && Date.now() - __stagePendingLogAt > 600000) {
         __stagePendingLogAt = Date.now();
-        try { appendBridgeLog(`[分层] 清单这次不摆：${out.reason}`); } catch {}
+        try { appendBridgeLog(`[分层] 清单这次不摆：${out.reason}` + '\n'); } catch {}
       }
       return '';
     }
     // 注入了就留一行证据（10 分钟一条），不然「她到底看没看到」只能靠猜。
     if (Date.now() - __stagePendingLogAt > 600000) {
       __stagePendingLogAt = Date.now();
-      try { appendBridgeLog(`[分层] 挂起清单已写进她的提示词：${out.count} 条 / ${block.length} 字（${out.reason}）`); } catch {}
+      try { appendBridgeLog(`[分层] 挂起清单已写进她的提示词：${out.count} 条 / ${block.length} 字（${out.reason}）` + '\n'); } catch {}
     }
     return `\n\n${block}`;
   } catch { return ''; }
