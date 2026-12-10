@@ -224,6 +224,8 @@ export function createStagePending(deps = {}) {
     ownerKey, backlogAllowed, log, appendBridgeLog,
     now = () => Date.now(),
     reAskAfterMs = DAY_MS,
+    // [localpatch:stage-prompt-gate] 提示词闸的旋钮（设计稿口径：攒够几件一起推，平时不注入）。
+    promptGate = () => ({}),
   } = deps;
   const file = path.join(String(stateDir || '.'), 'stage-pending.json');
   let cache = [];
@@ -237,11 +239,14 @@ export function createStagePending(deps = {}) {
           askedAt: Number(data.askedAt) || 0,
           items: Array.isArray(data.items) ? data.items : [],
           asked: data.asked && typeof data.asked === 'object' ? data.asked : {},
+          // [localpatch:stage-prompt-gate] 上一批「念给她听」的是哪几条、什么时候念的。
+          injectedIds: Array.isArray(data.injectedIds) ? data.injectedIds.map(String) : [],
+          injectedAt: Number(data.injectedAt) || 0,
           updatedAt: Number(data.updatedAt) || 0,
         };
       }
     } catch { /* 文件不存在/坏了都当空状态：这里只是触发侧记账，不承载真相 */ }
-    return { v: STAGE_PENDING_VERSION, askedAt: 0, items: [], asked: {}, updatedAt: 0 };
+    return { v: STAGE_PENDING_VERSION, askedAt: 0, items: [], asked: {}, injectedIds: [], injectedAt: 0, updatedAt: 0 };
   }
 
   function writeState(state) {
@@ -318,6 +323,51 @@ export function createStagePending(deps = {}) {
       } catch { /* 读不到就当没有：提示词少一段，不影响链路 */ }
     }
     return cache.slice();
+  }
+
+  // [localpatch:stage-prompt-gate] 设计稿口径：**攒够几件一起推，平时不注入**。
+  //   ① 条数 < minItems：还不够凑一批，先攒着（默认 3 条）；
+  //   ② 整批都念过了（没有新提议）且没到重提窗口：不再念——「问过就不再念」的等价物，
+  //      否则每一轮唤醒都摆同样 8 条，她只会学会无视这一块；
+  //   ③ 有新提议进来 / 到了重提窗口（默认 24h）：整批再摆一次。
+  const DEFAULT_MIN_ITEMS = 3;
+  const DEFAULT_RESURFACE_MS = 24 * 60 * 60 * 1000;
+  let injectedMemo = null;
+
+  function injectedState() {
+    if (!injectedMemo) {
+      const st = readState();
+      injectedMemo = { ids: st.injectedIds, at: st.injectedAt };
+    }
+    return injectedMemo;
+  }
+
+  function pickForPrompt(items) {
+    const gate = (() => { try { return promptGate() || {}; } catch { return {}; } })();
+    const minItems = Math.max(1, Number(gate.minItems) || DEFAULT_MIN_ITEMS);
+    const resurfaceAfterMs = Math.max(60_000, Number(gate.resurfaceAfterMs) || DEFAULT_RESURFACE_MS);
+    const list = Array.isArray(items) ? items : [];
+    if (!list.length) return { items: [], reason: 'empty' };
+    if (list.length < minItems) return { items: [], reason: 'below-min' };
+    const shown = new Set(injectedState().ids);
+    const fresh = list.some((it) => it && !shown.has(String(it.id ?? '')));
+    if (fresh) return { items: list, reason: 'fresh' };
+    if (now() - injectedState().at >= resurfaceAfterMs) return { items: list, reason: 'resurface' };
+    return { items: [], reason: 'already-shown' };
+  }
+
+  /** 提示词用：过闸之后该不该摆、摆什么。返回 {text, reason, count}。 */
+  function promptBlock() {
+    const picked = pickForPrompt(cached());
+    if (!picked.items.length) return { text: '', reason: picked.reason, count: 0 };
+    const text = renderPendingSelfPrompt(picked.items);
+    if (!text) return { text: '', reason: 'render-empty', count: 0 };
+    injectedMemo = { ids: picked.items.map((it) => String(it.id ?? '')), at: now() };
+    try {
+      const st = readState();
+      writeState({ ...st, items: picked.items, injectedIds: injectedMemo.ids, injectedAt: injectedMemo.at });
+    } catch { /* 记账失败不影响这次注入：下次会当成新提议再念一遍 */ }
+    return { text, reason: picked.reason, count: picked.items.length };
   }
 
   /** 有该问的就问一次；没有就什么都不做（零副作用、零消息）。 */
@@ -405,5 +455,5 @@ export function createStagePending(deps = {}) {
     return { handled: true, reply, keep: results.keep, letGo: results.letGo, postpone: results.postpone };
   }
 
-  return Object.freeze({ maybeAsk, handleReply, refresh, cached, _file: file });
+  return Object.freeze({ maybeAsk, handleReply, refresh, cached, promptBlock, _file: file });
 }

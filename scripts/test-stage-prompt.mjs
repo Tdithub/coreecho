@@ -1,42 +1,108 @@
-// [localpatch:stage-self-decide] 挂起清单到底有没有进她的提示词。
+// [localpatch:stage-self-decide] 挂起清单到底有没有进她的提示词 —— 从一个真实坏法立起来的。
 //
-// 为什么要从提示词这一端反查：stagePendingPromptLine() 把任何异常 catch 成空串，
-// 而「清单对象在闭包里够不着」这种坏法，表现正是**日志说刷新了 5 条、提示词里一个字没有**
-// —— 2026-12-10 真机就这么哑了一轮，单测（stage-pending 模块）全绿也发现不了。
-//
-// 守三件事：① 有清单就必须出现在唤醒提示词里；② 超过 max 只摆 max 条并说明还剩几条；
-// ③ 没有清单 / 清单坏了，整段安静消失且不影响别的段。
+// 两个教训都固化在这里：
+//   ① 作用域：`stagePendingPromptLine()` 在模块顶层引用闭包变量时，`ReferenceError` 会被
+//      `catch` 咽成空串 —— 表现是「日志说刷新了 5 条，提示词里一个字没有」。所以断言必须落在
+//      **拼好的唤醒提示词**上，不能只测模块渲染。
+//   ② 节奏（[localpatch:stage-prompt-gate]）：设计稿口径是「攒够几件一起推，平时不注入」，
+//      不是每轮都摆同一批。攒够才摆 / 念过不再念 / 有新提议才再念 / 到窗口才重提。
 import assert from 'node:assert/strict';
 import { bridgeHarness } from './audit-bridge-harness.mjs';
 
-// 状态目录是 ROOT/state，harness 的 ROOT = temp（bridge.js 被拷到 temp/src），
-// 所以这里是 'state/stage-pending.json'。
+// 状态目录是 ROOT/state，harness 的 ROOT = temp（bridge.js 被拷到 temp/src）。
 const STATE = 'state/stage-pending.json';
-const pendingState = (items) => ({ v: 1, askedAt: 0, items, asked: {}, updatedAt: Date.now() });
-const item = (n, daysLeft) => ({ id: `mem_${n}`, kind: 'proposed', gist: `第${n}件小事`, daysLeft });
+const DAY = 24 * 60 * 60 * 1000;
+const pendingState = (items, extra = {}) => ({ v: 1, askedAt: 0, items, asked: {}, ...extra });
+const item = (n, daysLeft = 1) => ({ id: `mem_${n}`, kind: 'proposed', gist: `第${n}件小事`, daysLeft });
 
 const cases = [];
 const test = (name, fn) => cases.push({ name, fn });
 
-// ① 有清单：块必须在，且带编号、id、剩余天数。
-test('清单在：唤醒提示词里出现【有 N 件事在变模糊】', async () => {
+// ① 攒够了（≥3）：块必须在，且带编号、id、剩余天数、两条路。
+test('攒够了：唤醒提示词里出现【有 N 件事在变模糊】', async () => {
   const h = await bridgeHarness({
     config: { ownerQQ: '10001' },
-    files: { [STATE]: pendingState([item(1, 2.5), item(2, 1)]) },
+    files: { [STATE]: pendingState([item(1, 2.5), item(2, 1), item(3, 0.5)]) },
   });
   try {
     h.setMode('reserved2');
     const prompt = String(h.buildWakePromptV2('group:456', 'message') || '');
-    assert.ok(prompt.includes('【有 2 件事在变模糊】'), '清单没进提示词（这就是 ReferenceError 被咽掉的样子）');
+    assert.ok(prompt.includes('【有 3 件事在变模糊】'), '攒够了却没进提示词（ReferenceError 被咽掉就是这个样子）');
     assert.ok(prompt.includes('mem_1'), '条目缺 id');
     assert.ok(prompt.includes('还剩 2.5 天'), '条目缺剩余天数');
     assert.ok(/keep_memory/.test(prompt) && /letgo_memory/.test(prompt), '两条路都得交给她');
   } finally { await h.close(); }
 });
 
-// ② 超过 8 条：只摆 8 条，并把「还有几条」说清楚（数量按真实总数报，不是按切片数）。
+// ② 没攒够（<3）：先攒着，不摆 —— 「平时没有注入」。
+test('没攒够：静默攒着，不注入', async () => {
+  const h = await bridgeHarness({
+    config: { ownerQQ: '10001' },
+    files: { [STATE]: pendingState([item(1), item(2)]) },
+  });
+  try {
+    h.setMode('reserved2');
+    const prompt = String(h.buildWakePromptV2('group:456', 'message') || '');
+    assert.ok(!prompt.includes('件事在变模糊'), '只有 2 条就摆了');
+    assert.ok(prompt.includes('【唤醒】'), '别把整条提示词弄没了');
+  } finally { await h.close(); }
+});
+
+// ③ 同一批念过之后：下一轮不再念（问过就不再念）。
+test('念过就不再念：同批第二次唤醒不摆', async () => {
+  const h = await bridgeHarness({
+    config: { ownerQQ: '10001' },
+    files: { [STATE]: pendingState([item(1), item(2), item(3)]) },
+  });
+  try {
+    h.setMode('reserved2');
+    const first = String(h.buildWakePromptV2('group:456', 'message') || '');
+    assert.ok(first.includes('件事在变模糊'), '第一次该摆');
+    const second = String(h.buildWakePromptV2('group:456', 'message') || '');
+    assert.ok(!second.includes('件事在变模糊'), '同一批又念了一遍（会把她训练成无视这一块）');
+  } finally { await h.close(); }
+});
+
+// ④ 新提议进来：即使上一批念过，也要再摆一次（通报新的）。
+test('有新提议：再摆一次', async () => {
+  const h = await bridgeHarness({
+    config: { ownerQQ: '10001' },
+    files: {
+      [STATE]: pendingState([item(1), item(2), item(3), item(4)], {
+        injectedIds: ['mem_1', 'mem_2', 'mem_3'],
+        injectedAt: Date.now(),
+      }),
+    },
+  });
+  try {
+    h.setMode('reserved2');
+    const prompt = String(h.buildWakePromptV2('group:456', 'message') || '');
+    assert.ok(prompt.includes('【有 4 件事在变模糊】'), '来了新提议却没再摆（mem_4 是新的）');
+    assert.ok(prompt.includes('mem_4'), '新那条没进去');
+  } finally { await h.close(); }
+});
+
+// ⑤ 到了重提窗口（默认 24h）：整批再摆一次，免得永远不提。
+test('到窗口：整批重提一次', async () => {
+  const h = await bridgeHarness({
+    config: { ownerQQ: '10001' },
+    files: {
+      [STATE]: pendingState([item(1), item(2), item(3)], {
+        injectedIds: ['mem_1', 'mem_2', 'mem_3'],
+        injectedAt: Date.now() - (DAY + 60_000),
+      }),
+    },
+  });
+  try {
+    h.setMode('reserved2');
+    const prompt = String(h.buildWakePromptV2('group:456', 'message') || '');
+    assert.ok(prompt.includes('【有 3 件事在变模糊】'), '过了 24h 也没重提');
+  } finally { await h.close(); }
+});
+
+// ⑥ 超过 8 条：只摆 8 条，抬头报真实总数，多的另说一句。
 test('超过 8 条：摆 8 条 + 说明还剩几条', async () => {
-  const items = Array.from({ length: 9 }, (_, i) => item(i + 1, 1));
+  const items = Array.from({ length: 9 }, (_, i) => item(i + 1));
   const h = await bridgeHarness({ config: { ownerQQ: '10001' }, files: { [STATE]: pendingState(items) } });
   try {
     h.setMode('reserved2');
@@ -47,7 +113,7 @@ test('超过 8 条：摆 8 条 + 说明还剩几条', async () => {
   } finally { await h.close(); }
 });
 
-// ③ 没有清单：整段不出现，别的段照常。
+// ⑦ 没有清单：整段不出现，别的段照常。
 test('没有清单：不出现该段', async () => {
   const h = await bridgeHarness({ config: { ownerQQ: '10001' } });
   try {
@@ -58,7 +124,7 @@ test('没有清单：不出现该段', async () => {
   } finally { await h.close(); }
 });
 
-// ④ 清单文件坏了：整段安静消失，提示词还在（坏数据不能弄坏主链路）。
+// ⑧ 清单文件坏了：整段安静消失，提示词还在（坏数据不能弄坏主链路）。
 test('清单是坏 JSON：整段消失、提示词照常', async () => {
   const h = await bridgeHarness({ config: { ownerQQ: '10001' }, files: { [STATE]: '{ 这不是 json' } });
   try {

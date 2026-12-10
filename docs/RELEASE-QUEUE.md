@@ -39,6 +39,16 @@
   段长记进 `lastWakePromptMeta.pending`（遥测里少一段能直接看见）；`cached()` 缓存空时补读一次 state
   文件（tick 之前那次唤醒也看得见）。新增 `scripts/test-stage-prompt.mjs` 4 条，**从提示词端反查**
   （在 / 超 max / 空 / 坏 JSON）——原来那种"只测模块渲染"的断言对这个坏法永远绿。
+- **补丁（00:05，按设计稿补攒批门槛）**：主人指出设计稿是「**集齐几件事后一起推送，平时没有注入**」，
+  我第一版实现成了「每次唤醒都摆同一批 8 条」。补 `[localpatch:stage-prompt-gate]`：
+  · `pickForPrompt()` 三道闸：条数 < `minItems`（默认 3）→ `below-min` 先攒着；整批都念过且没到
+    `resurfaceAfterMs`（默认 24h）→ `already-shown` 不再念；有新 id / 到窗口 → 再摆一次；
+  · 念过哪几条、什么时候念的记进 `state/stage-pending.json` 的 `injectedIds`/`injectedAt`；
+  · 旋钮 `memoryCard.stagePending.{minItems, resurfaceHours}`，读不到就用默认；
+  · 不摆也留痕：`[分层] 清单这次不摆：below-min|already-shown`；摆时日志带 `（fresh|resurface）`；
+  · `test-stage-prompt.mjs` 扩到 **8 条**（攒够 / 没攒够 / 念过不再念 / 有新提议 / 到窗口 / 超 8 条 / 空 / 坏 JSON）。
+  附带修真红：`test-review-inject.mjs` 的 fixture 写死 12-08/12-09 时间戳，**过零点后**候选被
+  「今天 00:00 之后」的 since 挡掉 → 两条例假红；改成相对 now（PITFALLS **#175**）。
 
 ## 批次 2026-12-10 09:35 · 认知线收口：去重① / 日记一天一篇 / 候选清单 / loadConfig 白名单
 

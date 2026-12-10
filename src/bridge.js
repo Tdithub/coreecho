@@ -540,16 +540,26 @@ let __stagePendingLogAt = 0;
 // [localpatch:stage-self-decide] 注意：清单对象是 buildWakePromptV2 外面那层闭包里的局部量，
 // 这里是顶层函数，**必须由调用方传进来**。第一版直接引用 stagePending → ReferenceError
 // 被下面的 catch 咽成空串，表现正是「tick 日志说 5 条，提示词里一个字没有」。
+//
+// [localpatch:stage-prompt-gate] 2026-12-11 主人指出：设计稿是「攒够几件一起推，平时不注入」，
+// 不是每轮都摆。闸门在 stage-pending 里（promptBlock 决定摆不摆），这里只负责拼与记账。
 function stagePendingPromptLine(pending = null) {
   try {
-    const items = pending && typeof pending.cached === 'function' ? pending.cached() : [];
-    if (!items.length) return '';
-    const block = renderPendingSelfPrompt(items);
-    if (!block) return '';
+    if (!pending || typeof pending.promptBlock !== 'function') return '';
+    const out = pending.promptBlock();
+    const block = String(out?.text ?? '');
+    if (!block) {
+      // 静默也要留痕：pass 掉的原因（还没攒够 / 念过了 / 还没到重提窗口）比"没出现"有用。
+      if (out?.reason && out.reason !== 'empty' && Date.now() - __stagePendingLogAt > 600000) {
+        __stagePendingLogAt = Date.now();
+        try { appendBridgeLog(`[分层] 清单这次不摆：${out.reason}`); } catch {}
+      }
+      return '';
+    }
     // 注入了就留一行证据（10 分钟一条），不然「她到底看没看到」只能靠猜。
     if (Date.now() - __stagePendingLogAt > 600000) {
       __stagePendingLogAt = Date.now();
-      try { appendBridgeLog(`[分层] 挂起清单已写进她的提示词：${items.length} 条 / ${block.length} 字`); } catch {}
+      try { appendBridgeLog(`[分层] 挂起清单已写进她的提示词：${out.count} 条 / ${block.length} 字（${out.reason}）`); } catch {}
     }
     return `\n\n${block}`;
   } catch { return ''; }
@@ -13532,6 +13542,17 @@ const askWaiters = new Map(); // key -> { qq, at }
     applyAction: (action, payload) => callPluginMemoryAction(action, payload),
     ownerKey: () => `private:${purposeOwnerId()}`,
     backlogAllowed: () => currentMode === 'reserved2' && backgroundTasksAllowed(),
+    // [localpatch:stage-prompt-gate] 攒批门槛：设计稿口径（攒够几件一起推、平时不注入）。
+    // 读不到配置就用模块默认（minItems=3 / 24h 重提窗口）。
+    promptGate: () => {
+      const sp = readUnifiedMemorySettings()?.memoryCard?.stagePending ?? {};
+      const minItems = Number(sp.minItems);
+      const resurfaceHours = Number(sp.resurfaceHours);
+      return {
+        minItems: Number.isFinite(minItems) && minItems > 0 ? minItems : undefined,
+        resurfaceAfterMs: Number.isFinite(resurfaceHours) && resurfaceHours > 0 ? resurfaceHours * 3600000 : undefined,
+      };
+    },
     log, appendBridgeLog,
   });
 

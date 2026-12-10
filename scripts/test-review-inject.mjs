@@ -1,4 +1,4 @@
-// [localpatch:review-wake] 睡前整理（锚点 + 候选）到底有没有进提示词。
+﻿// [localpatch:review-wake] 睡前整理（锚点 + 候选）到底有没有进提示词。
 //
 // 为什么单开一个测试：reviewPromptBlock() 把异常 catch 成一行日志就返回空串，
 // 「配置写了但读不到」「harness 漏注入」两种坏法都表现成**静默少一段**，
@@ -15,16 +15,23 @@ const MEM = 'dsh/coreecho/memory';
 // __dirname/.. 就是 temp）——所以是 'state/social-v2.json'，不是 'dsh/coreecho/state/…'。
 const SOCIAL = 'state/social-v2.json';
 // 注意 createdAt 要留在「今天」之外：store.candidates 看到今天已写过整理稿就返回
-// already-done（那天写过了，就不该再催）。写成 12-09 本地时间会被判成今天，候选永远空。
+// already-done（那天写过了，就不该再催）。
+// [localpatch:test-rot] 2026-12-11 00:07：原来这里写死 '2026-12-08T23:10Z'，
+//   跨过零点（12-11 00:00）后 page 不再是「今天」没问题，但 CARD 那条写死 12-09 就会被
+//   候选的 since（今天 00:00）挡掉 → 候选空 → 两条例假红。改成相对时间戳，永不跨日失效。
+const hoursAgo = (n) => new Date(Date.now() - n * 3600_000).toISOString();
 const PAGE = {
   version: 1,
   pages: [{
     id: 'rev-1', title: '修电脑那晚', body: '他半夜还在弄我的桥接。',
-    createdAt: '2026-12-08T23:10:00.000Z', memberIds: [],
+    createdAt: hoursAgo(36), memberIds: [],
   }],
 };
 const CARD = {
-  records: [{ id: 'mem-1', text: '撑不住了，想睡一会儿', gist: '撑不住了，想睡一会儿', createdAt: '2026-12-09T22:00:00.000Z', weight: 1.4 }],
+  records: [{
+    id: 'mem-1', text: '撑不住了，想睡一会儿', gist: '撑不住了，想睡一会儿',
+    createdAt: hoursAgo(0.1), lastSeenAt: Date.now() - 6 * 60_000, weight: 1.4,
+  }],
 };
 /** 造一个「此刻是睡前那一刻」的会话状态：观察窗已满足，且此后没有新来信。 */
 const sleepState = (extra = {}) => {
@@ -167,3 +174,4 @@ for (const { name, fn } of cases) {
 }
 console.log(`\n${pass}/${cases.length} 通过`);
 process.exit(pass === cases.length ? 0 : 1);
+
