@@ -42,6 +42,14 @@
   name: ./dispatch-tool-restrict.mjs
   config: {}
 
+# 场景守卫（声明式场地 venue=dispatch）。判据与 QQ 那条共用同一份 core 实现，
+# 这里只把「这块场地叫什么」声明出来——dispatch 子 agent 没有 QQ 会话 key，
+# 不声明就永远采不到样本（B站/搜索的主场地正是这里）。
+# 缺省仍是影子：只落样本，不拦；真拦由 tools.sceneGate.shadow=false 统一切换。
+- id: dispatch-scene-gate
+  name: ./scene-gate.mjs
+  config: {}
+
 # ── 上下文管理 ────────────────────────────────────────────────────────────────
 
 - id: compaction

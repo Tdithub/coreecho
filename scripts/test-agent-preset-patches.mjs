@@ -54,6 +54,7 @@ for (const name of PRESETS) {
   for (const r of expected) {
     if (r.name === './qq-tool-restrict.mjs') r.name = GUARD_SPECIFIER;
     else if (r.name === './qq-scene-gate.mjs') r.name = 'coreecho/qq-scene-gate.mjs';
+    else if (r.name === './scene-gate.mjs') r.name = 'coreecho/dispatch-scene-gate.mjs';
     else if (r.name === './dispatch-tool-restrict.mjs') r.name = 'coreecho/dispatch-tool-restrict.mjs';
   }
   assert.deepEqual(row.config.plugins, expected, `${name}: config.plugins 必须与 agent.cordis.yml 完全一致（守卫名除外）`);

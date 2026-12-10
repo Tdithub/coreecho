@@ -286,6 +286,8 @@ const tests = [
   'test-encode-modulation-wiring.mjs',
   // [localpatch:tool-registry] 统一工具注册表：按名字归类，供场景过滤。
   'test-tool-registry.mjs', 'test-scene-tool-gate.mjs', 'test-scene-gate-token.mjs',
+  // [localpatch:scene-gate-general] 守卫抽成通用工厂 + 挂到只读调度子 agent（声明式场地，无会话 key 也判）。
+  'test-dispatch-scene-gate.mjs',
   // [localpatch:attend-gate] 影子统计脚本：候选路径回落（别再写死 ~/.dsh/surfcore/state）+ 分歧口径。
   'test-attend-shadow-report.mjs',
   // [sync] 两侧（PC 落地 / 手机 开发）同步对账：路径归类、ahead/behind、撞车判定、台账记账。
@@ -658,7 +660,16 @@ const ALWAYS_FULL = new Set([
 
 const wantFull = process.argv.includes('--full');
 const strict = process.argv.includes('--strict');
-const lanes = new Map(tests.map((t) => [t, ALWAYS_FULL.has(path.basename(t)) ? 'full' : laneOf(t)]));
+// 静态扫描判错方向的补丁表：内容里出现 config.json 字样、但其实全程只用临时 home 的测试，
+// 必须留在 core 档——否则它只在 --full 里跑，等于日常根本没人守。
+const ALWAYS_CORE = new Set([
+  'test-dispatch-scene-gate.mjs', // 临时 DSH_HOME + 假 ctx，不碰真配置/网络
+]);
+const lanes = new Map(tests.map((t) => {
+  const base = path.basename(t);
+  if (ALWAYS_CORE.has(base)) return [t, 'core'];
+  return [t, ALWAYS_FULL.has(base) ? 'full' : laneOf(t)];
+}));
 const coreCount = tests.filter((t) => lanes.get(t) === 'core').length;
 const selected = wantFull ? tests : tests.filter((t) => lanes.get(t) === 'core');
 console.log(`审计档位：${wantFull ? 'full（全量）' : 'core（默认）'} —— 选 ${selected.length}/${tests.length} 个脚本`

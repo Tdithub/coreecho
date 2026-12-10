@@ -1,162 +1,162 @@
 {
-  "rev": "20261211-v11",
-  "at": "2026-12-09T15:30:31.360Z",
+  "rev": "20261211-v12",
+  "at": "2026-12-10T00:51:06.340Z",
   "files": [
     {
       "file": "core/affect.js",
-      "hash": "dd95569cf3064752"
+      "hash": "2716ab3f4a170547"
     },
     {
       "file": "core/associative-network.js",
-      "hash": "4a0e82aa7481cd63"
+      "hash": "734647601f9e2302"
     },
     {
       "file": "core/core-terminal.js",
-      "hash": "65af39287142df1c"
+      "hash": "a2af4ea514bd2e6b"
     },
     {
       "file": "core/forgetting-curve.js",
-      "hash": "6f1eba49754404d3"
+      "hash": "3984d46fea9b9290"
     },
     {
       "file": "core/index.js",
-      "hash": "5ee28f3fbf0a918c"
+      "hash": "d0eddbf7f8d1ae2e"
     },
     {
       "file": "core/liking.js",
-      "hash": "17d6281c02a06c20"
+      "hash": "7635dfe76c87d8cc"
     },
     {
       "file": "core/memory-card.js",
-      "hash": "8d18b793ab946650"
+      "hash": "d9f2caa5e8aa4b3b"
     },
     {
       "file": "core/memory-consolidation.js",
-      "hash": "b533952645276387"
+      "hash": "08c6584d7dfa18f7"
     },
     {
       "file": "core/memory-find.js",
-      "hash": "eddf66e251485cca"
+      "hash": "cb8beaabb2f02f69"
     },
     {
       "file": "core/memory-intent.js",
-      "hash": "a5fc2495d2b1fe9d"
+      "hash": "7958273bb4a0b9a9"
     },
     {
       "file": "core/memory-route.js",
-      "hash": "49d1d0dbab91d35a"
+      "hash": "106234cd55d4aa26"
     },
     {
       "file": "core/memory-stage.js",
-      "hash": "a7879d3327e5661d"
+      "hash": "f42af5cc2615e767"
     },
     {
       "file": "core/metacognition.js",
-      "hash": "436e23a508930182"
+      "hash": "164a9f7040b95806"
     },
     {
       "file": "core/mind-model.js",
-      "hash": "758515da242af0b0"
+      "hash": "f375c208b618da28"
     },
     {
       "file": "core/mood-valence.js",
-      "hash": "dc625214a59ccdf5"
+      "hash": "e292e762d3c21349"
     },
     {
       "file": "core/persona-priority.js",
-      "hash": "c34e1757357dd348"
+      "hash": "e28e914cc6968e9c"
     },
     {
       "file": "core/predict-affect.js",
-      "hash": "cd482594c13984e6"
+      "hash": "f3e4353796c4bf83"
     },
     {
       "file": "core/prompt-budget.js",
-      "hash": "396ef9e8410eb8e3"
+      "hash": "a60e068ae40e2829"
     },
     {
       "file": "core/recall-eval.js",
-      "hash": "f710652e0e818121"
+      "hash": "2887df66ea6ddfd3"
     },
     {
       "file": "core/recall-purpose.js",
-      "hash": "9137ad0a173e1b05"
+      "hash": "413089b29d6b2332"
     },
     {
       "file": "core/recall-rerank.js",
-      "hash": "91d64c56eb47433f"
+      "hash": "a19174cd60380f0c"
     },
     {
       "file": "core/recall-sampling.js",
-      "hash": "6148db2ae4bf92ca"
+      "hash": "8e4a1986bbe3a191"
     },
     {
       "file": "core/review-anchor.js",
-      "hash": "8b88604d62690e5c"
+      "hash": "f7d712b467faa7ea"
     },
     {
       "file": "core/schema.js",
-      "hash": "5234a9643cc31e75"
+      "hash": "f0992df01d3185bf"
     },
     {
       "file": "core/self-memory.js",
-      "hash": "afd22b149ba38dc9"
+      "hash": "492a3d0d513069f9"
     },
     {
       "file": "core/skill-panel.js",
-      "hash": "d56a747d95fcedaf"
+      "hash": "461479f817381e9b"
     },
     {
       "file": "core/spontaneity.js",
-      "hash": "2b487436a21640b3"
+      "hash": "397215d4c32ee9a9"
     },
     {
       "file": "core/stance.js",
-      "hash": "0ea2b1802009b09c"
+      "hash": "6257815dd312a5b7"
     },
     {
       "file": "core/support/context-continuity.js",
-      "hash": "3a9baf341688144e"
+      "hash": "eecd85b1a8f55e9b"
     },
     {
       "file": "core/support/inbox-lock.js",
-      "hash": "a7ba33fb21476921"
+      "hash": "5ecf76b770aea245"
     },
     {
       "file": "core/support/persona-review.js",
-      "hash": "31f4c3b958fb6a69"
+      "hash": "856aece30feac973"
     },
     {
       "file": "core/support/privacy.js",
-      "hash": "03a2d5122fd93e72"
+      "hash": "c7d6174182ee3cdb"
     },
     {
       "file": "core/support/safe-text.js",
-      "hash": "94efa2072fc8035f"
+      "hash": "c2cbd565a16f7030"
     },
     {
       "file": "core/support/text-repair.js",
-      "hash": "bf5b87ac545cfca9"
+      "hash": "4dc85706a84e0d30"
     },
     {
       "file": "core/support/venue-gate.js",
-      "hash": "cfe0e3a63b5e3545"
+      "hash": "87f48df5b9a8e71d"
     },
     {
       "file": "core/timeline.js",
-      "hash": "48923e3cde6ceda3"
+      "hash": "fe44ed07f29092af"
     },
     {
       "file": "core/vector-memory.js",
-      "hash": "95149f39b67fe5cd"
+      "hash": "f0a6e9d9f40902a1"
     },
     {
       "file": "core/wake-rhythm.js",
-      "hash": "a4ced85ef8b325b1"
+      "hash": "20bf6ef1fc73a428"
     },
     {
       "file": "core/weight-effects.js",
-      "hash": "6cbf148e3c4e1b1a"
+      "hash": "fb4582a2f60969e7"
     }
   ]
 }

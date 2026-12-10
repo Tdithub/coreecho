@@ -12,10 +12,10 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { runTool } from '../../../src/agent-toolbox.js?rev=20261211-v11';
-import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261211-v11';
-import { createReviewStore } from '../../../src/bridge/review-store.js?rev=20261211-v11';
-import { reviewAnchor } from '../../../core/index.js?rev=20261211-v11';
+import { runTool } from '../../../src/agent-toolbox.js?rev=20261211-v12';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261211-v12';
+import { createReviewStore } from '../../../src/bridge/review-store.js?rev=20261211-v12';
+import { reviewAnchor } from '../../../core/index.js?rev=20261211-v12';
 
 const WRITE_DESCRIPTION =
   '睡前整理：把这一天（或这几天）的事写成一篇你自己的叙述，只用一个标题挂进记忆，'

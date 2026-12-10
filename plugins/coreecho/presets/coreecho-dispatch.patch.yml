@@ -29,6 +29,9 @@
           - id: dispatch-tool-restrict
             name: coreecho/dispatch-tool-restrict.mjs
             config: {}
+          - id: dispatch-scene-gate
+            name: coreecho/dispatch-scene-gate.mjs
+            config: {}
           - id: compaction
             name: cordis:group
             group: true

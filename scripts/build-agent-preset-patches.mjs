@@ -46,6 +46,7 @@ export const GUARD_SPECIFIER = 'coreecho/qq-tool-restrict.mjs';
 const RELATIVE_ROW_REWRITES = new Map([
   ['./qq-tool-restrict.mjs', GUARD_SPECIFIER],
   ['./qq-scene-gate.mjs', 'coreecho/qq-scene-gate.mjs'],
+  ['./scene-gate.mjs', 'coreecho/dispatch-scene-gate.mjs'],
   ['./dispatch-tool-restrict.mjs', 'coreecho/dispatch-tool-restrict.mjs'],
 ]);
 

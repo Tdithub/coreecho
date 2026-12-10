@@ -20,9 +20,9 @@
  *   4. 全部默认关（enabled:false），零接线——先备能力，接 ingest / 维护期是后续会话的事。
  */
 
-import { W_MAX, DEFAULT_FORGETTING_CONFIG } from './forgetting-curve.js?rev=20261211-v11';
+import { W_MAX, DEFAULT_FORGETTING_CONFIG } from './forgetting-curve.js?rev=20261211-v12';
 // [localpatch:memory-stage] 重放上限由 stage 决定（staging 卡 weight0 / long 卡 9.7）。
-import { stageOf, DEFAULT_STAGE_CONFIG } from './memory-stage.js?rev=20261211-v11';
+import { stageOf, DEFAULT_STAGE_CONFIG } from './memory-stage.js?rev=20261211-v12';
 
 export const CONSOLIDATION_VERSION = 1;
 

@@ -130,19 +130,63 @@ assert.equal(evaluateSceneMatrix([{ match: { channel: 'group' }, action: 'maybe'
 assert.equal(evaluateSceneMatrix([{ match: { channel: 'group' }, action: 'deny' }], { channel: 'private' }).hit, false);
 assert.equal(evaluateSceneMatrix(null, { channel: 'group' }).hit, false);
 
+// ── 4b. 声明式场地（venue 覆盖）：没有会话 key 也要判、也要分类 ─────────────
+// 只读调度子 agent 在桥接 /api/sessions 里查不到自己，旧实现因此一律放行。
+const dispatchCfg = {
+  enabled: true,
+  shadow: false,
+  matrix: [{ match: { venue: 'dispatch', category: 'bili' }, action: 'deny', reason: '只读子 agent 不许刷 B站' }],
+};
+const noKey = decideSceneTool({ key: '', name: 'mcp__snowluma__bili_watch', venue: 'dispatch', channel: 'dispatch', config: dispatchCfg });
+assert.equal(noKey.allowed, false, '声明了场地就必须判');
+assert.equal(noKey.venue, 'dispatch');
+assert.equal(noKey.channel, 'dispatch');
+assert.equal(noKey.decision, 'matrix-deny');
+assert.equal(noKey.reason, '只读子 agent 不许刷 B站');
+const noKeyGeneric = decideSceneTool({ key: '', name: 'web_fetch', venue: 'dispatch', channel: 'dispatch', config: dispatchCfg });
+assert.equal(noKeyGeneric.allowed, true, '矩阵按 category 命中，generic 不该连带被拦');
+assert.equal(noKeyGeneric.category, 'generic');
+// 既不声明场地、也没有会话 key → 不判（开发会话 / 无会话上下文保持零影响）
+const nothingDeclared = decideSceneTool({ key: '', name: 'mcp__snowluma__bili_watch', config: dispatchCfg });
+assert.equal(nothingDeclared.allowed, true);
+assert.equal(nothingDeclared.venue, '');
+// 会话 key 仍然优先：给了 key 就用 key 推场地，不会被 venue 覆盖成别的通道
+const byKey = decideSceneTool({ key: 'group:123', name: 'mcp__snowluma__bili_watch', venue: 'dispatch', now: at(3), config: dispatchCfg });
+assert.equal(byKey.venue, 'dispatch', '显式 venue 优先（挂载方比反查更可信）');
+
+
 // ── 5. 接线：两个 QQ preset 各挂一行 + 壳文件指回唯一实现 ───────────────────
+// 注意 `\r?\n`：本机 core.autocrlf=true，新工作树 checkout 出来是 CRLF，
+// 只写 `\n` 会让这条断言在「干净的第二个工作树」里假红（main 里恰好是 LF 才一直绿）。
 for (const preset of ['qq-chat', 'qq-chat-v2']) {
   const yml = fs.readFileSync(path.join(ROOT, 'dsh', 'agent-presets', preset, 'agent.cordis.yml'), 'utf8');
-  assert.match(yml, /- id: qq-scene-gate\n\s+name: \.\/qq-scene-gate\.mjs/, `${preset} 没挂 qq-scene-gate`);
+  assert.match(yml, /- id: qq-scene-gate\r?\n\s+name: \.\/qq-scene-gate\.mjs/, `${preset} 没挂 qq-scene-gate`);
   const shell = fs.readFileSync(path.join(ROOT, 'dsh', 'agent-presets', preset, 'qq-scene-gate.mjs'), 'utf8');
   assert.match(shell, /plugins\/coreecho\/qq-scene-gate\.mjs/, `${preset} 的壳没指回唯一实现`);
   // 作用域必须挂在 preset 里（guard 只影响该 agent）——bundle 级挂载会把规则套到所有会话
   assert.ok(!fs.existsSync(path.join(ROOT, 'plugins', 'coreecho', 'cordis.patch.yml')) || !fs.readFileSync(path.join(ROOT, 'plugins', 'coreecho', 'cordis.patch.yml'), 'utf8').includes('qq-scene-gate'), '不许在 bundle 级挂 qq-scene-gate');
 }
 
+// ── 5b. 只读调度子 agent 也挂了守卫（声明式场地 dispatch）────────────────────
+// 它是 bili_watch / web_search 的主场地，没有会话 key；不挂这里，那两个类别的
+// 采样永远只有 QQ 的样本，「样本没异常」就会被误读成「不需要拦」（2026-12-10 核对）。
+{
+  const yml = fs.readFileSync(path.join(ROOT, 'dsh', 'agent-presets', 'coreecho-dispatch', 'agent.cordis.yml'), 'utf8');
+  assert.match(yml, /- id: dispatch-scene-gate\r?\n\s+name: \.\/scene-gate\.mjs/, 'coreecho-dispatch 没挂 dispatch-scene-gate');
+  const shell = fs.readFileSync(path.join(ROOT, 'dsh', 'agent-presets', 'coreecho-dispatch', 'scene-gate.mjs'), 'utf8');
+  assert.match(shell, /plugins\/coreecho\/dispatch-scene-gate\.mjs/, 'dispatch 的壳没指回唯一实现');
+  const dispatchMod = await import('../plugins/coreecho/dispatch-scene-gate.mjs?case=identity');
+  assert.equal(dispatchMod.name, 'dispatch-scene-gate', 'dispatch 守卫的名字必须与 QQ 的分开（日志/排障要能一眼分开）');
+}
+
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'plugins', 'coreecho', 'package.json'), 'utf8'));
 assert.equal(pkg.exports['./qq-scene-gate.mjs'], './qq-scene-gate.mjs', 'package.json 没导出 qq-scene-gate.mjs');
 assert.ok(pkg.files.includes('qq-scene-gate.mjs'), 'package.json files 缺 qq-scene-gate.mjs');
+// 通用守卫与 dispatch 挂载点也必须导出/随包分发，否则安装后 preset 里的 ./scene-gate.mjs 指向空气
+for (const file of ['scene-gate-guard.mjs', 'dispatch-scene-gate.mjs']) {
+  assert.equal(pkg.exports[`./${file}`], `./${file}`, `package.json 没导出 ${file}`);
+  assert.ok(pkg.files.includes(file), `package.json files 缺 ${file}`);
+}
 
 // 统一配置的层级：socialV2.tools 必须认，老位置 tools 也要认（读错层级 = 闸门静默变关）
 const pluginMod = await import('../plugins/coreecho/qq-scene-gate.mjs?case=configpath');

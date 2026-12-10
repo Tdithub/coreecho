@@ -15,11 +15,11 @@
  *   · 人物：speakerRole = owner / member（群里非主人）/ guest（私聊非主人）
  * 缺省（没有矩阵规则命中）仍走 info-flow 的基础策略，行为与旧版一致。
  *
- * 纯函数、零 IO：读文件/查桥接都在插件层（plugins/coreecho/qq-scene-gate.mjs）。
+ * 纯函数、零 IO：读文件/查桥接都在插件层（plugins/coreecho/scene-gate-guard.mjs）。
  */
 
-import { resolveInfoFlow, sceneToolPolicy } from './info-flow.js?rev=20261211-v11';
-import { categoryOfTool } from './tool-registry.js?rev=20261211-v11';
+import { resolveInfoFlow, sceneToolPolicy } from './info-flow.js?rev=20261211-v12';
+import { categoryOfTool } from './tool-registry.js?rev=20261211-v12';
 
 export const SCENE_TOOL_GATE_VERSION = 1;
 
@@ -111,24 +111,40 @@ export function evaluateSceneMatrix(matrix, scene) {
 
 /**
  * 判定一个工具调用在某会话里该不该放行。
- * @param {{key?:string, name?:string, isOwner?:boolean, now?:number, config?:object}} input
+ *
+ * `venue` / `channel` 是**声明式覆盖**：没有 QQ 会话 key 的通道（只读调度子 agent、
+ * 以后的桌宠/B站独立会话）没法靠 `/api/sessions` 反查归属，若不给声明就只能整条通道
+ * 不采样——那正是 2026-12-10 那次「样本只覆盖 QQ」的根因。声明场地后仍走同一份
+ * `sceneToolPolicy`，只是场景四维里的 venue 由调用方说了算（矩阵规则照样能命中）。
+ *
+ * @param {{key?:string, name?:string, isOwner?:boolean, now?:number, config?:object,
+ *          venue?:string, channel?:string}} input
  * @returns {{enabled:boolean, shadow:boolean, allowed:boolean, venue:string, channel:string,
  *            band:string, speakerRole:string, category:string, tool:string, key:string,
  *            decision:string, reason:string}}
  */
-export function decideSceneTool({ key, name, isOwner = false, now = Date.now(), config = DEFAULT_SCENE_GATE_CONFIG } = {}) {
+export function decideSceneTool({
+  key,
+  name,
+  isOwner = false,
+  now = Date.now(),
+  config = DEFAULT_SCENE_GATE_CONFIG,
+  venue: venueOverride = '',
+  channel: channelOverride = '',
+} = {}) {
   const cfg = normalizeSceneGateConfig(config);
   const tool = String(name ?? '').trim();
   const category = categoryOfTool(tool);
   const sessionKey = String(key ?? '').trim();
-  const channel = platformOfKey(sessionKey);
+  const declaredVenue = String(venueOverride ?? '').trim();
+  const channel = String(channelOverride ?? '').trim() || platformOfKey(sessionKey);
   const band = hourBandOf(now);
   const speakerRole = speakerRoleOf({ key: sessionKey, isOwner });
   const base = {
     enabled: cfg.enabled,
     shadow: cfg.shadow,
     allowed: true,
-    venue: '',
+    venue: declaredVenue,
     channel,
     band,
     speakerRole,
@@ -139,12 +155,14 @@ export function decideSceneTool({ key, name, isOwner = false, now = Date.now(), 
     reason: '',
   };
   // 关着 = 全放行（零开销路径，日志里也不会出现）。
-  if (cfg.enabled !== true || !sessionKey || !tool) return base;
+  // 声明了 venue 的通道没有会话 key，此时仍然要判定。
+  if (cfg.enabled !== true || (!sessionKey && !declaredVenue) || !tool) return base;
 
-  const flow = resolveInfoFlow({ key: sessionKey, platform: channel, message: '', isOwner });
-  const venue = String(flow?.scene?.venue ?? '');
+  const flow = sessionKey ? resolveInfoFlow({ key: sessionKey, platform: channel, message: '', isOwner }) : null;
+  const venue = declaredVenue || String(flow?.scene?.venue ?? '');
+  const policyScene = declaredVenue ? { ...(flow?.scene ?? {}), venue: declaredVenue } : flow?.scene;
   const scene = { venue, channel, band, speakerRole, category, tool };
-  const policyAllowed = sceneToolPolicy(flow?.scene)({ name: tool, category }) === true;
+  const policyAllowed = sceneToolPolicy(policyScene)({ name: tool, category }) === true;
 
   // 矩阵优先级高于基础策略：命中即定，不命中才回落到 info-flow 的旧策略。
   const matrixVerdict = evaluateSceneMatrix(cfg.matrix, scene);
