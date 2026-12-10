@@ -88,22 +88,26 @@ for (const rel of TARGETS) {
 const baseline = (() => {
   try { return JSON.parse(fs.readFileSync(BASELINE, 'utf8')); } catch { return { known: [] }; }
 })();
-const known = new Set((baseline.known ?? []).map((k) => `${k.file}:${k.line}`));
+// [2026-12-10 修正] 基线按「文件 + 特征子串」认，不按行号：
+//   PC 端改动把 person-card 那句从 197 挪到 205 就成了「新增」误报——
+//   行号会漂，跟手写测试名单是同一类会腐烂的东西。
+const knownList = (baseline.known ?? []).filter((k) => k && k.file);
+const isKnown = (h) => knownList.some((k) => k.file === h.file && h.text.includes(k.contains ?? ''));
 
-const fresh = hits.filter((h) => !known.has(`${h.file}:${h.line}`));
-const stale = (baseline.known ?? []).filter((k) => !hits.some((h) => h.file === k.file && h.line === k.line));
+const fresh = hits.filter((h) => !isKnown(h));
+const stale = knownList.filter((k) => !hits.some((h) => h.file === k.file && h.text.includes(k.contains ?? '')));
 
 console.log(`扫描 ${TARGETS.length} 个「产出注入文本」的文件：命中 ${hits.length} 处，其中存量 ${hits.length - fresh.length}、**新增 ${fresh.length}**`);
 if (hits.length) {
   for (const h of hits) {
-    const tag = known.has(`${h.file}:${h.line}`) ? '存量' : '新增';
+    const tag = isKnown(h) ? '存量' : '新增';
     console.log(`  [${tag}] ${h.file}:${h.line} — ${h.why}`);
     console.log(`         ${h.text}`);
   }
 }
 if (stale.length) {
   console.log(`\nℹ 基线里有 ${stale.length} 条已不存在（修好了？从 baseline 删掉即可）：`);
-  for (const s of stale.slice(0, 5)) console.log(`  · ${s.file}:${s.line}`);
+  for (const s of stale.slice(0, 5)) console.log(`  · ${s.file}（特征：${s.contains}）`);
 }
 if (fresh.length) {
   console.log('\n❌ 新增了「机器话漏进她的视野」。改法：把数字/术语换成她能读懂的描述，');
