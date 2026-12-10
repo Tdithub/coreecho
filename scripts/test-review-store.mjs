@@ -110,7 +110,8 @@ test('接线：锚点已收归全局段（桥接不再算）、默认关时不�
 const bridgeSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'bridge.js'), 'utf8');
 assert.match(bridgeSrc, /function reviewPromptBlock\(opts = \{\}\)/, '缺少 reviewPromptBlock（签名带 preSleep）');
 assert.match(bridgeSrc, /const reviewText = reviewPromptBlock\(\{ preSleep: preSleepMoment \}\);/, 'texts 里没接 review 档');
-assert.match(bridgeSrc, /const reviewText = reviewPromptBlock\(\);/, 'roleHint 那条路仍应调 reviewPromptBlock（不传 preSleep）');
+assert.doesNotMatch(bridgeSrc, /const reviewText = reviewPromptBlock\(\);/, 'roleHint 那条路不该再调 reviewPromptBlock（不传 preSleep 恒空，2026-12-10 已删）');
+assert.doesNotMatch(bridgeSrc, /review: reviewText/, 'texts 里不该再有 review 键——候选只在唤醒侧出现');
 // [localpatch:notes-global] 2026-12-10 收编：锚点搬去 DSH 全局段（host/notes.js），
 //   桥接这里若还在算 store.anchors 就是双份注入。
 assert.doesNotMatch(bridgeSrc, /reviewStoreSingleton\.anchors\(/, '桥接不该再算锚点块（已收归全局段）');

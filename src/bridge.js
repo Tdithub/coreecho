@@ -12126,11 +12126,15 @@ function roleHintForMode(mode, key = '', personaMode = '', opts = {}) {
     const memoryText = personCardBlockV2(key) + memoryCardPromptBlock(key);
     // [localpatch:skill-catalog] 技能层（叶）：默认关，开了才按「场景 + 能力」选段。
     const skillsText = skillBlockForScene(sceneId, key);
-    // [localpatch:anchor-meta] 整理过的：只给标题（受预算 review 档 weight .12 / min 200 / max 1200）。
-    const reviewText = reviewPromptBlock();
-    const texts = { persona: personaText, misc: miscText, skills: skillsText, review: reviewText, tools: toolsText, memory: memoryText };
+    // [localpatch:anchor-meta] 整理过的锚点**不在这里**：每轮那份【我整理过的】由
+    //   plugins/coreecho-plus/host/notes.js 的全局段注入（走 DSH systemPrompt，不经本预算表）。
+    //   桥接侧的 review 档只剩「睡前候选清单」，只在唤醒侧 preSleep 那一刻出现
+    //   （见下方 buildWakePromptV2 里的 reviewPromptBlock({ preSleep })）。
+    //   这条路径（persona 拼装，qq_get_prompt 等非唤醒入口也走）不传 preSleep → 恒空串，
+    //   2026-12-10 起不再请求，免得每轮白调一次函数、白起一个 review 键。
+    const texts = { persona: personaText, misc: miscText, skills: skillsText, tools: toolsText, memory: memoryText };
     // 顺序 = 注入顺序：人格核心（persona）→ 零散块 → 技能 → 工具 → 记忆。
-    // 顺序 = 注入顺序：人格核心（persona）→ 零散块 → 技能 → 整理过的（只标题）→ 工具 → 记忆。
+    //   （review 位于 skills 与 tools 之间，但只有唤醒侧才可能有内容，见上。）
     const joinBlocks = (b) => [b.persona, b.misc, b.skills, b.review, b.tools, b.memory].filter(Boolean).join('\n\n');
     // 开关默认关（不是漏了）：这档的 weight 表是按「人格核心已拆成 ≤3000 字」设计的
     // （见 core/prompt-budget.js:DEFAULT_PROMPT_BLOCKS.persona.max）。现在人格卡还是
