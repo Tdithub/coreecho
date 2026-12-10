@@ -21,7 +21,15 @@ assert.match(bridge, /\bloadRelations\(/, '桥接没有读取 relations.json');
 assert.doesNotMatch(bridge, /relationsSave\(/, '桥接不应该写 relations.json（写者在 MCP 侧，P0-a2 再搬）');
 
 // 2) 唤醒主路径：拼进 base，且次序是「此刻 → 眼前这个人 → 记忆卡」。
-assert.match(bridge, /const personLine = personCardBlockV2\(key, st\);/, 'buildWakePromptV2 没有生成人物卡');
+// 2026-12-10 去重①：唤醒路径要把「认知块这轮有没有报关系」传下去，
+// 人物卡才不会和认知块各念一遍档位。断言直接钉这两个形状。
+// 换行写成 \r?\n：本机 core.autocrlf=true，工作副本来是 CRLF，
+// 这里若只认 \n，同一份源码在签出后就会假红（2026-12-10 实际踩到）。
+assert.match(
+  bridge,
+  /const relationInCognition = [^;]+;\r?\n\s*const personLine = personCardBlockV2\(key, st, \{ relationInjected: relationInCognition \}\);/,
+  'buildWakePromptV2 没有生成人物卡（或没有把认知块的关系栏判据传下去）',
+);
 assert.match(
   bridge,
   /liveLine \+ personLine \+ routeGuardLine \+ memoryCardLine/,

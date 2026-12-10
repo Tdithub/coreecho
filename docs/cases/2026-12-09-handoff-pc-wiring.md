@@ -294,8 +294,8 @@ core 已备好：
 ② 只注入 lines    ✅ bridge.roleHintForMode 增 review 档：store.anchors() → 只标题一行一条
                     archived 由 core 排除（不进注入）；带【我整理过的】抬头
                     开关 config.json → review.enabled（默认 false，灰度）
-③ 检索            ⏳ reviewPagesToDocs 已在 store.docs() 可用，但 memory_find **工具仍未挂**
-                    （交接单 §4 #3 同一件事；提示词已经在让她用 memory_find 了，工具却不存在）
+③ 检索            ✅ reviewPagesToDocs 在 store.docs() 可用；memory_find 也已挂上
+                    （2026-12-10 复核：宿主 registerMemoryFind + QQ 侧 handler 都在，见 §8 与 memory-find.js:65）
 ```
 
 可观测：`review.anchors()['.used']`（含 score）/ `archived` 计数由 core 返回；bridge 目前只落注入文本，未打 score 日志。
@@ -304,11 +304,11 @@ core 已备好：
 
 `reviewPagesToSchemas` / `mergeReviewSchemas` 仍未进 bridge 的图式渲染（bridge 本来就不碰 `buildSchemas`，这块要另外接）。
 
-### 四 #8 睡前整理 —— 两支笔已通，候选清单未接
+### 四 #8 睡前整理 —— 三支笔全通（2026-12-10 补上候选清单）
 
 ```text
 review_write / review_open   ✅ 工具已注册（plugins/coreecho-plus/host/review.js，review.enabled 才注册）
-reviewCandidates / render     ⏳ 还没接：夜里那轮怎么摆候选、由谁发起，等唤醒侧方案定
+reviewCandidates / render     ✅ 已接（2026-12-10）：见 §七.5「睡前候选清单」
 ```
 
 ### 验收对照（本批能自证的）
@@ -408,3 +408,147 @@ scripts/test-agent-toolbox.mjs 10/10（新增 1 条：跨场地带 hint / 同场
 `venue 匹配 AND 所有成员在当前场地可见`——不能拿 venue 替换成员过滤（反例：私聊写的页引用了群里的事，
 纯 venue 判定会把群内容借这页漏进私聊）。
 
+---
+
+## 七、本批接线（2026-12-10）：去重① + 日记 §四
+
+用户裁定顺序（m00070）：**去重① → 日记 §四 → 睡前候选**。前两件已落，第三件未开始。
+
+### 7.1 关系档位只说一处（去重①）
+
+```text
+src/bridge/cognition-line.js  fire 分支：cognitionPromptBlock({…}, { relation })  ← 关系槽真的传进去
+src/person-card.js            buildPersonCard({ relationInjected })  → 只留【眼前这个人】+ 名字 + 事
+src/bridge.js                 relationInCognition = /(?:^|。|\n)关系：/.test(cognitionLine)
+                              personCardBlockV2(key, st, { relationInjected: relationInCognition })
+```
+
+语义：认知块在场才省档位，认知块缺席（默认 shadow）保留档位兜底 —— **档位一定有人说，且只说一次**。
+`qq_get_prompt` / 角色卡那条装配路径（`memoryCardPromptBlock` + `personCardBlockV2(key)`）不传 opts，行为不变。
+
+### 7.2 日记一天一篇（定位文档 §四 1–5）
+
+```text
+src/diary-md.js               新建：parseDiaryMarkdown / appendDiaryMarkdown / appendDiaryMarkdownFile
+                              / readDiaryMarkdown / sliceDiaryEntries / diaryKeyLocal
+plugins/coreecho-plus/host/diary.js  diaryFileOf() → <char>/bili/whale-diary.md（无 bili 层回落 <memory>/whale-diary.md）
+src/diary.js                  writeDiaryTool / readDiaryTool 支持 deps.file（md 优先，旧 jsonl 仍在）
+src/agent-toolbox.js          读 deps.diaryFile；read_diary 参数补 since/until
+src/bridge.js                 diaryPromptLine → parseDiaryMarkdown + renderDiaryDigest({days:2,maxChars:480})
+                              digestPromptLine：【这周】/【这个月】退役，只留【昨天】
+```
+
+真档案实测（char-mw5te5m9）：注入块 327 字，含 12-09 与 12-08 两天（原来只出最新一条 220 字）。
+
+### 7.3 §二 未接清单的现值
+
+| 项 | 状态 |
+| --- | --- |
+| `memory_find` 工具 | ✅ 已挂（2026-12-10 复核，见 §8；此前这条是误判） |
+| `reviewCandidates` / `renderReviewCandidates` | ✅ 已接（§7.5），但 2026-12-10 前**注入不生效**：`loadConfig` 没透传 `review`，见 §8.1 |
+| `decideWakeRhythm` / `runRecallCase` | ✅ 都已接（§8 证据表） |
+
+### 7.4 验证
+
+```text
+npm run test:audit → 203/203（新增 test-diary-md.mjs 入列；test-diary-tools.mjs 由红转绿）
+scripts/test-diary-md.mjs            8/8
+plugins/coreecho/scripts/test-diary-tools.mjs  OK（断言改成 md 本子）
+scripts/test-person-card.mjs         22/22 ；test-cognition-line.mjs 32/32
+scripts/test-review-store.mjs        17/17（+9 条候选断言）
+scripts/test-review-anchor.mjs       29/29（+2 条窗口/配置断言）
+```
+
+已知坏着的旁路：`node scripts/golden-wake.mjs` 在 harness eval 里报
+`repairPromptText is not defined`（digestPromptLine 的老毛病，改动前就有，与本次无关）——
+所以黄金样本这一轮没法用来做漂移对照。
+
+### 7.5 睡前候选清单（2026-12-10 接线，交接单 §四 #8）
+
+```text
+链路：reviewPromptBlock()（src/bridge.js，review.enabled 灰度）
+        └─ store.anchors()      → 【我整理过的】只标题（原有）
+        └─ store.candidates()   → 【今天还可以留的】3~5 条（本轮新增，两段用空行隔开）
+
+判据（住 core，宿主只调）：
+  core/review-anchor.js
+    DEFAULT_REVIEW_CONFIG 新增 candidateMaxItems=5 / candidateGistChars=28 /
+                                 candidateMinChars=6 / candidateOnPreSleep=true
+    reviewCandidates(card, {since, now, maxItems, maxChars, minChars})
+       · since = 当天 0 点（昨天的不是「今天的事」）
+       · 只要 staging / long（归档层与量子层已经过去了）
+       · minChars 门槛：「好」「晚安」「明天」不是一件事
+       · 排序 weight → 长度 → 时间（真档案里同日 W 挤在 1.1~1.6，光按 W 排会让碎句占位）
+    renderReviewCandidates(list, {maxItems})
+    reviewCandidateMoment({preSleep, config})  ← 新导出（2026-12-10 取代 reviewCandidateWindowOpen）
+                                                 只认「此刻是不是睡前那一刻」，不读时钟
+
+三种不摆（都返回 reason，便于排查）：
+  not-pre-sleep  不是睡前那一刻（正聊着摆＝每轮都在催她写字数）
+  already-done   今天已经写过一篇整理稿（睡前整理一晚一次）
+  nothing        今天确实没东西（空态不编一句话进提示词）
+  unsupported    core 没给这两个函数时的兜底
+
+宿主侧（src/bridge/review-store.js）：store.candidates({ dir, records, config, now, maxItems, preSleep })
+  · 读 review-pages.json，把已写过的 memberIds 排除——推荐她刚写过的东西＝替她做决定
+  · records 由桥接现读记忆卡（readMemoryCardForRecall().records），不是空数组：候选必须是她真记得的事
+
+输出形状（真档案 char-mw5te5m9，按今晚 21:00 预演，177 字）：
+  【今天还可以留的】5 条（挑中的用 review_write 的 memberIds 回传；不挑也行，原文不会删）
+  1. 有点撑不住了（12-10）
+  2. 醒没醒。昨晚十二点多还在那儿贫，今天别是眯着眼去上班的…（12-10）
+  3. 哪有这么快做好，我又不是你（12-10）
+  4. 现在睡前可以整理记忆了吗（12-10）
+  5. 再给你看看吧（12-10）
+
+已知的取舍：候选块进 review 预算档（weight .12 / min 200 / max 1200），和锚点块共用一个额度；
+「睡前」= **每次休眠**（这一轮要收尾/潜水），不是 20:00–05:00 的钟点（2026-12-10 用户纠正，见
+2026-12-09-review-anchor.md 五-3）；想手动常驻排查：candidateOnPreSleep=false。
+preSleep 由唤醒提示词侧算（preSleepRestV2(st).canRest，或 preSleepWaitSatisfiedAt>0 且此后无新来信）；
+角色扮演那条路（roleHintForMode）只给锚点、不摆候选。
+```
+
+
+
+## 2026-12-10 复核（承 §7.3 那张表，三条「未接」全是旧话）
+
+> **运行态（2026-12-10 09:35:55）**：桥接已重启（pid 56992，`bridge-supervisor.log` 有
+> 「已请求启动 bridge.js… DSH=http://127.0.0.1:58461」），`/api/status` 回 `mode=reserved2 /
+> dshReady=true / root=C:\Users\Muxi\coreecho`，`review.enabled=true` 已进进程。
+> 也就是说 §7.5 的锚点/候选、以及 review_write/review_open/memory_find 这批工具，
+> 现在都跑在真进程里，不再只是"代码里写了"。
+
+| 项 | 复核结论 | 证据 |
+| --- | --- | --- |
+| `memory_find` 工具 | **早就挂了**（不是"仍未挂"） | 宿主 `plugins/coreecho-plus/host/memory-find.js:65 registerMemoryFind`（默认开），在 `plugins/coreecho/lib/register-optional-tools.js:78` 接线；QQ 侧 `scripts/qq-image-mcp/server.mjs:896` schema / `:3498` handler，运行副本与仓库逐字节相同。裸探针注册成功并翻出命中；`scripts/test-memory-find-wiring.mjs` 5/5 |
+| `runRecallCase` | **已有入口且全绿** | `scripts/eval-recall.mjs` → `core/recall-eval.js:460 runRecallEval`（内部 `runRecallCase`）；实跑 13/13（vector 5/5 · full 4/4 · card 4/4，card hit@1 75%） |
+| `decideWakeRhythm` | **已接**（走别名，grep 原名才 0 命中） | `src/bridge.js:174` 以 `decideAttendEnforcement` 之名 import（`core/wake-rhythm.js:290` 的别名导出），`:13988` 调用 |
+
+### 8.1 真正挡住 §四「整理层启用」的东西：loadConfig 是白名单
+
+`src/bridge.js` 的 `loadConfig()` 不是 `{...file}` 展开，而是**逐段列**（dsh / snowluma / allow / slang / social / socialV2 / chat / purpose / biliBridge …）。
+于是 `review`、`promptBudget`、`core`、`memoryCard`、`diary`、`memoryFind`、`agent` 这些"后加的段"**根本没进 cfg**：
+config.json 写了 `review.enabled = true`，`cfg.review` 仍是 `undefined` → `reviewPromptBlock()`（判断 `enabled === true`）永远返回空串。
+
+表现于是和"接线没做"一模一样：unit test 全绿（core/store 都测到了），提示词里却一个字都没有。
+同一个坑还埋着 `promptBudget.enabled`（注入预算，:`12094`）和 `core.wakeRhythm`（发言节奏）。
+
+修法：`loadConfig()` 里加 `passthrough()` 形状校验，并显式透传那七段（见 `[localpatch:config-passthrough]` 注释）。
+教训写在注释里：**新增功能段必须回来补一行**，否则配置静默失效。
+
+### 8.2 三处"静默少一段"的补丁
+
+1. `roleHintForMode` → 锚点只走通用前缀，唤醒那一屏看不到 → 在 `buildWakePromptV2` 里加 `reviewLine`（`[localpatch:review-wake]`），并把字数记进 `lastWakePromptMeta.review`（随 wake telemetry 的 layers 上报）。
+2. `scripts/audit-bridge-harness.mjs` 会整段剥掉 bridge 顶层 import，`reviewAnchor` / `createReviewStore` / `applyPromptBudget` 没注入 → `reviewPromptBlock` 把异常 catch 成一行日志继续跑，测试完全看不出。已补齐注入。
+3. 新测 `scripts/test-review-inject.mjs`（4 条，已入 `test-audit.mjs` 名单）：从 roleHint / 唤醒提示词**反查**锚点与候选，锁住"配置写了要生效"这条链路。
+
+### 8.3 验证
+
+```text
+npm run test:audit                        → 204/204（新增 test-review-inject.mjs）
+node scripts/golden-wake.mjs              → ✓ 6 场景逐字一致（改 harness 注入后重跑仍绿）
+node scripts/test-review-inject.mjs       → 4/4
+config.json                               → review.enabled = true，无 BOM（JSON 可解析，29 个顶层键）
+```
+
+⚠️ 生效前提：以上都是**进程内代码**，正在跑的桥接要重启一次才会带上新 loadConfig，否则 `cfg.review` 仍是旧的空对象。

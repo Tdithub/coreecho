@@ -12,9 +12,10 @@
  * 接线：registerOptionalTools({ ... , registerDiary })；配置 `diary.enabled` 关掉她才没有笔
  * （默认开——v1.3.0 交付的就是这两支笔）。
  */
+import path from 'node:path';
 import fs from 'node:fs';
-import { runTool } from '../../../src/agent-toolbox.js?rev=20261211-v12';
-import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261211-v12';
+import { runTool } from '../../../src/agent-toolbox.js?rev=20261211-v13';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261211-v13';
 
 const WRITE_DESCRIPTION =
   '写日记：这是你自己的本子，写不写、写什么、写多少都由你决定。'
@@ -37,8 +38,11 @@ const WRITE_PARAMETERS = {
 const READ_PARAMETERS = {
   type: 'object',
   properties: {
-    limit: { type: 'integer', description: '读最近几篇，默认 10' },
+    limit: { type: 'integer', description: '读最近几天，默认 10' },
     maxChars: { type: 'integer', description: '最多返回多少字，默认 2000' },
+    // [localpatch:diary-md] 定位文档 §四：以日期为主键 → 能按日期区间翻（两端都含，新的在前）。
+    since: { type: 'string', description: '只看这天之后写的，YYYY-MM-DD（可选）' },
+    until: { type: 'string', description: '只看这天之前写的，YYYY-MM-DD（可选）' },
   },
 };
 
@@ -49,6 +53,24 @@ function diaryDir() {
   } catch {
     return '';
   }
+}
+
+/**
+ * [localpatch:diary-md] 日记本真身：`<char>/bili/whale-diary.md`（一天一篇的 markdown）。
+ *
+ * 为什么不是 `memory/diary.jsonl`（定位文档 §四 的结论）：真档案在写的是 md 那本，
+ * 两支笔记在 jsonl 上，于是「她写的」和「注入读的」是两本不同的本子，写了她自己也看不见。
+ * cliff 处理：没有 bili 层（旧布局/临时目录）就落到 `<memory>/whale-diary.md`，别再分叉第三处。
+ */
+function diaryFileOf(memoryDir) {
+  const dir = String(memoryDir ?? '');
+  if (!dir) return '';
+  const base = path.basename(dir) === 'memory' ? path.dirname(dir) : dir;
+  const md = path.join(base, 'bili', 'whale-diary.md');
+  try {
+    if (fs.existsSync(md) || fs.existsSync(path.join(base, 'bili'))) return md;
+  } catch { /* 读不到就当没有 bili 层 */ }
+  return path.join(dir, 'whale-diary.md');
 }
 
 function render(_args, value) {
@@ -81,7 +103,7 @@ export function registerDiary(ctx, { enabled, log, diaryDir: dirOverride } = {})
 
   const deps = () => {
     const dir = String(dirOverride ?? diaryDir());
-    return { fs, diaryDir: dir, now: Date.now(), workspaceRoot: dir };
+    return { fs, diaryDir: dir, diaryFile: diaryFileOf(dir), now: Date.now(), workspaceRoot: dir };
   };
 
   register({

@@ -259,7 +259,19 @@ export function createCognitionLine(deps = {}) {
       if (coreStanceShown && typeof composeInnerStance === 'function') {
         try { fusedStance = composeInnerStance(out) || null; } catch { fusedStance = null; }
       }
-      return cognitionPromptBlock({ ...out, purpose }, { maxChars: cfg.maxChars, stage: stageInfo, stance: fusedStance });
+      // [localpatch:relation-slot-render] 2026-12-10 去重①：关系栏在 12-09 只算进了影子记录
+      //（relationSlot 算出来、写进 rec.relation，却**没传给 cognitionPromptBlock**），
+      // 所以注入里从来没有「关系：」这一行——人物卡成了档位的唯一出处。
+      // 现在把口径传进去：认知块说判断（档位+份数+提示语），人物卡只留身份，
+      // 同一个人不再在相邻两块里被点名两遍（audit: 2026-12-09-framework-dedup-audit.md ①）。
+      return cognitionPromptBlock({ ...out, purpose }, {
+        maxChars: cfg.maxChars,
+        stage: stageInfo,
+        stance: fusedStance,
+        // 关系栏走第二参（cognitionPromptBlock 读的是 opt.relation；塞进第一参是无效的——
+        // 端到端测试就是靠这条抓出「塞错位置」的）。
+        relation: relationSlot,
+      });
     } catch (err) {
       const now = Date.now();
       if (now - failAt > 60_000) {

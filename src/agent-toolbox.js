@@ -12,8 +12,8 @@
  * 每个工具返回 { ok, result?, error?, meta }；失败不抛（交给 Agent 循环读 error 继续）。
  */
 import path from 'node:path';
-import { safeFetch } from './safe-fetch.js?rev=20261211-v12';
-import { writeDiaryTool, readDiaryTool } from './diary.js?rev=20261211-v12';
+import { safeFetch } from './safe-fetch.js?rev=20261211-v13';
+import { writeDiaryTool, readDiaryTool } from './diary.js?rev=20261211-v13';
 
 export const AGENT_TOOLBOX_VERSION = 1;
 
@@ -45,7 +45,7 @@ export const TOOL_LIST = Object.freeze([
   { name: 'schedule', level: 'schedule', category: 'generic', desc: '创建定时任务', params: ['when', 'message'] },
   // [localpatch:diary] 她的日记本（自我叙述）：写不写由她自己决定，系统只挂两支「笔」。
   { name: 'write_diary', level: 'write', category: 'generic', desc: '写日记（她决定写什么、写多少）', params: ['text', 'mood'] },
-  { name: 'read_diary', level: 'read', category: 'generic', desc: '读自己的日记', params: ['limit'] },
+  { name: 'read_diary', level: 'read', category: 'generic', desc: '读自己的日记', params: ['limit', 'since', 'until'] },
   // [localpatch:review-anchor] 睡前整理的两支笔（2026-12-09 用户设计：整理稿只以标题挂进记忆，
   // 正文按需打开）。参数只有她能自己决定的东西，系统不替她推断场景/人物。
   { name: 'review_write', level: 'write', category: 'generic', desc: '写一篇睡前整理（只给标题进记忆，正文按需打开）', params: ['title', 'body', 'period'] },
@@ -216,12 +216,14 @@ export async function runTool(name, args, deps = {}) {
       }
       case 'write_diary': {
         const dir = String(deps.diaryDir ?? deps.workspaceRoot ?? '');
-        const out = await writeDiaryTool(a, { dir, fs: deps.fs, now: deps.now });
+        const file = deps.diaryFile ? String(deps.diaryFile) : '';
+        const out = await writeDiaryTool(a, { dir, file, fs: deps.fs, now: deps.now });
         return out.ok ? okResult(out.result, out.meta) : errResult(out.error, out.meta);
       }
       case 'read_diary': {
         const dir = String(deps.diaryDir ?? deps.workspaceRoot ?? '');
-        const out = await readDiaryTool(a, { dir, fs: deps.fs });
+        const file = deps.diaryFile ? String(deps.diaryFile) : '';
+        const out = await readDiaryTool(a, { dir, file, fs: deps.fs });
         return out.ok ? okResult(out.result, out.meta) : errResult(out.error, out.meta);
       }
       case 'review_write': {

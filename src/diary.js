@@ -11,6 +11,7 @@
  * 纯函数、零 IO、依赖注入（fs / now / dir）。
  */
 import path from 'node:path';
+import { readDiaryMarkdown, appendDiaryMarkdownFile, sliceDiaryEntries } from './diary-md.js?rev=20261211-v13';
 
 export const DIARY_VERSION = 1;
 
@@ -87,17 +88,56 @@ export function renderDiary(entries, { maxChars = 2000, limit = 10 } = {}) {
 /**
  * 「笔」—— 她可调用的两个工具（与 agent-toolbox 同契约：{ ok, result?, error? }）。
  * 宿主把 { fs, dir, now } 注进来即可；何时调用由她自己决定。
+ *
+ * [localpatch:diary-md] deps.file 有值 → 写 `bili/whale-diary.md`（一天一篇的 markdown 本子）；
+ *   没有则走旧的 `diary.jsonl`。分叉的理由是定位文档 §四：两套存储并存时，
+ *   她写的进 jsonl、注入读的是 md —— 写了她自己也看不见，等于白写。
  */
 export async function writeDiaryTool(args = {}, deps = {}) {
+  if (deps.file) {
+    const text = String(args?.text ?? '').trim();
+    if (!text) return { ok: false, error: '日记正文是空的，写点什么再记' };
+    try {
+      const out = appendDiaryMarkdownFile(deps.file, { text, day: args?.day, now: deps.now }, deps.fs, path);
+      return {
+        ok: true,
+        result: { day: out.day, chars: out.chars, text: text.slice(0, 2000) },
+        meta: { path: deps.file, format: 'markdown', createdSection: out.createdSection },
+      };
+    } catch (e) {
+      return { ok: false, error: `写日记失败：${e?.message || e}` };
+    }
+  }
   const out = appendDiaryEntry(deps.dir, args, deps.fs, deps.now);
   return out.ok ? { ok: true, result: out.entry, meta: { path: out.path } } : { ok: false, error: out.error };
 }
 
 export async function readDiaryTool(args = {}, deps = {}) {
+  // md 本子：一天一篇，按日期区间翻（since/until 都可选，新的在前）。
+  if (deps.file) {
+    const entries = readDiaryMarkdown(deps.file, deps.fs);
+    const picked = sliceDiaryEntries(entries, { since: args?.since, until: args?.until, maxEntries: args?.limit });
+    const maxChars = Math.max(120, Number(args?.maxChars) || 2000);
+    const blocks = [];
+    let used = 0;
+    for (const e of picked) {
+      const body = e.text.length > 600 ? `${e.text.slice(0, 600)}…` : e.text;
+      const block = `【${e.day}】${body}`;
+      if (blocks.length && used + block.length > maxChars) break;
+      blocks.push(block);
+      used += block.length;
+    }
+    return {
+      ok: true,
+      result: blocks.length ? blocks.join('\n') : '（这几天还没写过日记）',
+      meta: { path: deps.file, format: 'markdown', count: blocks.length, days: entries.length },
+    };
+  }
   const out = readDiary(deps.dir, deps.fs, { maxEntries: args?.limit, since: args?.since });
   if (!out.ok) return { ok: false, error: out.error };
   return { ok: true, result: renderDiary(out.entries, { limit: args?.limit, maxChars: args?.maxChars ?? 2000 }), meta: { path: out.path, count: out.entries.length } };
 }
+
 
 /**
  * 日记冲动（软信号）：算「现在值不值得写一笔」，只做提示、不替她写。

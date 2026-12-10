@@ -17,6 +17,22 @@
 
 ## 待发布
 
+## 批次 2026-12-10 09:35 · 认知线收口：去重① / 日记一天一篇 / 候选清单 / loadConfig 白名单
+
+- 覆盖提交：`HEAD`（另一会话实现 + 本会话收口提交，含 core rev bump → `20261211-v13`，119 文件 401 处）
+- 建议版本：**patch**（QQ 可见的差别只有「人物卡与认知块不再各说一遍关系档位」和「日记按天读」）
+- 改了什么：
+  1. **去重①关系档位只说一处**：唤醒路径算 `relationInCognition` 再传给 `personCardBlockV2`，
+     人物卡不再和认知块各念一遍档位（`src/bridge.js`、`src/person-card.js`、`core/review-anchor.js`）。
+  2. **日记一天一篇**（定位文档 §四）：`src/diary-md.js` 按天读、日期为主键、按区间翻、
+     同追加不新开节；`renderDiaryDigest` 取最近两天摘要（新的在前、受字数预算）。
+  3. **`loadConfig` 是白名单** → 补三处「配置写了也不生效」的透传段（锚点/候选/整理）。
+  4. **睡前整理候选清单**（交接单 §四 #8）：`reviewCandidates` 接进休眠前那一步。
+- 验证：`test-review-inject` 7/7、`test-diary-md`、`test-diary-tools`、`test-person-card-wiring`（本会话修了
+  一处 CRLF 假红：断言里只认 `\n`，签出后工作副是 CRLF）、`npm run test:audit` core 档全绿。
+- 交接块：`docs/cases/2026-12-09-handoff-pc-wiring.md` §七/§八（去重①、日记 §四、loadConfig 白名单、候选清单），
+  设计口径见 `docs/cases/2026-12-09-review-anchor.md` §八、`docs/cases/2026-12-09-diary-positioning.md` §四。
+
 ## 批次 2026-12-10 08:58 · scene-gate 铺到第二块场地（通用守卫 + 声明式场地）
 
 - 覆盖提交：`865ebb0`（含 core rev 全仓 bump → `20261211-v12`，118 文件 398 处，一并在这笔里）

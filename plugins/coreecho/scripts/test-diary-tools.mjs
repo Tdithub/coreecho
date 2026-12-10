@@ -28,27 +28,37 @@ const written = await write.execute({
   tags: ['记忆', '夜'],
 });
 assert.ok(written && typeof written === 'object', '写成功应返回结果对象');
+assert.match(String(written.day || ''), /^\d{4}-\d{2}-\d{2}$/, '返回里带「哪天」这一篇');
+assert.ok(Number(written.chars) > 0, '返回里带字数');
 
-// 盘上真的落了 diary.jsonl，而且正文原样。
-const diaryFile = path.join(tmp, 'diary.jsonl');
-assert.ok(fs.existsSync(diaryFile), 'diary.jsonl 应该被写出来');
-const lines = fs.readFileSync(diaryFile, 'utf8').trim().split('\n').filter(Boolean);
-assert.equal(lines.length, 1);
-const entry = JSON.parse(lines[0]);
-assert.equal(entry.mood, '有点闷');
-assert.ok(String(entry.text).includes('600 条上限'));
-assert.deepEqual(entry.tags, ['记忆', '夜']);
+// [localpatch:diary-md] 盘上落的是 markdown 那本（一天一篇），不是 diary.jsonl。
+// 定位文档 §四：真档案只该有一本——两支笔写 jsonl、注入读 md 就等于写了她自己看不见。
+const diaryFile = path.join(tmp, 'whale-diary.md');
+assert.ok(fs.existsSync(diaryFile), '没有 bili 层时应落到 <memory>/whale-diary.md');
+assert.equal(fs.existsSync(path.join(tmp, 'diary.jsonl')), false, '不再分叉出 diary.jsonl');
+const raw = fs.readFileSync(diaryFile, 'utf8');
+assert.match(raw, /^# 鲸鱼日记/, '空文件落地时补抬头');
+assert.match(raw, new RegExp(`## ${written.day}`), '按天开节');
+assert.ok(raw.includes('600 条上限'), '正文原样落盘');
 
-// 读：能读回刚写的那篇。
+// 读：能读回刚写的那篇（md 渲染成「【日期】正文」）。
 const back = await read.execute({ limit: 5 });
 const text = typeof back === 'string' ? back : JSON.stringify(back);
 assert.ok(text.includes('600 条上限'), '读回来的内容里应有刚写的正文');
+assert.ok(text.includes(written.day), '读回来的行首带日期');
 
-// 再写一篇：renderDiary 按时间正序贴（读最近 limit 篇，最早的在前）。
+// 同一天再写一篇：追加到当天那一节，不新开节（一天只有一篇）。
 await write.execute({ text: '第二篇：只是想试试笔。' });
+const raw2 = fs.readFileSync(diaryFile, 'utf8');
+assert.equal((raw2.match(/^## /gm) || []).length, 1, '同一天再写不新开日期节');
 const back2 = await read.execute({});
 const text2 = typeof back2 === 'string' ? back2 : JSON.stringify(back2);
-assert.ok(text2.indexOf('600 条上限') < text2.indexOf('第二篇'), '应保留时间正序');
+assert.ok(text2.indexOf('600 条上限') < text2.indexOf('第二篇'), '同一篇里保持书写顺序');
+assert.equal(text2.match(/【\d{4}-\d{2}-\d{2}】/g)?.length, 1, '读只出一篇（一天一篇）');
+
+// 按日期区间翻：since 在未来 → 读不到。
+const none = await read.execute({ since: '2999-01-01' });
+assert.ok(String(typeof none === 'string' ? none : JSON.stringify(none)).includes('还没写过'), '区间外返回空态而不是报错');
 
 // 关掉就没有笔（enabled !== true 时不注册任何工具）。
 const regOff = [];

@@ -14,7 +14,7 @@
 //   · 只用 conversationKey === 当前会话 的记录：别的人群聊/私聊记忆不许借人物卡串台；
 //   · sensitive 记录永不上人物卡（与记忆卡对 B站 的处理一致）；
 //   · 读不到文件 = 返回空卡，绝不抛、绝不编。
-import { resolveRelationsPath } from './memory-card.js?rev=20261211-v12';
+import { resolveRelationsPath } from './memory-card.js?rev=20261211-v13';
 import {
   RELATION_TIER_LABELS,
   RELATION_TIER_HINTS,
@@ -26,7 +26,7 @@ import {
   tierFromPoints,
   effectiveTier,
   decayedPoints,
-} from './relations.js?rev=20261211-v12';
+} from './relations.js?rev=20261211-v13';
 
 export const DAY_MS = 24 * 3600 * 1000;
 
@@ -165,6 +165,11 @@ export function pickPersonMemories(records, focus = {}, config = {}) {
  */
 export function buildPersonCard({
   relations = null, records = [], focus = {}, now = Date.now(), config = {}, ownerLabel = '主人',
+  // [localpatch:person-card-identity-only] 2026-12-10 去重①：档位/份数是**认知块的活**。
+  // relationInjected=true 表示这一轮认知块的关系栏已经进了 prompt（bridge 由 cognitionLine 判定）。
+  // 那时人物卡只留身份（名字/称呼/几件事/关系事件），不再念一遍「眼熟 · 聊过 N 次 · N 份」。
+  // 认知块没进 prompt（默认 shadow）时保持旧行为——否则档位会两头都没有，比重复更糟。
+  relationInjected = false,
 } = {}) {
   const cfg = normalizePersonCardConfig(config);
   const empty = (reason) => ({ text: '', stats: { reason, chars: 0, items: 0, tier: null } });
@@ -185,7 +190,10 @@ export function buildPersonCard({
     : String(entry?.name || focus?.name || `QQ${uin}`).replace(/\s+/g, ' ').trim().slice(0, 16);
   const tierLabel = personTierLabel(entry, { isOwner, points });
   const hint = cfg.includeHints && tier != null ? (PERSON_TIER_HINTS[tier] ?? '') : '';
-  const head = `【眼前这个人】${name}｜${tierLabel}${hint ? ` · ${hint}` : ''}`;
+  // 认知块在场 → 抬头只写名字；不在场 → 老写法兜底（档位 + 提示语）。
+  const head = relationInjected
+    ? `【眼前这个人】${name}`
+    : `【眼前这个人】${name}｜${tierLabel}${hint ? ` · ${hint}` : ''}`;
 
   const facts = [];
   const created = Date.parse(entry?.created || '') || 0;
@@ -194,7 +202,7 @@ export function buildPersonCard({
   const bits = [];
   if (ageDays != null) bits.push(ageDays <= 0 ? '今天第一次见' : `认识 ${ageDays} 天`);
   if (lastSeen) bits.push(`最近 ${lastSeen}说过话`);
-  if (points != null) bits.push(`关系 ${points} 份`);
+  if (points != null && !relationInjected) bits.push(`关系 ${points} 份`);
   if (bits.length) facts.push(`· ${bits.join('，')}`);
 
   if (items.length) {
@@ -228,6 +236,6 @@ export function buildPersonCard({
   if (text.length > cfg.maxChars) text = `${text.slice(0, Math.max(0, cfg.maxChars - 1))}…`;
   return {
     text,
-    stats: { reason: 'ok', chars: text.length, items: items.length, tier, points, name },
+    stats: { reason: 'ok', chars: text.length, items: items.length, tier, points, name, identityOnly: relationInjected === true },
   };
 }

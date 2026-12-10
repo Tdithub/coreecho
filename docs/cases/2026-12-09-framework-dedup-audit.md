@@ -31,6 +31,23 @@
         份数由认知块报（或都不报，只报档位）—— 两处都报就会打架
 ```
 
+**2026-12-10 已修（本地）**：按上面的建议合并，档位只在认知块报一次。
+
+```text
+认知块  cognitionPromptBlock(…, { relation })  ← 关系槽真的传进去了
+        （原来 fire 分支没传 relation，槽算出来了却到不了提示词 —— 见「教训」）
+人物卡  buildPersonCard({ relationInjected: true }) → 只留【眼前这个人】+ 名字 + 事
+桥接    const relationInCognition = /(?:^|。|\n)关系：/.test(cognitionLine)
+        personCardBlockV2(key, st, { relationInjected: relationInCognition })
+        —— 认知块在场才省档位；认知块缺席（默认 shadow）保留档位兜底，保证「一定有人说一次」
+```
+
+回归：`test-person-card.mjs` 22/22、`test-cognition-line.mjs` 32/32（含端到端「关系行真的出现在返回块里」）、
+`test-person-card-wiring.mjs`（钉住桥接两行形状）、`npm run test:audit` 203/203。
+
+**教训（本轮重复踩到的同一件事）**：断言停在上游出口只证明「算出来了」，不证明「到了注入里」。
+关系槽第一版塞进第一参、人在第二参读，单元测试全绿，只有端到端断言抓得住。
+
 ### ② 「近况概括」有三套
 
 ```text

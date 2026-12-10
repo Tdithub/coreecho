@@ -108,9 +108,140 @@ test('接线：桥接真的会算锚点块、默认关时不读盘', () => {
 ﻿// [localpatch:anchor-meta] 接线断言：桥接真的会算锚点块、且默认关时不读盘。
 // 这条不测「块里有几行」，只测「线接上了没有」——否则 store 再好也永远不被调用。
 const bridgeSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'bridge.js'), 'utf8');
-assert.match(bridgeSrc, /function reviewPromptBlock\(\)/, '缺少 reviewPromptBlock');
-assert.match(bridgeSrc, /const reviewText = reviewPromptBlock\(\);/, 'texts 里没接 review 档');
+assert.match(bridgeSrc, /function reviewPromptBlock\(opts = \{\}\)/, '缺少 reviewPromptBlock（签名带 preSleep）');
+assert.match(bridgeSrc, /const reviewText = reviewPromptBlock\(\{ preSleep: preSleepMoment \}\);/, 'texts 里没接 review 档');
+assert.match(bridgeSrc, /const reviewText = reviewPromptBlock\(\);/, 'roleHint 那条路仍应只给锚点（不传 preSleep）');
 assert.match(bridgeSrc, /reviewStoreSingleton\.anchors\(\{ records: \[\], config: reviewCfg, now \}\)/, '没走 store.anchors');
 assert.match(bridgeSrc, /if \(reviewCfg\.enabled === true\)/, '没有 review.enabled 开关（灰度纪律）');
 assert.match(bridgeSrc, /\[b\.persona, b\.misc, b\.skills, b\.review, b\.tools, b\.memory\]/, 'joinBlocks 没带上 review 档');
+});
+
+// ──────────────────────────────────────────────────────────────────────────
+// [localpatch:review-pick] 睡前候选（2026-12-10 接线）
+//   判据三条：整理时段才摆、今天写过就不摆、写过的 id 不再推荐。
+//   这三条都是「摆了就是噪声」的理由，所以逐条断言 reason，而不只是断言「有文本」。
+// ──────────────────────────────────────────────────────────────────────────
+const NIGHT = new Date(2026, 11, 9, 21, 0, 0).getTime();     // 12-09 21:00
+const DAYTIME = new Date(2026, 11, 9, 10, 0, 0).getTime();   // 12-09 10:00
+const REC_AT = new Date(2026, 11, 9, 15, 0, 0).getTime();    // 当天下午
+const RECORDS = [
+  { id: 'm1', gist: '他叫我去洗澡，我说不', stage: 'staging', lastSeenAt: REC_AT, weight: 2 },
+  { id: 'm2', gist: '聊到记忆会不会被换掉', stage: 'long', lastSeenAt: REC_AT, weight: 1.5 },
+  { id: 'm3', gist: '吃了火锅，辣的', stage: 'staging', lastSeenAt: REC_AT, weight: 1 },
+  { id: 'm4', gist: '很久以前的旧事', stage: 'archive', lastSeenAt: REC_AT, weight: 9 },
+  { id: 'm5', gist: '', stage: 'staging', lastSeenAt: REC_AT, weight: 3 },
+];
+
+test('候选：夜里摆出来，带编号与日期，归档层不摆', () => {
+  const { store } = tmpStore();
+  const out = store.candidates({ records: RECORDS, config: { enabled: true }, now: NIGHT, preSleep: true });
+  assert.equal(out.empty, false, JSON.stringify(out));
+  assert.equal(out.reason, '');
+  assert.equal(out.items.length, 3, '归档层与空 gist 都不该混进来');
+  assert.match(out.text, /^【今天还可以留的】3 条/);
+  assert.match(out.text, /1\. 他叫我去洗澡，我说不（12-09）/, '按 W 降序、带日期');
+  assert.match(out.text, /2\. 聊到记忆会不会被换掉（12-09）/);
+  assert.equal(out.text.includes('很久以前的旧事'), false, '归档层已经不是「今天的事」');
+  assert.match(out.text, /review_write 的 memberIds/, '要告诉她挑中的怎么回传');
+  assert.match(out.text, /原文不会删/, '不挑≠删除，这句话得说清楚');
+});
+
+test('候选：不是睡前那一刻就不摆（白天的候选是任务，不是原料）', () => {
+  const { store } = tmpStore();
+  const out = store.candidates({ records: RECORDS, config: { enabled: true }, now: DAYTIME });
+  assert.equal(out.empty, true);
+  assert.equal(out.reason, 'not-pre-sleep');
+  assert.equal(out.text, '');
+  // 同一个钟点、但此刻确实是睡前 → 摆。这正是旧「钟点窗口」判据做不到的事。
+  const night = store.candidates({ records: RECORDS, config: { enabled: true }, now: DAYTIME, preSleep: true });
+  assert.equal(night.empty, false, '睡前的判断跟几点无关');
+});
+
+test('候选时机：与钟点无关，只看 preSleep（旧钟点键已废弃）', () => {
+  const { store } = tmpStore();
+  const at = (h, m = 0) => new Date(2026, 11, 9, h, m, 0).getTime();
+  // 任何时刻，preSleep=false → 一律不摆（含深夜 03:00）
+  for (const h of [0, 3, 5, 12, 19, 21, 23]) {
+    assert.equal(store.candidates({ records: RECORDS, now: at(h), preSleep: false }).reason, 'not-pre-sleep', `${h} 点不该摆`);
+  }
+  // 任何时刻，preSleep=true → 一律摆（含上午 10:00：她 10 点聊完要睡，也是睡前）
+  for (const h of [0, 3, 10, 21]) {
+    assert.equal(store.candidates({ records: RECORDS, now: at(h), preSleep: true }).empty, false, `${h} 点睡前该摆`);
+  }
+  // 手动常驻：candidateOnPreSleep=false → 不传 preSleep 也摆（排查用）
+  const always = store.candidates({ records: RECORDS, now: at(12), config: { candidateOnPreSleep: false } });
+  assert.equal(always.empty, false, 'candidateOnPreSleep=false 时全天可摆');
+  // 旧键不起作用：传了 candidateFromHour 也不会把白天变成「可摆」
+  const legacy = store.candidates({ records: RECORDS, now: at(12), config: { candidateFromHour: 0, candidateToHour: 0 } });
+  assert.equal(legacy.reason, 'not-pre-sleep', '旧钟点键已废弃，不该复活窗口语义');
+});
+
+test('候选：今天已经写过一篇 → 不摆（睡前整理一晚一次）', () => {
+  const { store } = tmpStore();
+  store.write({ title: '昨晚的事', body: 'x'.repeat(30) }, { now: NIGHT });
+  const out = store.candidates({ records: RECORDS, config: { enabled: true }, now: NIGHT + 60_000, preSleep: true });
+  assert.equal(out.empty, true);
+  assert.equal(out.reason, 'already-done');
+});
+
+test('候选：已经写进整理稿的不再推荐（推荐她刚写过的＝替她做决定）', () => {
+  const { store } = tmpStore();
+  const prevDay = new Date(2026, 11, 8, 22, 0, 0).getTime();
+  store.write({ title: '昨天写过的一篇', body: 'y'.repeat(30), memberIds: ['m1'] }, { now: prevDay });
+  const out = store.candidates({ records: RECORDS, config: { enabled: true }, now: NIGHT, preSleep: true });
+  assert.equal(out.empty, false);
+  assert.equal(out.text.includes('他叫我去洗澡'), false, '写过的 id 不该再摆');
+  assert.equal(out.items.length, 2);
+});
+
+test('候选：maxItems 可压，且今天确实没东西时给空块（调用方自己说空话）', () => {
+  const { store } = tmpStore();
+  const out = store.candidates({ records: RECORDS, config: { enabled: true }, now: NIGHT, maxItems: 2, preSleep: true });
+  assert.equal(out.items.length, 2);
+  const none = store.candidates({ records: [], config: { enabled: true }, now: NIGHT, preSleep: true });
+  assert.equal(none.empty, true);
+  assert.equal(none.reason, 'nothing');
+  assert.equal(none.text, '', '空态不编一句「今天没什么要留的」进提示词');
+});
+
+test('候选：昨天的记录不进今天的清单（since = 当天 0 点）', () => {
+  const { store } = tmpStore();
+  const yesterday = new Date(2026, 11, 8, 23, 0, 0).getTime();
+  const out = store.candidates({
+    records: [{ id: 'y1', gist: '昨晚的雨', stage: 'long', lastSeenAt: yesterday, weight: 5 }],
+    config: { enabled: true }, now: NIGHT, preSleep: true,
+  });
+  assert.equal(out.empty, true);
+  assert.equal(out.reason, 'nothing');
+});
+
+test('接线：桥接夜里真的会算候选块', () => {
+  const bridgeSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'bridge.js'), 'utf8');
+  assert.match(bridgeSrc, /reviewStoreSingleton\.candidates\(\{/, '没走 store.candidates');
+  assert.match(bridgeSrc, /readMemoryCardForRecall\(\)\?\.records/, '候选必须来自真记忆卡，不能是空数组');
+  assert.match(bridgeSrc, /\[out\.text \|\| '', cand\.text \|\| ''\]\.filter\(Boolean\)\.join\('\\n\\n'\)/, '候选块没并进 review 档');
+  // [localpatch:pre-sleep-moment] 睡前那一刻的事实必须由宿主传进去（core 不猜钟点）
+  assert.match(bridgeSrc, /function reviewPromptBlock\(opts = \{\}\)/, 'reviewPromptBlock 得能收到 preSleep');
+  assert.match(bridgeSrc, /config: reviewCfg, now, preSleep,/, 'preSleep 没传进 store.candidates');
+  assert.match(bridgeSrc, /const preSleepMoment = \(\(\) => \{/, '唤醒提示词没算「此刻是不是睡前」');
+  assert.match(bridgeSrc, /reviewPromptBlock\(\{ preSleep: preSleepMoment \}\)/, '唤醒提示词没把睡前事实传下去');
+  // 缓存要按 preSleep 分开存，否则白天算过的空块会喂给睡前那一轮
+  assert.match(bridgeSrc, /reviewAnchorCache\.preSleep === preSleep/, '缓存没按 preSleep 分键');
+});
+
+test('候选：碎句不摆，同分量时长句优先（真档案里「好」「晚安」会挤掉正事）', () => {
+  const { store } = tmpStore();
+  const recs = [
+    { id: 's1', gist: '好', stage: 'staging', lastSeenAt: REC_AT, weight: 1.6 },
+    { id: 's2', gist: '晚安', stage: 'staging', lastSeenAt: REC_AT, weight: 1.6 },
+    { id: 's4', gist: '有点撑不住了', stage: 'staging', lastSeenAt: REC_AT, weight: 1.14 },
+    { id: 's3', gist: '现在睡前可以整理记忆了吗', stage: 'staging', lastSeenAt: REC_AT, weight: 1.14 },
+  ];
+  const out = store.candidates({ records: recs, config: { enabled: true }, now: NIGHT, preSleep: true });
+  assert.equal(out.items.length, 2, '「好」「晚安」不是一件事，不该摆出来');
+  assert.equal(out.items[0].id, 's3', '同分量时先给信息量大的那条');
+  assert.equal(out.items[1].id, 's4');
+  // 门槛可配：调到 0 就退回「什么都摆」（老行为）
+  const loose = store.candidates({ records: recs, config: { enabled: true, candidateMinChars: 0 }, now: NIGHT, preSleep: true });
+  assert.equal(loose.items.length, 4);
 });

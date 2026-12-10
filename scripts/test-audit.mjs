@@ -240,6 +240,9 @@ const tests = [
   // [localpatch:review-store] 宿主侧整理本子：落盘/改口/打开记账/按标题打开/分页，正文不进注入。
   'test-review-store.mjs',
   'test-review-schema.mjs',
+  // [localpatch:review-wake] 锚点+候选到底进没进提示词：从 roleHint / 唤醒提示词反查，
+  // 顺带锁住 loadConfig 的透传段（漏一段 = 配置写了也没用，还可能静默少一段）。
+  'test-review-inject.mjs',
   // [localpatch:memory-intent-wire] 3d 接线：预筛不拉卡、匹配到才动、群里不答盘点、失败可见。
   'test-memory-intent-wire.mjs',
   // 2026-12-07：掉层提示的功能断言（diffStageDemotions/stageCountsOf 真实调用，不是源码字符串）
@@ -272,6 +275,8 @@ const tests = [
   // [localpatch:diary] 日记本（自我叙述层）：本子原语 + 写/读两个工具，写不写由她自己决定。
   'test-diary.mjs',
   'test-diary-hint.mjs',
+  // [localpatch:diary-md] 定位文档 §四的判据：一天一篇、以日期为主键、按区间翻、同追加不新开节。
+  'test-diary-md.mjs',
   // [localpatch:fix-list] 维护侧反馈五项：安全总闸 / 容量淘汰政策 / 降级日志 / rev 与编排白名单。
   'test-emergency-switch.mjs', 'test-compact-policy.mjs', 'test-degradation-log.mjs',
   // [localpatch:year-scale] 一年多模拟：淡忘/残底/归层/归档的长期行为。

@@ -251,8 +251,32 @@ test('成卡：群友成卡 —— 档位、行为提示、只带自己的事', 
   assert.equal(card.stats.tier, 2);
 });
 
-test('成卡：不认识的人但有本会话记忆 —— 也成卡，标「还没记档」', () => {
-  const card = buildPersonCard({
+// [localpatch:person-card-identity-only] 2026-12-10 去重①（audit 2026-12-09 ①）：
+// 档位/份数只在一处报。认知块在场时人物卡只留身份；认知块缺席（默认 shadow）时照旧念档位，
+// 保证「档位一定有人说一次」而不是两头都省掉。
+test('去重①：认知块已报关系 → 人物卡只留身份，不再念档位/份数', () => {
+  const relations = { people: { 20002: person({ name: '阿河', points: PERSON_TIER_THRESHOLDS[2], ownerApproved: false }) }, groups: {} };
+  const base = {
+    relations,
+    records: [rec({ id: 'a', text: '他养了只猫' })],
+    focus: { key: 'group:123456', uin: '20002', name: '阿河' },
+    now: NOW,
+    config: { includeEvent: false },
+  };
+  const withCognition = buildPersonCard({ ...base, relationInjected: true });
+  assert.equal(withCognition.text.split('\n')[0], '【眼前这个人】阿河', '认知块在场时抬头只写名字');
+  assert.doesNotMatch(withCognition.text, /熟人/, '档位不在人物卡里重念');
+  assert.doesNotMatch(withCognition.text, /份/, '份数只有认知块那处报');
+  assert.match(withCognition.text, /他养了只猫/, '身份之外的「记得他说过什么」仍要留着');
+  assert.equal(withCognition.stats.identityOnly, true);
+
+  const withoutCognition = buildPersonCard(base);
+  assert.match(withoutCognition.text, /^【眼前这个人】阿河｜熟人 · /, '认知块缺席 → 老写法兜底');
+  assert.match(withoutCognition.text, /关系 \d+ 份/);
+  assert.equal(withoutCognition.stats.identityOnly, false);
+});
+
+test('成卡：不认识的人但有本会话记忆 —— 也成卡，标「还没记档」', () => {  const card = buildPersonCard({
     relations: { people: {}, groups: {} },
     records: [rec({ text: '第一次来就在问配置' })],
     focus: { key: 'group:123456', uin: '20002', name: '路人甲' },

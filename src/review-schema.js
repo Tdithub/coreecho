@@ -21,8 +21,8 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { reviewAnchor, schema } from '../core/index.js?rev=20261211-v12';
-import { REVIEW_STORE_FILE } from './bridge/review-store.js?rev=20261211-v12';
+import { reviewAnchor, schema } from '../core/index.js?rev=20261211-v13';
+import { REVIEW_STORE_FILE } from './bridge/review-store.js?rev=20261211-v13';
 
 /** 读一页页整理稿（坏文件当没有，绝不因为整理稿坏了就渲染不出记忆卡）。 */
 export function loadReviewPages(dir = '') {

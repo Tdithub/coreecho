@@ -98,6 +98,18 @@ import { parseConfigText } from '../src/bridge/config-read.js';
 import * as conversationClosure from '../src/conversation-closure.js';
 import { fetchVideoInfo } from '../plugins/coreecho-plus/lib/bili-api.js';
 import * as stateAcl from '../src/state-acl.mjs';
+// [localpatch:diary-md] 日记一天一篇（2026-12-10）：bridge.js 顶层 import 的两块纯函数，
+// 删除 import 后靠 context 注入；repairPromptText 是【昨天】那行的断句工具（老漏，一直让 golden-wake 红着）。
+import { parseDiaryMarkdown } from '../src/diary-md.js';
+import { repairPromptText } from '../src/text-repair.js';
+import { renderDiaryDigest } from '../src/self-memory.js';
+// [localpatch:review-wake] 睡前整理（锚点 + 候选）与注入预算这两块也是 bridge.js 顶层 import，
+// harness 会整段剥掉 import，漏注入就是 ReferenceError —— 而 reviewPromptBlock 把异常 catch
+// 成一行日志（"[review] 锚点块跳过：createReviewStore is not defined"）就继续跑了，
+// 提示词里静默少一段，测试看不出来。2026-12-10 实测踩到，一并补齐。
+import * as reviewAnchor from '../src/review-anchor.js';
+import { createReviewStore } from '../src/bridge/review-store.js';
+import { applyPromptBudget } from '../src/prompt-budget.js';
 import * as qqAt from '../plugins/coreecho-plus/lib/qq-at.js';
 import * as modelOptions from '../src/model-options.js';
 import { createBiliMemory } from '../plugins/coreecho-plus/lib/bili-memory.js';
@@ -322,6 +334,12 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
     // [localpatch:bridge-core-line] Phase 5 第一波：抽出的 CORE 提示词工厂靠 context 注入
     ...coreLineModule,
     ...cognitionLineModule,
+    // [localpatch:diary-md] 日记一天一篇：bridge.js 顶层 import 的两块纯函数（2026-12-10）。
+    //   不注入 → digestPromptLine 一进【昨天】分支就 ReferenceError，
+    //   golden-wake 从 12-09 起就一直红着（repairPromptText 也是同一类漏注入）。
+    parseDiaryMarkdown, repairPromptText, renderDiaryDigest,
+    // [localpatch:review-wake] 见顶部同名注释：整理锚点/候选 + 注入预算的判据都在 core。
+    ...reviewAnchor, reviewAnchor, createReviewStore, applyPromptBudget,
     // [localpatch:cognition-relation-slot] 关系档位口径（core 层唯一出口）+ 人物卡三件套。
     ...venueGate, ...personCard,
     ...stagePendingModule,

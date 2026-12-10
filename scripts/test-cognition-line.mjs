@@ -378,3 +378,21 @@ test('[relation-slot] cognitionPromptBlock 挂上关系行；不传 relation 时
   );
   assert.ok(long.length <= 280, `关系行超长应被截断，实际 ${long.length} 字`);
 });
+
+// 2026-12-10 去重①：上面那条只证明「cognitionPromptBlock 拿得到 relation 就会渲染」，
+// 不证明「cognitionPromptLine 真的把 relation 传下去了」——12-09 的实况正是：
+// relationSlot 算出来、写进影子记录，却**没传给** cognitionPromptBlock，注入里一行都没有。
+// 所以这条走真实入口（cognitionPromptLine），fixture 里 relationSlotOf 返回真线，
+// 断言返回的块里出现那句关系。断言停在上游出口时漏掉的正是这个。
+test('[relation-slot] 端到端：注入模式下关系行真的出现在返回的块里（不是只写进影子）', () => {
+  const { deps, setSettings } = makeDeps({
+    personRelations: () => ({ people: { 20002: { name: '小明', points: 12 } } }),
+    relationSlotOf: (entry) => (entry
+      ? { known: true, tier: 2, label: '熟人', points: entry.points, line: `${entry.name}：熟人 · ${entry.points} 份 · 会接梗` }
+      : { known: false, tier: 0, label: '陌生', points: 0, line: '这个人：没有打过交道的记录' }),
+  });
+  setSettings({ memoryCard: { cognition: { shadow: false, enabled: true, maxChars: 400 } } });
+  const out = createCognitionLine(deps).cognitionPromptLine('private:20002', '在吗', { userId: '20002', isOwner: false });
+  assert.match(out, /^【认知】/);
+  assert.match(out, /关系：小明：熟人 · 12 份 · 会接梗/, '关系行必须真的进注入，不能只落在影子记录里');
+});

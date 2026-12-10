@@ -442,3 +442,38 @@ test('场地标签与提示：人话，且不跨场地时为空', async () => {
   assert.match(hint, /会被丢掉/, '说清后果');
   assert.match(hint, /拆成两页|只引用同一个场地/, '给出两条出路');
 });
+
+// ──────────────────────────────────────────────────────────────────────────
+// [localpatch:pre-sleep-moment] 候选清单的「什么时候摆」判据住 core（2026-12-10 改口径）。
+//   用户纠正：「睡前」= 每次休眠（这一轮聊完要收尾/潜水），不是固定时段。
+//   所以判据只剩一个事实——宿主说「此刻是睡前那一刻」，时钟不参与。
+// ──────────────────────────────────────────────────────────────────────────
+test('候选清单时机：只认「此刻是不是睡前那一秒」，与钟点无关', async () => {
+  const m = await import('../core/review-anchor.js');
+  // 睡前那一刻 → 摆；同一个钟点如果不是睡前 → 不摆（这正是旧窗口判据做不到的）
+  assert.deepEqual(m.reviewCandidateMoment({ preSleep: true }), { open: true, reason: 'ok' });
+  assert.deepEqual(m.reviewCandidateMoment({ preSleep: false }), { open: false, reason: 'not-pre-sleep' });
+  assert.deepEqual(m.reviewCandidateMoment({}), { open: false, reason: 'not-pre-sleep' }, '不传 = 不当睡前');
+  // 手动常驻：candidateOnPreSleep=false 时任何时刻都摆（排查用）
+  assert.deepEqual(
+    m.reviewCandidateMoment({ preSleep: false, config: { candidateOnPreSleep: false } }),
+    { open: true, reason: 'always' },
+  );
+  // 旧键 candidateFromHour/ToHour 已废弃：传了也不该改变判断（只为旧 config.json 不炸）
+  assert.equal(m.reviewCandidateMoment({ preSleep: false, config: { candidateFromHour: 0, candidateToHour: 0 } }).open, false);
+});
+
+test('候选配置：越界的值被夹住，不会摆出一百条', async () => {
+  const m = await import('../core/review-anchor.js');
+  const cfg = m.normalizeReviewConfig({
+    candidateMaxItems: 999, candidateGistChars: 1, candidateFromHour: 99, candidateToHour: -3,
+  });
+  assert.equal(cfg.candidateMaxItems, 12, '上限 12 条');
+  assert.equal(cfg.candidateGistChars, 8, '每条至少 8 字');
+  assert.equal(cfg.candidateOnPreSleep, true, '默认按睡前那一刻摆');
+  assert.equal('candidateFromHour' in cfg, false, '钟点键已废弃，不再出现');
+  assert.equal(m.normalizeReviewConfig({ candidateOnPreSleep: false }).candidateOnPreSleep, false, '显式关掉要认');
+  const def = m.normalizeReviewConfig({});
+  assert.equal(def.candidateMaxItems, 5, '默认 5 条');
+  assert.equal(def.enabled, false, '灰度纪律不变：默认关');
+});

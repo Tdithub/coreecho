@@ -15,7 +15,7 @@
 //
 // 纯函数零 IO：整理稿正文存在哪（jsonl / md / sqlite）由宿主决定，这里只给结构与判据。
 
-import { stageOf } from './memory-stage.js?rev=20261211-v12';
+import { stageOf } from './memory-stage.js?rev=20261211-v13';
 
 export const REVIEW_ANCHOR_VERSION = 1;
 
@@ -49,6 +49,14 @@ export const DEFAULT_REVIEW_CONFIG = Object.freeze({
   openBoostMax: 2.5,       // 加成上限（打开再多也翻不了天）
   openDecayDays: 60,       // 多久没打开，冷热减半（时间常数）
   activeMin: 0.6,          // 冷热低于此值 → 退后（archived）
+  // [localpatch:review-pick] 睡前候选清单（2026-12-10 接线）：
+  //   她把「今天还能留什么」当成选择题来做，系统只负责摆 3~5 条，挑不挑由她。
+  candidateMaxItems: 5,    // 一次最多摆几条（3~5 是「能一眼扫完」的量）
+  candidateGistChars: 28,  // 每条的长度上限（她只认一句话的钩子，细节 review_open 再看）
+  candidateMinChars: 6,    // 太短的碎句不是「一件事」：真档案里「好」「晚安」「明天」全挤在候选里
+  // [localpatch:pre-sleep-moment] 2026-12-10 用户纠正：「睡前」是**每次休眠**（这一轮要收尾/潜水），
+  //   不是某个固定时段。所以这里不再按钟点摆，由宿主把「此刻是不是要睡」这个事实传进来。
+  candidateOnPreSleep: true, // false = 关掉这个门槛（手动常驻，排查用）
 });
 
 const clampInt = (v, fb, lo, hi) => {
@@ -78,6 +86,12 @@ export function normalizeReviewConfig(input) {
     openBoostMax: Number.isFinite(Number(raw.openBoostMax)) ? Number(raw.openBoostMax) : d.openBoostMax,
     openDecayDays: Math.max(1, Number(raw.openDecayDays) || d.openDecayDays),
     activeMin: Number.isFinite(Number(raw.activeMin)) ? Number(raw.activeMin) : d.activeMin,
+    candidateMaxItems: clampInt(raw.candidateMaxItems, d.candidateMaxItems, 1, 12),
+    candidateGistChars: clampInt(raw.candidateGistChars, d.candidateGistChars, 8, 120),
+    candidateMinChars: clampInt(raw.candidateMinChars, d.candidateMinChars, 0, 60),
+    // [localpatch:pre-sleep-moment] 旧键 candidateFromHour / candidateToHour 已废弃（不读、也告警不了）：
+    // 睡前是「每次休眠那一刻」，时钟不是判据。留着旧键不报错，只是为了不让旧 config.json 炸。
+    candidateOnPreSleep: raw.candidateOnPreSleep !== false,
   };
 }
 
@@ -541,11 +555,12 @@ export function reviewPagesToSchemas(pages = [], { config = {}, now = Date.now()
  * @returns {Array<{id, at, gist, weight, stage}>} 按 W 降序、其次时间倒序
  */
 export function reviewCandidates(card, {
-  since = 0, now = Date.now(), maxItems = 40, maxChars = 40,
+  since = 0, now = Date.now(), maxItems = 40, maxChars = 40, minChars = 0,
   includeStages = ['staging', 'long'],
 } = {}) {
   const stages = new Set(Array.isArray(includeStages) ? includeStages : ['staging', 'long']);
   const from = Number(since) || 0;
+  const floor = Math.max(0, Math.floor(Number(minChars) || 0));
   const out = [];
   for (const rec of card?.records || []) {
     if (!rec) continue;
@@ -554,6 +569,7 @@ export function reviewCandidates(card, {
     const stage = stageOf(rec);
     if (!stages.has(stage)) continue;            // 归档/量子层不摆出来：那些已经不是「今天的事」
     const text = String(rec.gist ?? rec.text ?? '').trim();
+    if (text.length < floor) continue;           // [localpatch:review-pick] 「好」「晚安」不是一件事
     if (!text) continue;
     out.push({
       id: rec.id ?? '',
@@ -561,9 +577,13 @@ export function reviewCandidates(card, {
       gist: text.length > maxChars ? `${text.slice(0, maxChars - 1)}…` : text,
       weight: Math.round((Number(rec.weight) || 0) * 100) / 100,
       stage,
+      // 信息量：真档案里同日记录的 W 挤在 1.1~1.6，光按 W 排，「好」「晚安」会排在
+      // 「醒没醒。昨晚十二点多还在那儿贫…」前面。同 W 时给长一点的那条，
+      // 因为她要挑的是「一件事」，不是「一句话」。
+      chars: text.length,
     });
   }
-  out.sort((a, b) => (b.weight - a.weight) || (b.at - a.at));
+  out.sort((a, b) => (b.weight - a.weight) || (b.chars - a.chars) || (b.at - a.at));
   return out.slice(0, Math.max(1, Math.floor(Number(maxItems) || 40)));
 }
 
@@ -582,6 +602,29 @@ export function renderReviewCandidates(candidates = [], { maxItems = 12, now = D
   });
   const text = lines.join('\n');
   return { text, items: list, chars: text.length, empty: false };
+}
+
+/**
+ * [localpatch:pre-sleep-moment] 候选清单**什么时候**摆（2026-12-10 改口径）。
+ *
+ * 2026-12-10 用户纠正：「睡前」指的是**每次休眠**（这一轮聊完了、要收尾/潜水/设置下一次唤醒），
+ * 不是某个固定时段。所以原来那套 `candidateFromHour/candidateToHour`（20:00–05:00）是错的：
+ * 她 15:00 聊完想睡，那一刻同样是睡前；而 21:00 正聊得起劲时，摆清单反而是打断。
+ *
+ * 判据只认一个事实：**此刻是不是睡前那一刻**。由宿主判断（它是唯一看得见会话状态的地方：
+ * 观察窗已满足 / 对方已收尾 / 她刚收尾），core 只做纯决策，不猜时间。
+ *
+ * 为什么不该全天摆：候选不是任务提醒，是那一刻的原料。全天摆 = 每轮都在催她「写点东西」，
+ * 她会为了交差而凑数，整理稿就退化成流水账（用户原话：可以整理，也可以不整理）。
+ *
+ * @param {{ preSleep?: boolean, config?: object }} [o]
+ * @returns {{ open: boolean, reason: 'ok' | 'not-pre-sleep' | 'always' }}
+ */
+export function reviewCandidateMoment({ preSleep = false, config = {} } = {}) {
+  const cfg = normalizeReviewConfig(config);
+  if (cfg.candidateOnPreSleep === false) return { open: true, reason: 'always' }; // 手动常驻，排查用
+  if (preSleep === true) return { open: true, reason: 'ok' };
+  return { open: false, reason: 'not-pre-sleep' };
 }
 
 /**

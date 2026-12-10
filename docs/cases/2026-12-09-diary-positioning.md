@@ -91,4 +91,26 @@ test-self-memory 7/7：
 · 心情字段是否单独成行（现在 mood 只取当天第一条非空）
 · 与整理稿的边界：整理稿写「我想明白了什么」，日记写「发生了什么」——
   若同一天既有日记又有整理稿，注入顺序建议 日记 → 整理稿锚点
+· 检索（§四.6）：memory_find **已挂**（2026-12-10 复核，见 handoff §8），日记归档也进了它的检索面
 ```
+
+## 八、已接线（2026-12-10 实装）
+
+§四 六条全部落地。第 6 条（检索）2026-12-10 复核确认 `memory_find` 早已挂上（此前是误判，见 handoff §8）。
+
+| §四 | 落点 | 现在的行为 |
+| --- | --- | --- |
+| 1 统一存储 | `plugins/coreecho-plus/host/diary.js` → `diaryFileOf()` | 两支笔写 `bili/whale-diary.md`（真档案那本）；没有 `bili` 层的旧布局回落 `<memory>/whale-diary.md`。`diary.jsonl` 不再产生 |
+| 2 一天一篇 | `src/diary-md.js` `appendDiaryMarkdown()` + `appendDiaryMarkdownFile()` | `## YYYY-MM-DD` 分节；同日再写**追加到当天那节**，不新开；空节不算「记过」 |
+| 3 日期区间 | `sliceDiaryEntries()` ← `read_diary({ since, until, limit })` | 两端都含、新的在前；`YYYY-MM-DD` 与毫秒都认 |
+| 4 注入改 digest | `src/bridge.js` `diaryPromptLine()` | `parseDiaryMarkdown` → `renderDiaryDigest({ days: 2, maxChars: 480 })`，标题【最近两天的日记】。实测真档案 12-08 + 12-09 两天共 327 字 |
+| 5 digest 降级 | 同上 `digestPromptLine()` | 【这周】/【这个月】已退役，只留【昨天】 |
+
+为什么 §四.1 值得认真做（本轮的判据）：原来「她写的（jsonl）」和「注入读的（md）」是两本不同的本子。
+写得再多，第二轮醒来也看不见——她等于白写。这与 §三 那条教训同源：
+**断言停在写入出口只证明文件有了，不证明注入里有**。
+
+验证：`scripts/test-diary-md.mjs` 8/8（解析/同日追加/区间/落盘/注入形状/接线守卫）、
+`plugins/coreecho/scripts/test-diary-tools.mjs`（改红为绿：断言的是 md 本子，不是 jsonl）、
+`npm run test:audit` 203/203。
+

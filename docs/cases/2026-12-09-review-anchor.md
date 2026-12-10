@@ -287,11 +287,73 @@ archived  不进注入，但**仍在 pages 里**：memory_find 能搜到、expan
    整理稿是她的（author: 'her'）。两者冲突时以她的为准，但底稿可查。
 ```
 
+### 五-2、⑤ 之前那一步：候选清单已接（2026-12-10）
+
+```text
+原状态：reviewCandidates / renderReviewCandidates 在 core 里躺着，没人调用——
+        她整理时要么全写（凑数）、要么不知道有什么可写。
+
+现在（落点见 docs/cases/2026-12-09-handoff-pc-wiring.md §7.5）：
+  core   reviewCandidates 增 minChars 门槛，排序 weight → 长度 → 时间
+         reviewCandidateMoment({preSleep,config}) 新导出（**取代** reviewCandidateWindowOpen）
+         DEFAULT_REVIEW_CONFIG 增 candidateMaxItems / GistChars / MinChars / OnPreSleep
+  store  store.candidates({records, config, now, preSleep})：当天 0 点起、只要 staging/long、
+         排除已写进整理稿的 memberIds、今天写过就不摆；不是睡前那一刻 → 不摆
+  bridge 唤醒提示词里算「此刻是不是睡前这一刻」（preSleepMoment）传给 reviewPromptBlock
+         → store.candidates（review.enabled 同一灰度；缓存按 preSleep 分键）
+
+⚠️ 最初写的是「20:00–05:00 的钟点窗口」，2026-12-10 已被纠正（见五-3）：
+   钟点是错的判据，已从 core 删掉。
+```
+
+### 五-3、为什么候选不该全天摆（2026-12-10 纠正：「睡前」= 每次休眠）
+
+```text
+原话（用户，2026-12-10）：
+  「纠正一下『睡前』指的是每次休眠（或许写会话后整理更恰当？），不是固定时段，
+   也就是说当前会话结束后她可以做一次记忆整理，也可以不整理。」
+
+判据改成什么：
+  只认一个事实——此刻是不是睡前那一刻（宿主判断，它是唯一看得见会话状态的地方）：
+    · preSleepRestV2(st).canRest === true（对方已明确收尾 / 连续被拒放行）
+    · 或 st.preSleepWaitSatisfiedAt > 0 且此后没有新来信（观察窗已满足，这一轮要收尾）
+  core 不再读时钟；旧键 candidateFromHour/ToHour 静默忽略（只为旧 config.json 不炸）。
+  想手动常驻排查：candidateOnPreSleep: false。
+
+为什么不该全天摆（三条理由，都是「摆错了会变坏」）：
+  ① 全天摆 = 每轮都在催她「写点东西」。候选变成待办清单，她会为了交差而凑数，
+     整理稿退化成流水账——那正好是这次改造想修掉的东西。
+  ② 时间点也是错的判据。她 15:00 聊完想睡，那一刻同样是睡前；21:00 正聊得起劲时
+     摆清单反而是打断。所以「不是睡前」不等于「白天」，而是「正在对话中」。
+  ③ 候选是**那一刻的原料**，不是常驻任务。摆在睡前一秒，它的语义才是
+     「今天还能留什么，你挑」；摆在全天，语义变成「你还没整理」。
+
+摆在哪个提示词里（这是本次最容易接错的一点）：
+  唤醒提示词 buildWakePromptV2     ← 醒来那一刻拼的，那时还没睡；preSleep=算出来的（多半 false）
+  收尾提醒   buildWakeReminderPromptV2 ← 「你还没收尾」时发，**这里才是真正的睡前那一刻**；preSleep=true
+  角色提示   roleHintForMode        ← 只给锚点（qq_get_prompt 那条路），不摆候选
+  三处共用 reviewPromptBlock({preSleep})，缓存按 preSleep 分键，互不污染。
+
+代价（认了）：
+  · 依赖宿主判断准不准：preSleep 判错，要么该摆没摆（漏一次整理），要么正聊着被插一句
+    （打断）。所以判据与 preSleepRestV2 同源，不另写一套；判据抛错时退回保守判断，
+    绝不因此弄坏唤醒。
+  · 整理可以不做：她跳过清单不写，原文不会删——「不整理」是合法结局，系统不追责。
+```
+
 ## 六、验证
 
 ```text
-test-review-anchor 7/7：
+test-review-anchor 29/29：
 · 默认关不注入 · 100 篇只占 <300 字 · 标题截断与三个拒绝原因
 · 按需展开 + 分段 + 硬上限 · 超量给合并候选而非删除 · 端到端（注入无正文、打开才有）
-边界：core 顶层 32 文件 / 机制 29 · rev 20261208-v18
+· 候选时机：只认 preSleep，与钟点无关（旧钟点键传了也不复活窗口语义）
+test-review-store 17/17：
+· 候选三条不做/不摆理由（not-pre-sleep / already-done / 已写过的 id 不推荐）
+· 碎句门槛 · since=当天0点 · 缓存与 preSleep 分键的接线断言
+test-review-inject 7/7（从提示词反查，防「静默少一段」）：
+· 非睡前 roleHint 只有锚点、无候选 · 关着什么都不进
+· 睡前那一刻唤醒提示词有候选 · 正聊着不摆候选 · 收尾提醒带候选
+test-audit 203/203 · golden-wake 6/6（逐字一致）
+边界：core 顶层 32 文件 / 机制 29 · rev 20261211-v11
 ```

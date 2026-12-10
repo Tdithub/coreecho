@@ -27,10 +27,15 @@ export const REVIEW_STORE_MAX_PAGES = 200;
 export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } = {}) {
   const {
     normalizeReviewPage,
+    normalizeReviewConfig,
     recordReviewOpen,
     selectReviewAnchors,
     expandReviewAnchor,
     reviewPagesToDocs,
+    reviewCandidates,
+    renderReviewCandidates,
+    // [localpatch:pre-sleep-moment] 判据从「钟点窗口」换成「此刻是不是睡前那一秒」
+    reviewCandidateMoment,
   } = core;
 
   const dirOf = (dir) => String(dir ?? memoryDir ?? '');
@@ -159,5 +164,57 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
     return typeof reviewPagesToDocs === 'function' ? reviewPagesToDocs(pages, { config }) : [];
   }
 
-  return { load, save, write, open, anchors, docs, file: fileOf, dirOf };
+  // [localpatch:review-pick] 睡前候选清单（2026-12-10 接线）。
+  //   原文层不动：这里只**读**记忆卡的 records，摆几条给她挑；挑中的走 write() 的 memberIds，
+  //   没挑的不记也不删（照常按 W/分层衰减）。
+  //   三个不摆的理由都是「摆了就是噪声」：不在整理时段 / 今天已经整理过 / 今天确实没东西。
+  const clampInt = (v, fb, lo, hi) => {
+    const n = Math.floor(Number(v));
+    return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fb;
+  };
+  const sameLocalDay = (a, b) => {
+    const x = new Date(Number(a) || 0);
+    const y = new Date(Number(b) || 0);
+    return x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate();
+  };
+
+  /**
+   * @param {object} o { dir, records, config, now, maxItems, preSleep }
+   * @returns {{text:string, items:Array, chars:number, empty:boolean, reason:string}}
+   *   reason: '' | 'not-pre-sleep' | 'already-done' | 'nothing' | 'unsupported'
+   *   preSleep：宿主判断的「此刻是不是睡前那一刻」（观察窗已满足 / 对方已收尾 / 她刚收尾）。
+   *   2026-12-10 用户纠正：睡前 = 每次休眠，不是固定时段 —— 所以时钟不再参与判断。
+   */
+  function candidates({ dir, records = [], config = {}, now, maxItems, preSleep = false } = {}) {
+    const ts = Number(now) > 0 ? Number(now) : Date.now();
+    const empty = (reason) => ({ text: '', items: [], chars: 0, empty: true, reason });
+    if (typeof reviewCandidates !== 'function' || typeof renderReviewCandidates !== 'function') {
+      return empty('unsupported');
+    }
+    const cfg = typeof normalizeReviewConfig === 'function' ? normalizeReviewConfig(config) : {};
+    if (typeof reviewCandidateMoment === 'function' && !reviewCandidateMoment({ preSleep, config: cfg }).open) {
+      return empty('not-pre-sleep');
+    }
+    const pages = load(dir);
+    if (pages.some((p) => sameLocalDay(Number(p?.at) || 0, ts))) return empty('already-done');
+    // 已经写进整理稿的不再推荐：推荐她刚写过的东西＝让机器替她做决定
+    const taken = new Set();
+    for (const p of pages) for (const id of (Array.isArray(p?.memberIds) ? p.memberIds : [])) taken.add(String(id));
+    const limit = clampInt(maxItems, cfg.candidateMaxItems ?? 5, 1, 12);
+    const startOfDay = new Date(ts); startOfDay.setHours(0, 0, 0, 0);
+    const pool = reviewCandidates({ records }, {
+      since: startOfDay.getTime(),
+      now: ts,
+      maxItems: limit + taken.size,
+      maxChars: cfg.candidateGistChars ?? 28,
+      // [localpatch:review-pick] 「好」「晚安」「明天」不是一件事，别摆给她挑
+      minChars: cfg.candidateMinChars ?? 6,
+    }).filter((c) => c.id && !taken.has(String(c.id)));
+    const out = renderReviewCandidates(pool, { maxItems: limit, now: ts });
+    if (out.empty) return empty('nothing');
+    const text = `【今天还可以留的】${out.items.length} 条（挑中的用 review_write 的 memberIds 回传；不挑也行，原文不会删）\n${out.text}`;
+    return { text, items: out.items, chars: text.length, empty: false, reason: '' };
+  }
+
+  return { load, save, write, open, anchors, candidates, docs, file: fileOf, dirOf };
 }
