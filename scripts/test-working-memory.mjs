@@ -1,0 +1,86 @@
+// [localpatch:working-memory] 工作台：临时状态不落长期库，过期即弃。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  DEFAULT_WORKING_CONFIG, WORKING_KINDS, normalizeWorkingConfig, normalizeWorkingItem,
+  pruneWorkingItems, collapseWorkingByKind, selectWorkingForInjection,
+} from '../src/working-memory.js';
+
+const H = 3_600_000;
+const NOW = Date.parse('2026-12-10T20:00:00+08:00');
+const ON = { enabled: true };
+
+test('默认关：关着什么都不注入（灰度纪律）', () => {
+  assert.equal(DEFAULT_WORKING_CONFIG.enabled, false);
+  const r = selectWorkingForInjection([{ kind: 'topic', text: '在聊边界', at: NOW }]);
+  assert.equal(r.text, '');
+  assert.equal(r.items.length, 0);
+});
+
+test('规整：空文本拒绝；未知 kind 归 topic；默认 TTL 36 小时', () => {
+  assert.equal(normalizeWorkingItem({ text: '  ' }, { now: NOW }).reason, 'empty');
+  const ok = normalizeWorkingItem({ text: '他在说修电脑', at: NOW }, { now: NOW });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.item.kind, 'topic', '未知/缺省 kind → topic');
+  assert.equal(ok.item.expiresAt, NOW + 36 * H, '默认 36 小时过期');
+  const unsaid = normalizeWorkingItem({ kind: 'unsaid', text: '那句没说出口', ttlHours: 6, at: NOW }, { now: NOW });
+  assert.equal(unsaid.item.expiresAt, NOW + 6 * H, '可按条指定 TTL');
+});
+
+test('过期即弃：不归档、不留底；超量丢最旧', () => {
+  const items = [
+    { id: 'a', kind: 'topic', text: '新鲜的', at: NOW - H, expiresAt: NOW + 10 * H },
+    { id: 'b', kind: 'topic', text: '过期的', at: NOW - 40 * H, expiresAt: NOW - 1 },
+  ];
+  const { kept, dropped } = pruneWorkingItems(items, { now: NOW });
+  assert.deepEqual(kept.map((x) => x.id), ['a'], '过期的被丢弃');
+  assert.deepEqual(dropped, [{ id: 'b', reason: 'expired' }], '丢弃要能说清为什么');
+  // 超量
+  const many = Array.from({ length: 5 }, (_, i) => ({ id: `m${i}`, kind: 'topic', text: 't', at: NOW - i * H, expiresAt: NOW + H }));
+  const cap = pruneWorkingItems(many, { now: NOW, config: { maxItems: 3 } });
+  assert.equal(cap.kept.length, 3);
+  assert.deepEqual(cap.dropped.map((d) => d.reason), ['over-cap', 'over-cap']);
+});
+
+test('同类覆盖：「在聊什么」只留最新，不攒一串过期话题', () => {
+  const items = [
+    { id: 'old', kind: 'topic', text: '刚才在聊修电脑', at: NOW - 3 * H },
+    { id: 'new', kind: 'topic', text: '现在在聊边界', at: NOW - H },
+    { id: 'u', kind: 'unsaid', text: '没说出口', at: NOW - 2 * H },
+  ];
+  const out = collapseWorkingByKind(items);
+  assert.equal(out.filter((x) => x.kind === 'topic').length, 1, '同类只留一条');
+  assert.equal(out.find((x) => x.kind === 'topic').text, '现在在聊边界', '留最新的');
+  assert.equal(out.length, 2);
+});
+
+test('注入：按种类优先级排序（在聊什么 > 没说出口 > 待接 > 情绪），受预算', () => {
+  const items = [
+    { id: 'm', kind: 'mood', text: '有点累', at: NOW - H },
+    { id: 'u', kind: 'unsaid', text: '那句没说出口', at: NOW - H },
+    { id: 't', kind: 'topic', text: '在聊边界', at: NOW - H },
+  ];
+  const r = selectWorkingForInjection(items, { now: NOW, config: ON });
+  const order = r.items.map((x) => x.kind);
+  assert.deepEqual(order, ['topic', 'unsaid', 'mood'], '按优先级排');
+  assert.match(r.text, /^· 在聊什么：在聊边界/, '第一行是当前话题');
+  assert.equal(r.block, 'working', '归独立预算档，不抢 misc');
+  // 预算不足时截断（maxChars 下限是 100，所以用长文本撑满）
+  const longItems = [
+    { id: 't', kind: 'topic', text: 'X'.repeat(60), at: NOW },
+    { id: 'u', kind: 'unsaid', text: 'Y'.repeat(60), at: NOW },
+  ];
+  const tiny = selectWorkingForInjection(longItems, { now: NOW, config: { ...ON, maxChars: 100 } });
+  assert.ok(tiny.chars <= 100, `预算内（${tiny.chars}）`);
+  assert.equal(tiny.items.length, 1, '只放得下一条');
+  assert.ok(tiny.dropped.length >= 1, '超预算的记 dropped');
+});
+
+test('工作台不产出任何 W/分层字段：它就是「不是记忆」', () => {
+  const it = normalizeWorkingItem({ text: '临时', at: NOW }, { now: NOW }).item;
+  for (const k of ['weight', 'stage', 'confidence', 'eValencePos', 'eValenceNeg', 'clarity']) {
+    assert.equal(k in it, false, `工作台条目不该有 ${k}（那是记忆的字段）`);
+  }
+  assert.ok('expiresAt' in it, '它有 expiresAt —— 过期即弃，而不是衰减');
+  assert.ok(WORKING_KINDS.topic && WORKING_KINDS.unsaid && WORKING_KINDS.mood && WORKING_KINDS.pending);
+});

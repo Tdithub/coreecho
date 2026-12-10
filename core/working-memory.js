@@ -1,0 +1,146 @@
+// [localpatch:working-memory] 工作台（2026-12-10 用户提的第 ② 条）
+//
+// 她原话：「临时状态别往长期库里塞。今天在聊什么、哪句没说出口，过两天就没用了，留着只会脏。」
+//
+// 与记忆的分界（这是本模块存在的唯一理由）：
+//   记忆 card     W / 分层 / 衰减 / 可检索 / 可归档 —— 长期，值得回头翻
+//   工作台        **无 W、不分层、不衰减、过期即弃** —— 只服务于「此刻在干嘛」
+//
+// 所以工作台里的东西**绝不写进 memory-card**：
+//   今天在聊什么 → 过期就没意义
+//   哪句没说出口 → 是当下的犹豫，不是长期事实
+//   临时情绪     → 过去了就过去
+// 把它们塞进卡里只会稀释真记忆，还会被检索当成「发生过的事」。
+//
+// 纯函数零 IO：条目存哪（内存 / state 文件）由宿主决定。
+
+export const WORKING_MEMORY_VERSION = 1;
+
+/** 工作台条目种类——决定注入优先级与默认 TTL。 */
+export const WORKING_KINDS = Object.freeze({
+  topic: '在聊什么',      // 当前话题，最短命
+  unsaid: '没说出口的',   // 当下犹豫，过了这阵就没意义
+  mood: '临时情绪',      // 此刻感受
+  pending: '待接的话头',  // 答应过/想接着说的
+});
+
+export const DEFAULT_WORKING_CONFIG = Object.freeze({
+  enabled: false,          // 灰度纪律：默认关
+  ttlHours: 36,            // 默认过期时间（超过就丢，不进归档）
+  maxItems: 30,            // 条数上限（超了丢最旧的）
+  maxChars: 600,           // 注入预算
+  maxItemsInjected: 8,     // 一次最多注入几条
+  budgetBlock: 'working',  // 归 prompt-budget 的哪一档
+});
+
+const clampInt = (v, fb, lo, hi) => {
+  const n = Math.floor(Number(v));
+  return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fb;
+};
+
+export function normalizeWorkingConfig(input) {
+  const d = DEFAULT_WORKING_CONFIG;
+  const raw = (input && typeof input === 'object' && !Array.isArray(input)) ? input : {};
+  return {
+    enabled: raw.enabled === true,
+    ttlHours: Math.max(1, Number(raw.ttlHours) || d.ttlHours),
+    maxItems: clampInt(raw.maxItems, d.maxItems, 1, 200),
+    maxChars: clampInt(raw.maxChars, d.maxChars, 100, 4000),
+    maxItemsInjected: clampInt(raw.maxItemsInjected, d.maxItemsInjected, 1, 40),
+    budgetBlock: typeof raw.budgetBlock === 'string' ? raw.budgetBlock.slice(0, 24) : d.budgetBlock,
+  };
+}
+
+/**
+ * 规整一条工作台条目。
+ * @returns {{ ok, item, reason }}
+ */
+export function normalizeWorkingItem(input, { now = Date.now(), config = {} } = {}) {
+  const cfg = normalizeWorkingConfig(config);
+  const src = input && typeof input === 'object' ? input : {};
+  const text = String(src.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  if (!text) return { ok: false, item: null, reason: 'empty' };
+  const kind = Object.prototype.hasOwnProperty.call(WORKING_KINDS, src.kind) ? src.kind : 'topic';
+  const at = Number(src.at) > 0 ? Number(src.at) : now;
+  const ttl = Number(src.ttlHours) > 0 ? Number(src.ttlHours) : cfg.ttlHours;
+  return {
+    ok: true,
+    reason: '',
+    item: {
+      id: String(src.id ?? `wk_${at}_${Math.random().toString(36).slice(2, 8)}`).slice(0, 48),
+      kind,
+      text,
+      at,
+      expiresAt: at + ttl * 3_600_000,
+      meta: (src.meta && typeof src.meta === 'object') ? src.meta : {},
+    },
+  };
+}
+
+/**
+ * 清一遍工作台：过期即弃（不归档、不留底），超量丢最旧。
+ * @returns {{ kept: Array, dropped: Array<{id, reason}> }}
+ */
+export function pruneWorkingItems(items = [], { now = Date.now(), config = {} } = {}) {
+  const cfg = normalizeWorkingConfig(config);
+  const list = (Array.isArray(items) ? items : []).filter((x) => x && typeof x === 'object');
+  const kept = [];
+  const dropped = [];
+  for (const item of list) {
+    const exp = Number(item.expiresAt) || 0;
+    if (exp > 0 && exp <= now) { dropped.push({ id: String(item.id ?? ''), reason: 'expired' }); continue; }
+    kept.push(item);
+  }
+  kept.sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0)); // 新的在前
+  while (kept.length > cfg.maxItems) {
+    const gone = kept.pop();
+    dropped.push({ id: String(gone?.id ?? ''), reason: 'over-cap' });
+  }
+  return { kept, dropped };
+}
+
+/**
+ * 同类覆盖：同一个 kind 只保留最新一条（「在聊什么」本来就只有一件事）。
+ * 为什么：不这么做会攒出一串过期话题，正是她说的「留着只会脏」。
+ */
+export function collapseWorkingByKind(items = []) {
+  const latest = new Map();
+  for (const it of Array.isArray(items) ? items : []) {
+    if (!it) continue;
+    const k = String(it.kind ?? 'topic');
+    const prev = latest.get(k);
+    if (!prev || (Number(it.at) || 0) >= (Number(prev.at) || 0)) latest.set(k, it);
+  }
+  return [...latest.values()].sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
+}
+
+/**
+ * 选本轮注入的工作台条目（受预算）。
+ * 优先级：在聊什么 > 没说出口的 > 待接的话头 > 临时情绪
+ * @returns {{ text, items, chars, dropped, block }}
+ */
+export function selectWorkingForInjection(items = [], { now = Date.now(), config = {} } = {}) {
+  const cfg = normalizeWorkingConfig(config);
+  if (!cfg.enabled) return { text: '', items: [], chars: 0, dropped: [], block: cfg.budgetBlock };
+  const { kept } = pruneWorkingItems(items, { now, config: cfg });
+  const collapsed = collapseWorkingByKind(kept);
+  const order = { topic: 0, unsaid: 1, pending: 2, mood: 3 };
+  collapsed.sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9));
+  const picked = [];
+  let used = 0;
+  for (const it of collapsed) {
+    if (picked.length >= cfg.maxItemsInjected) break;
+    const line = `· ${WORKING_KINDS[it.kind] ?? '此刻'}：${it.text}`;
+    if (used + line.length + 1 > cfg.maxChars) break;
+    picked.push({ ...it, line });
+    used += line.length + 1;
+  }
+  if (!picked.length) return { text: '', items: [], chars: 0, dropped: [], block: cfg.budgetBlock };
+  return {
+    text: picked.map((p) => p.line).join('\n'),
+    items: picked,
+    chars: used,
+    dropped: collapsed.slice(picked.length).map((x) => ({ id: String(x.id ?? ''), reason: 'budget' })),
+    block: cfg.budgetBlock,
+  };
+}

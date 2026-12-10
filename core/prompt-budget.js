@@ -37,6 +37,8 @@ export const DEFAULT_PROMPT_BLOCKS = Object.freeze({
   //   单独一档，不和日签/房间/此刻挤同一个 misc——否则谁先收集谁占，
   //   她的整理会随机挤掉别的块（或反过来被挤掉）。
   review: { weight: 0.12, min: 200, max: 1200 },
+  // [localpatch:working-memory] 工作台：此刻在聊什么 / 没说出口的（过期即弃，不是记忆）
+  working: { weight: 0.08, min: 100, max: 600 },
   // 工具/表情/等待等操作性说明
   tools: { weight: 0.10, min: 0, max: 1500 },
   // 其它零散块（日签、房间、此刻…）合起来算一档

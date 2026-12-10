@@ -226,6 +226,8 @@ const tests = [
   'cases-index-check.mjs',
   // [localpatch:rev-merge-driver] rev 冲突消解驱动：只消解仅差 rev 的冲突。
   // [localpatch:her-voice] 给她看的文本标准：禁止机器量/需求文档腔漏进注入。
+  // [localpatch:working-memory] 工作台：临时状态不落长期库（过期即弃）。
+  'test-working-memory.mjs',
   'test-her-voice.mjs',
   'test-rev-merge-driver.mjs',
   'test-text-repair.mjs',
