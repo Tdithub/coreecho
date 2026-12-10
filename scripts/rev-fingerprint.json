@@ -1,6 +1,6 @@
 {
   "rev": "20261211-v22",
-  "at": "2026-12-10T09:20:48.458Z",
+  "at": "2026-12-10T14:06:33.708Z",
   "files": [
     {
       "file": "core/affect.js",
@@ -20,7 +20,7 @@
     },
     {
       "file": "core/index.js",
-      "hash": "3f553e5a6a727117"
+      "hash": "2d3156c5bd8142f2"
     },
     {
       "file": "core/liking.js",
@@ -28,7 +28,7 @@
     },
     {
       "file": "core/memory-card.js",
-      "hash": "ae8a004d7f8ec3f6"
+      "hash": "8842dcd865d9fbd2"
     },
     {
       "file": "core/memory-consolidation.js",
@@ -72,7 +72,7 @@
     },
     {
       "file": "core/prompt-budget.js",
-      "hash": "cbffee23863c9b22"
+      "hash": "f3d18e9a9d35ce75"
     },
     {
       "file": "core/recall-purpose.js",

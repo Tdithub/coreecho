@@ -229,7 +229,14 @@ export const PROMPT_BUDGET_ALERT = Object.freeze({
  *   line 例：`total=11510/12000 persona=26.1% recent=610 review=118`
  *   violations 例：['total 11510>12000', 'persona 31.0%>30%']
  */
-export function promptBudgetDigest(result, { alert = PROMPT_BUDGET_ALERT, now = Date.now() } = {}) {
+export function promptBudgetDigest(result, { alert = PROMPT_BUDGET_ALERT, enabled, now = Date.now() } = {}) {
+  // [2026-12-10 追加] 开关感知：预算没开的时候，这些数字「是真的但没人执行」——
+  //   真机实测：config.json 没有 promptBudget 段，唤醒侧又 personaOnly 提前 return，
+  //   人格段根本没进过 applyPromptBudget，于是「persona 3860>3000」长期红着却没意义。
+  //   和 stageDigest 一样：没在跑就直说 disabled，不制造假红。
+  if (enabled === false) {
+    return { line: '[prompt] disabled（promptBudget.enabled 不是 true，预算没在跑——下面的数只反映当前拼装，不做判定）', violations: [], over: false };
+  }
   const a = (result && result.allocations && typeof result.allocations === 'object') ? result.allocations : {};
   const cfg = { ...PROMPT_BUDGET_ALERT, ...(alert && typeof alert === 'object' ? alert : {}) };
   const used = Number(result?.used) || 0;
@@ -260,8 +267,15 @@ export function promptBudgetDigest(result, { alert = PROMPT_BUDGET_ALERT, now = 
  * @param {boolean} over promptBudgetDigest().over
  * @returns {{ log:boolean, reason:string }}
  */
-export function shouldLogPromptBudget(turnNo, over, { sampleEvery = 20 } = {}) {
+export function shouldLogPromptBudget(turnNo, over, { sampleEvery = 20, changed = false, first = false } = {}) {
+  // 四种触发（2026-12-10 与 PC 端口径对齐）：
+  //   ① 超阈值      → 立刻打（出事要第一时间看见）
+  //   ② 有变化      → 立刻打（分层/预算真正动过的那一轮最有信息量）
+  //   ③ 启动首轮    → 打一条基线（否则采样间隔内永远没数据）
+  //   ④ 其余        → 每 sampleEvery 轮打一行（默认 20）
   if (over) return { log: true, reason: 'over-threshold' };
+  if (first) return { log: true, reason: 'first-baseline' };
+  if (changed) return { log: true, reason: 'changed' };
   const n = Math.max(0, Math.floor(Number(turnNo) || 0));
   const every = Math.max(1, Math.floor(Number(sampleEvery) || 20));
   return n > 0 && n % every === 0 ? { log: true, reason: 'sample' } : { log: false, reason: 'skip' };

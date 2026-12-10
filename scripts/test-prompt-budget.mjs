@@ -131,7 +131,22 @@ test('promptBudgetDigest：真机数字不误报；超限才列违规', async ()
   assert.ok(bad.violations.some((v) => v.includes('recent 100<500')));
 });
 
-test('shouldLogPromptBudget：超阈值立刻打，否则采样（默认每 20 轮）', async () => {
+test('promptBudgetDigest：预算没开时自报 disabled，不制造假红', async () => {
+  const m = await import('../src/prompt-budget.js');
+  // 真机实况：config.json 没 promptBudget 段、唤醒侧 personaOnly 提前 return →
+  // 人格段从没进过 applyPromptBudget，于是「persona 3860>3000」长期红却没意义
+  const real = { allocations: { persona: 3860, recent: 0 }, used: 3860, totalChars: 14000 };
+  const off = m.promptBudgetDigest(real, { enabled: false });
+  assert.deepEqual(off.violations, [], '没在跑就不判定');
+  assert.equal(off.over, false);
+  assert.match(off.line, /disabled/);
+  // 开着时同样的数字才是真违规
+  const on = m.promptBudgetDigest(real, { enabled: true });
+  assert.equal(on.over, true);
+  assert.ok(on.violations.some((v) => v.includes('persona 3860>3000')));
+});
+
+test('shouldLogPromptBudget：超阈值 / 首轮基线 / 有变化 / 采样，四种触发', async () => {
   const m = await import('../src/prompt-budget.js');
   assert.equal(m.shouldLogPromptBudget(1, false).log, false, '普通轮次静默');
   assert.equal(m.shouldLogPromptBudget(20, false).log, true, '采样轮打一行');
@@ -140,4 +155,7 @@ test('shouldLogPromptBudget：超阈值立刻打，否则采样（默认每 20 �
   assert.equal(m.shouldLogPromptBudget(3, true).reason, 'over-threshold');
   assert.equal(m.shouldLogPromptBudget(20, false, { sampleEvery: 5 }).log, true, '采样间隔可调');
   assert.equal(m.shouldLogPromptBudget(7, false, { sampleEvery: 5 }).log, false);
+  // 2026-12-10 追加两种触发（与 PC 端口径对齐）
+  assert.equal(m.shouldLogPromptBudget(1, false, { first: true }).reason, 'first-baseline', '启动首轮给基线');
+  assert.equal(m.shouldLogPromptBudget(5, false, { changed: true }).reason, 'changed', '真有升降/变化立刻打');
 });

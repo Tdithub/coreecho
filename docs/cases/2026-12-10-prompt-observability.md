@@ -245,3 +245,63 @@ test-digest-wiring +8（T7 接线 5：缺时间点不计 / immediate 不误报 /
   core 返回值带 proposed / stage 关着说 disabled）
 审计 core 210/210 · golden-wake 6 场景逐字一致 · rev v22（core 指纹已重建）
 ```
+
+## 十一、真机开关真相（2026-12-10 17:45 PC 端核对）
+
+PC 端重启后核对真机 `config.json`，发现两件比「数字不好看」更要紧的事：
+
+### ① 分层（stage）在真机上是关的
+
+```text
+config.json 里没有 memory 段；记忆卡文件里也没有 config 键
+→ normalizeMemoryCardConfig({}) → DEFAULT_STAGE_CONFIG.enabled = false
+→ refreshMemoryStages 走早退：{ changed:0, promoted:0, proposed:0, demoted:0, enabled:false }
+
+所以之前看到的 promoted=0 demoted=0 不是「分层很稳」，是**分层根本没跑**。
+卡里那 79 条 long 是 stageOf 对老记录按 W 的**推断值**，不是本轮结算出来的。
+```
+
+**T9 的判据在这种状态下没有意义**——这也是 `stageDigest` 关着时要输出
+`[stage] disabled（stage.enabled 不是 true，分层没在跑）` 而不是 0/0/0 的原因。
+
+### ② 预算（promptBudget）段也不存在
+
+```text
+config.json 没有 promptBudget 段 → 预算表默认关
+且唤醒侧 bridge.js 的 personaOnly 提前 return → 人格段从没进过 applyPromptBudget
+
+于是「persona 3860>3000」是**真的但没人执行**：
+数字对、判据对，只是这条判据现在不生效。
+```
+
+### 处置：让 digest 自己知道开关，而不是在文档里写「已知项」
+
+```text
+promptBudgetDigest(result, { enabled })
+  enabled === false → 输出 `[prompt] disabled（预算没在跑——下面的数只反映当前拼装，不做判定）`
+                      violations 为空、over=false
+  enabled === true  → 照常判三条硬判据
+
+与 stageDigest 的 disabled 分支同一口径：
+**没在跑就直说，不制造假红**——假红会让「红」失去意义（PITFALLS 里审计那一条同源）。
+```
+
+### 采样触发补齐为四种（与 PC 端 e825c9c 对齐）
+
+```text
+① 超阈值      → 立刻打
+② 有变化      → 立刻打（真有升降/预算变动的那一轮信息量最大）
+③ 启动首轮    → 打一条基线（否则采样间隔内永远没数据）
+④ 其余        → 每 sampleEvery 轮（默认 20）
+```
+
+### 验收前置：两个开关必须先在真机打开
+
+```text
+要验 T9：config.json 加 memory: { stage: { enabled: true } }
+         （先接观测已就绪：stageDigest 会自己报 disabled/promoted/demoted）
+要验 T1：config.json 加 promptBudget: { enabled: true, totalChars: 12000~14000 }
+         并确认唤醒侧不再因 personaOnly 提前 return 而绕开预算
+```
+
+在这两个开关打开之前，T1/T9 的「违规」都应视为**未启用**，不进回归判断。
