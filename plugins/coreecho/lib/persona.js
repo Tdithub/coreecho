@@ -12,7 +12,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { activePersonaFile } from '../../../src/character-persona.js?rev=20261211-v22';
+import { activePersonaFile } from '../../../src/character-persona.js?rev=20261211-v25';
 import { DEFAULT_PERSONA_FILE, QQBOT_ROOT, QQ_PERSONA_DIR } from './paths.js';
 import { readUnified } from './store.js';
 

@@ -16,12 +16,12 @@ import path from 'node:path';
 import { BACKUP_DIR, QQ_CONFIG, QQ_STATE_DIR, STATE_DIR, maskPath } from './paths.js';
 import {
   activeMemoryPaths, activePlatformStateDir,
-} from '../../../src/character-persona.js?rev=20261211-v22';
+} from '../../../src/character-persona.js?rev=20261211-v25';
 // [localpatch:self-model] 伙伴「自我」shadow：tick 里算一份（只算不注入），落观测行看「她对自己的认知」。
-import { buildSelfModel } from '../../../src/self-model.js?rev=20261211-v22';
+import { buildSelfModel } from '../../../src/self-model.js?rev=20261211-v25';
 // [localpatch:review-schema] 她的整理稿并进「稳定认知」再预生成 prompt（交接单 §3，路线 D）
-import { withReviewSchemas } from '../../../src/review-schema.js?rev=20261211-v22';
-import { REVIEW_STORE_FILE } from '../../../src/bridge/review-store.js?rev=20261211-v22';
+import { withReviewSchemas } from '../../../src/review-schema.js?rev=20261211-v25';
+import { REVIEW_STORE_FILE } from '../../../src/bridge/review-store.js?rev=20261211-v25';
 import { backupFile, listBackups, readJson, readUnified, writeJsonAtomic, writeTextAtomic } from './store.js';
 import {
   DEFAULT_MEMORY_CARD_CONFIG, addManualMemory, addMemoryRecord, archiveDecayedToFull, clearFirstMeeting,
@@ -29,21 +29,21 @@ import {
   markOwnerNotified, memoryCardStatus, mergeMemories, normalizeMemoryCardConfig,
   readAllFullRecords, recallFullMemory, refreshInitialState, renderFullMemoryCard, renderMemoryCard,
   saveFullMemoryCard, saveMemoryCardOutputs, shouldNotifyOwner,
-} from '../../../core/index.js?rev=20261211-v22';
-import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.js?rev=20261211-v22';
-import { readMoodValence } from '../../../core/index.js?rev=20261211-v22';
-import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261211-v22';
-import { mineUserEntries } from '../../../src/user-model-miner.js?rev=20261211-v22';
-import { diaryImpulse, diaryPromptHint } from '../../../src/diary.js?rev=20261211-v22';
-import { emergencyState } from '../../../src/emergency-switch.js?rev=20261211-v22';
-import { recentDegradations } from '../../../src/degradation-log.js?rev=20261211-v22';
-import { orchestrateMemory, securityRecordFilter, tierRecordFilter } from '../../../src/memory-orchestration.js?rev=20261211-v22';
+} from '../../../core/index.js?rev=20261211-v25';
+import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.js?rev=20261211-v25';
+import { readMoodValence } from '../../../core/index.js?rev=20261211-v25';
+import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261211-v25';
+import { mineUserEntries } from '../../../src/user-model-miner.js?rev=20261211-v25';
+import { diaryImpulse, diaryPromptHint } from '../../../src/diary.js?rev=20261211-v25';
+import { emergencyState } from '../../../src/emergency-switch.js?rev=20261211-v25';
+import { recentDegradations } from '../../../src/degradation-log.js?rev=20261211-v25';
+import { orchestrateMemory, securityRecordFilter, tierRecordFilter } from '../../../src/memory-orchestration.js?rev=20261211-v25';
 // [localpatch:memory-stage-keep] 记忆自主权（keep / letGo）与分层盘点：一律走 core/index.js 门面
 // （直连 src/memory-*.js 会被 test-core-rev-sync 判为跨层裸 import）。
-import { keepMemoryRecord, letGoMemoryRecord, postponeDemotion } from '../../../core/index.js?rev=20261211-v22';
+import { keepMemoryRecord, letGoMemoryRecord, postponeDemotion } from '../../../core/index.js?rev=20261211-v25';
 // [localpatch:memory-correction] 第四支笔：纠正（保留原文 + 记正确说法 + 降可信度）
-import { correctMemoryRecord, listMemoryCorrections } from '../../../core/index.js?rev=20261211-v22';
-import { stageInventory, stageOf, pendingDemotions } from '../../../core/index.js?rev=20261211-v22';
+import { correctMemoryRecord, listMemoryCorrections } from '../../../core/index.js?rev=20261211-v25';
+import { stageInventory, stageOf, pendingDemotions, stageDigest } from '../../../core/index.js?rev=20261211-v25';
 import { createCoreRuntime } from '../../../runtime/index.js';
 import { DSH_HOME } from './paths.js';
 
@@ -1308,6 +1308,8 @@ export function startMemoryCardTimer({ log = () => {}, callBridge, onIngested } 
   // 内容只写条数/占比，不进卡、不额外读文件。
   const QUIET_HEARTBEAT_MS = 30 * 60 * 1000;
   let lastQuietLogAt = 0;
+  // [localpatch:t9-observability] 分层抖动的采样节拍（超阈值的那一轮不受它约束）。
+  let stageTicks = 0;
   const tick = async () => {
     if (stopped) return;
     try {
@@ -1336,6 +1338,22 @@ export function startMemoryCardTimer({ log = () => {}, callBridge, onIngested } 
       // 默认（selectiveEncoding 关）永远不出现。以前这类丢弃完全静默，用户只能猜「为什么这句没进记忆」。
       if (result.skippedLowSalience > 0) {
         log(`记忆卡跳过低显著性：${result.skippedLowSalience} 条（salience 低于 selectiveEncoding.theta=${result.selectiveEncodingTheta ?? '?'}）`);
+      }
+      // [localpatch:t9-observability] 分层抖动观测（T9 的数据源）。判据全在 core 的 stageDigest：
+      //   超阈值（promoted>10% / demoted>20%）立刻一行；平时每 20 轮维护采样一行——
+      //   纯静默会让「升降抖没抖」永远没有基线，跟 T1 那条同一个道理。
+      //   records 用本轮落盘后的条数，和 core 里 promoted/records 的除数是同一个分母。
+      //   真机补丁（2026-12-10 17:42）：维护大多是「无变化」，纯按 20 轮采样 = 启动后 20 分钟才出第一行，
+      //   验收窗口里等于还是没有数据。改成「启动后第一轮给一条基线 + 有升降立刻打 + 其余每 20 轮」。
+      try {
+        stageTicks += 1;
+        const digest = stageDigest(result.stage, { records: (result.card?.records || []).length });
+        const moved = result.stage?.changed === true
+          || Number(result.stage?.promoted) > 0
+          || Number(result.stage?.demoted) > 0;
+        if (digest.over || moved || stageTicks === 1 || stageTicks % 20 === 0) log(digest.line);
+      } catch (e) {
+        log(`分层观测失败：${e?.message ?? e}`);
       }
       // [localpatch:sleep-product-injection] 睡眠巩固以前没有任何出口，跑没跑只能翻卡文件；
       // 真跑过的那一次单独记一行，方便回看「今晚有没有整理记忆、重放了几条」。

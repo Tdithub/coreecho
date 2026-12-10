@@ -20,7 +20,7 @@
  */
 import fsBase from 'node:fs';
 import pathBase from 'node:path';
-import { selfMemory } from '../../../core/index.js?rev=20261211-v22';
+import { selfMemory } from '../../../core/index.js?rev=20261211-v25';
 
 export const ROOM_TIDY_VERSION = 1;
 

@@ -177,7 +177,7 @@ import { createReviewStore } from './bridge/review-store.js?rev=20261211-v22';
 // [localpatch:wake-canonical-name] 2026-12-10：调用点改用正名 decideWakeRhythm。
 // 别名 decideAttendEnforcement 仍在 core/wake-rhythm.js 保留（旧名兼容），
 // 但这里用正名——之前 grep 「decideWakeRhythm」0 命中，让人误以为它没接上。
-import { computeAttendScore, decideWakeRhythm, normalizeAttendGate, judgeRest } from './attend-gate.js?rev=20261211-v22';
+import { computeAttendScore, decideWakeRhythm, normalizeAttendGate, judgeRest, restDigest } from './attend-gate.js?rev=20261211-v22';
 // 废弃配置只告警一次（每次启动归零），避免每条唤醒都刷日志。
 let attendDeprecationWarned = false;
 // [localpatch:wake-rhythm] 旧键 socialV2.attendGate 的迁移提示，只喊一次。
@@ -9115,6 +9115,23 @@ async function describeImageForModel(buffer, mimeType) {
     });
   }
 
+  // [localpatch:t7-observability] T7 的数据源：收尾→安静这段耗时（判据在 core 的 restDigest，
+  //   这里不重写任何阈值）。「真的安静下来」= 有限潜水定时器真的挂上了；同一个 closure 只记一次
+  //   （续期/重挂不重复刷行）。返回 null 表示这条没法算，调用方不用猜。
+  function restLineForV2(st, now = Date.now()) {
+    const closedAt = Number(st?.closure?.at) || 0;
+    if (!closedAt) return null;
+    if (Number(st?.restLoggedAt) === closedAt) return null;
+    const r = preSleepRestV2(st);
+    const digest = restDigest({
+      closedAt,
+      restedAt: Number(now) || Date.now(),
+      observeMs: r?.canRest === true ? 0 : Math.max(0, Number(r?.observeMs) || 0),
+      rejectedStreak: Number(st?.rejectedStreak) || 0,
+    });
+    return { line: digest.line, violations: digest.violations, over: digest.over, closedAt };
+  }
+
   function preSleepWaitBlockedV2(st) {
     if (!st) return false;
     const w = cfg.socialV2?.wake ?? {};
@@ -14900,6 +14917,16 @@ const askWaiters = new Map(); // key -> { qq, at }
     // Node setTimeout 超过 2^31-1ms 会按 1ms 触发；远未来定时器先等一小段后重新续期，
     // 而不是提前唤醒。这里刻意用 100 秒级的小步长（而不是 24 天的上限）：
     // 每次续期都会用 Date.now() 重新算剩余时间，系统时钟被校正/跳变时能很快纠正过来。
+    // [localpatch:t7-observability] 「她真的安静下来了」= 本轮潜水定时器挂上这一刻。
+    //   落点在这里、不在下面任何一条分支里：真机收尾后冷却 20 分钟（1.2M ms）> 100 秒步长，
+    //   只挂远未来续期分支——第一版落在「有限分支」末尾，结果真机一行都不出（2026-12-10 实测）。
+    //   续期每一百秒都会重新走到这里，靠 st.restLoggedAt 去重，同一次收尾只记一行；
+    //   没有收尾记录（没跟她说过回头见）的会话天然不产生这一行（restDigest 会说缺时间点）。
+    const restLine = restLineForV2(st);
+    if (restLine) {
+      st.restLoggedAt = restLine.closedAt;
+      log(`[rest] ${key} ${restLine.line}`);
+    }
     const MAX_TIMEOUT_MS = 100009;
     if (delay > MAX_TIMEOUT_MS) {
       st.sleepTimer = setTimeout(() => {

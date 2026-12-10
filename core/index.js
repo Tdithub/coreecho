@@ -20,66 +20,66 @@
 //      所以所有 specifier 都带同一个 rev，见 scripts/test-core-boundary.mjs §6。
 //   3. 不返回裸 record 数组给插件：插件拿 snapshot（冻结副本），写句柄只留在宿主。
 
-const REV = '20261211-v22';
+const REV = '20261211-v25';
 
-import * as memoryCard from './memory-card.js?rev=20261211-v22';
-import * as weightEffects from './weight-effects.js?rev=20261211-v22';
-import * as forgettingCurve from './forgetting-curve.js?rev=20261211-v22';
-import * as memoryConsolidation from './memory-consolidation.js?rev=20261211-v22';
-import * as affect from './affect.js?rev=20261211-v22';
-import * as moodValence from './mood-valence.js?rev=20261211-v22';
-import * as liking from './liking.js?rev=20261211-v22';
-import * as recallSampling from './recall-sampling.js?rev=20261211-v22';
-import * as recallRerank from './recall-rerank.js?rev=20261211-v22';
-import * as predictAffect from './predict-affect.js?rev=20261211-v22';
-import * as vectorMemory from './vector-memory.js?rev=20261211-v22';
-import * as spontaneity from './spontaneity.js?rev=20261211-v22';
-import * as associativeNetwork from './associative-network.js?rev=20261211-v22';
-import * as schema from './schema.js?rev=20261211-v22';
-import * as metacognition from './metacognition.js?rev=20261211-v22';
-import * as coreTerminal from './core-terminal.js?rev=20261211-v22';
-import * as memoryRoute from './memory-route.js?rev=20261211-v22';
+import * as memoryCard from './memory-card.js?rev=20261211-v25';
+import * as weightEffects from './weight-effects.js?rev=20261211-v25';
+import * as forgettingCurve from './forgetting-curve.js?rev=20261211-v25';
+import * as memoryConsolidation from './memory-consolidation.js?rev=20261211-v25';
+import * as affect from './affect.js?rev=20261211-v25';
+import * as moodValence from './mood-valence.js?rev=20261211-v25';
+import * as liking from './liking.js?rev=20261211-v25';
+import * as recallSampling from './recall-sampling.js?rev=20261211-v25';
+import * as recallRerank from './recall-rerank.js?rev=20261211-v25';
+import * as predictAffect from './predict-affect.js?rev=20261211-v25';
+import * as vectorMemory from './vector-memory.js?rev=20261211-v25';
+import * as spontaneity from './spontaneity.js?rev=20261211-v25';
+import * as associativeNetwork from './associative-network.js?rev=20261211-v25';
+import * as schema from './schema.js?rev=20261211-v25';
+import * as metacognition from './metacognition.js?rev=20261211-v25';
+import * as coreTerminal from './core-terminal.js?rev=20261211-v25';
+import * as memoryRoute from './memory-route.js?rev=20261211-v25';
 // [localpatch:three-pillars] 设计稿三支柱 + 立场（v50 §意志/情感/知识 + 价值立场）：
 //   recall-purpose = 意志（recall_for 五目的）；mind-model = 三支柱咬合（cognize）；
 //   stance = 价值立场（只调制读取，不改记忆事实）。
-import * as recallPurpose from './recall-purpose.js?rev=20261211-v22';
-import * as mindModel from './mind-model.js?rev=20261211-v22';
-import * as stance from './stance.js?rev=20261211-v22';
+import * as recallPurpose from './recall-purpose.js?rev=20261211-v25';
+import * as mindModel from './mind-model.js?rev=20261211-v25';
+import * as stance from './stance.js?rev=20261211-v25';
 // [localpatch:timeline] 设计稿 §14 时间链/因果链/预测（2026-12-03 补）：prev/next 时间链表 + caused_by 因果链 + predict 推演。
-import * as timeline from './timeline.js?rev=20261211-v22';
+import * as timeline from './timeline.js?rev=20261211-v25';
 // [localpatch:wake-rhythm] 设计稿 §12 唤醒节律（2026-12-06 补）：她该不该自己开口的门规。
 // 从 src/attend-gate.js 上移——判据属于核心，QQ/B站/桌宠只是「喂上下文 + 执行拦」的载体。
-import * as wakeRhythm from './wake-rhythm.js?rev=20261211-v22';
-import * as safeText from './support/safe-text.js?rev=20261211-v22';
-import * as venueGate from './support/venue-gate.js?rev=20261211-v22';
-import * as inboxLock from './support/inbox-lock.js?rev=20261211-v22';
+import * as wakeRhythm from './wake-rhythm.js?rev=20261211-v25';
+import * as safeText from './support/safe-text.js?rev=20261211-v25';
+import * as venueGate from './support/venue-gate.js?rev=20261211-v25';
+import * as inboxLock from './support/inbox-lock.js?rev=20261211-v25';
 // [localpatch:memory-stage] 2026-12-07 记忆分层状态机：感时(staging)→长期(long)→归档，W 与时间线驱动升降。
-import * as memoryStage from './memory-stage.js?rev=20261211-v22';
+import * as memoryStage from './memory-stage.js?rev=20261211-v25';
 // [localpatch:memory-intent] 2026-12-08 记忆操作意图识别：意志反哺的触发端。
-import * as memoryIntent from './memory-intent.js?rev=20261211-v22';
+import * as memoryIntent from './memory-intent.js?rev=20261211-v25';
 // [localpatch:skill-panel] 2026-12-08 技能板块：按场景+能力选技能注入（她把知识用起来的地方）。
-import * as skillPanel from './skill-panel.js?rev=20261211-v22';
+import * as skillPanel from './skill-panel.js?rev=20261211-v25';
 // [localpatch:persona-priority] 2026-12-08 撞车让路顺序（从旧人格卡「芯骨叶」接入）。
-import * as personaPriority from './persona-priority.js?rev=20261211-v22';
+import * as personaPriority from './persona-priority.js?rev=20261211-v25';
 // [localpatch:prompt-budget] 2026-12-08 注入预算分配：每块 weight/min/max，全局算账。
-import * as promptBudget from './prompt-budget.js?rev=20261211-v22';
+import * as promptBudget from './prompt-budget.js?rev=20261211-v25';
 // [localpatch:self-memory] 2026-12-09 她自己写的记忆层登记（日记/自述/房间笔记）。
-import * as selfMemory from './self-memory.js?rev=20261211-v22';
+import * as selfMemory from './self-memory.js?rev=20261211-v25';
 // [localpatch:memory-find] 2026-12-09 她「自己翻」的检索判据。
-import * as memoryFind from './memory-find.js?rev=20261211-v22';
+import * as memoryFind from './memory-find.js?rev=20261211-v25';
 // [localpatch:review-anchor] 2026-12-09 睡前整理 + 锚点：整理稿只以标题注入，正文按需打开。
-import * as reviewAnchor from './review-anchor.js?rev=20261211-v22';
+import * as reviewAnchor from './review-anchor.js?rev=20261211-v25';
 // [localpatch:working-memory] 2026-12-10 工作台：临时状态不落长期库，过期即弃。
-import * as workingMemory from './working-memory.js?rev=20261211-v22';
+import * as workingMemory from './working-memory.js?rev=20261211-v25';
 import * as privacy from './support/privacy.js';
 // [localpatch:review-wiring] 2026-12-02 W3：两个「对话工程」模块从 src/ 实体归位到 core/support/。
 //   判据：设计文稿检索「审阅 / 角色卡 / 连续性 / 压缩 / 自述」= 0 命中 → 属工程支撑而非机制；
 //   且两者纯函数、零 IO、零平台概念，此前以 4333 B / 3788 B 实体住在 src/ 违反 R1（src 只做 shim）。
 //   放在 support/ 而非顶层，是因为机制层不该依赖它们；反过来它们也不许 import 机制层（边界测试 §8a）。
-import * as personaReview from './support/persona-review.js?rev=20261211-v22';
-import * as contextContinuity from './support/context-continuity.js?rev=20261211-v22';
+import * as personaReview from './support/persona-review.js?rev=20261211-v25';
+import * as contextContinuity from './support/context-continuity.js?rev=20261211-v25';
 // [localpatch:text-repair] 2026-12-08 提示词文本修复（去重复/折标点/截断）。
-import * as textRepair from './support/text-repair.js?rev=20261211-v22';
+import * as textRepair from './support/text-repair.js?rev=20261211-v25';
 
 export {
   memoryCard,
@@ -263,7 +263,7 @@ export {
   // [localpatch:purpose-cooled-link] 3g-3：桥接把「被晾」这一轮沉淀成记忆，要走同一条入库口径
   // （去重/情绪/权重全在 addMemoryRecord 里），不能另造一条写卡捷径。
   addMemoryRecord,
-} from './memory-card.js?rev=20261211-v22';
+} from './memory-card.js?rev=20261211-v25';
 
 // memory-stage（机制）：分层状态机。纯函数，写回由 memory-card 的 refreshMemoryStages 做。
 export {
@@ -274,7 +274,7 @@ export {
   // [localpatch:stage-pending-query] 挂起提议查询（只读，不结算）：桥接攒批唤醒跨 tick 取全清单。
   pendingDemotions,
   DEFAULT_STAGE_CONFIG, MEMORY_STAGES,
-} from './memory-stage.js?rev=20261211-v22';
+} from './memory-stage.js?rev=20261211-v25';
 
 // vector-memory（机制）
 export {
@@ -283,7 +283,7 @@ export {
   rankVectorMemories, readVectorIndex, readVectorIndexMeta, recordTextHash, recordsFromBiliEntries,
   recordsFromInboxLines, resolveEmbeddingService, resolveVectorMemoryPaths, renderVectorRecallBlock,
   vectorIndexPaths, writeVectorIndex,
-} from './vector-memory.js?rev=20261211-v22';
+} from './vector-memory.js?rev=20261211-v25';
 
 // mood-valence（机制）
 export {
@@ -292,15 +292,15 @@ export {
   evokedFromRecall, reactivateValence, RHO_V, G_REXP, REACTIVATE_THETA,
   // [localpatch:mood-single-writer] V_cur 的持久化形状：与记忆同存（设计稿 save_state 的口径）
   MOOD_VALENCE_VERSION, emptyMoodValence, normalizeMoodValence, cardMoodValence, applyMoodValence,
-} from './mood-valence.js?rev=20261211-v22';
+} from './mood-valence.js?rev=20261211-v25';
 
 // liking（机制）
-export { likingIndex, netOf, normalizeLikingConfig } from './liking.js?rev=20261211-v22';
+export { likingIndex, netOf, normalizeLikingConfig } from './liking.js?rev=20261211-v25';
 
 // inbox-lock（工程支撑）
-export { inboxGenerations, inboxLockPath, withLock } from './support/inbox-lock.js?rev=20261211-v22';
+export { inboxGenerations, inboxLockPath, withLock } from './support/inbox-lock.js?rev=20261211-v25';
 
 // safe-text（工程支撑）
-export { sliceHead, wellFormed } from './support/safe-text.js?rev=20261211-v22';
+export { sliceHead, wellFormed } from './support/safe-text.js?rev=20261211-v25';
 
 export { REV as CORE_REV };
