@@ -57,11 +57,15 @@ review / skillPanel / notes 全局段        → 已开或已接
 
 ```text
 1 改完 config.json → 重启 DSH 宿主 + 桥接（rev 变了必须重启，PITFALLS #161）
-2 看 plugin.log 应出现：
-    [memory-correction] 已注册 correct_memory / recall_correction（第四支笔）
-    [stage] …               ← 分层第一行（启动首轮基线）
-    [prompt] …              ← 注入体积第一行（启动首轮基线）
-3 若 [stage] 仍打 disabled → 配置没被读到（键路径或没重启），别急着改代码
+2 看两个日志文件（别只盯一个，三行分在两处）：
+    ~/.dsh/surfcore/plugin.log（插件宿主）
+      [memory-correction] 已注册 correct_memory / recall_correction（第四支笔）
+      [stage] …               ← 分层第一行（启动首轮基线）
+    state/bridge.log（桥接进程）
+      [prompt] …              ← 注入体积第一行（启动首轮基线）
+      [rest] …                ← 收尾→安静那一行（要先真收一次尾才会出）
+3 若 [stage] 仍打 disabled → 先查插件壳有没有把 stage 传出来（PITFALLS #178），
+  再查配置键路径/进程是不是旧的；别直接改阈值
 ```
 
 ## 五、跑一天，收这三行
@@ -95,8 +99,8 @@ T7  [rest] closed→rest=…ms observeMs=… rejected=… verdict=immediate|wait
 
 ```text
 □ plugin.log 出现 [stage] 且不是 disabled
-□ plugin.log 出现 [prompt] 且 total、persona 两个数有值
-□ [rest] 至少一条，verdict=immediate
+□ bridge.log 出现 [prompt] 且 total、persona 两个数有值
+□ bridge.log 出现 [rest] 至少一条，verdict=immediate
 □ 三行贴回群里，和判据对照一次
 ```
 
