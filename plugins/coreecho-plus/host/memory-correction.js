@@ -37,11 +37,17 @@ export function registerMemoryCorrection(ctx, { enabled, log, config } = {}) {
     log?.('[memory-correction] 未开启（memoryCard.agency.enabled 不是 true），跳过注册');
     return { registered: 0 };
   }
-  const register = ctx?.registerTool ?? ctx?.register;
-  if (typeof register !== 'function') {
-    log?.('[memory-correction] 宿主没有 registerTool，跳过');
+  // [localpatch:inject-fix] 2026-12-11：以前是 `ctx?.registerTool ?? ctx?.register`——直接摸属性。
+  //   宿主 ctx 是「没声明 inject 就抛」的容器代理，于是每天都在插件日志里
+  //   `[memory-correction] 注册失败： cannot get property "registerTool" without inject`，
+  //   第四支笔从来没真正注册上（keep/letgo 正常，因为它们走 ctx.get('tools')）。
+  //   统一改成容器取服务，和 memory-agency / diary / notes 一个写法（PITFALLS #168：降级可以，静默不行）。
+  const tools = ctx?.get?.('tools');
+  if (!tools || typeof tools.register !== 'function') {
+    log?.('[memory-correction] 未找到 tools 服务，第四支笔未注册');
     return { registered: 0 };
   }
+  const register = (tool) => tools.register(tool);
 
   const run = async (action, payload) => applyMemoryCardAction(action, payload, { config });
 

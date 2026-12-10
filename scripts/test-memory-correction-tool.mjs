@@ -12,10 +12,15 @@ import { registerMemoryCorrection } from '../plugins/coreecho-plus/host/memory-c
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
-/** 假宿主：收集注册出来的工具。 */
+/** 假宿主：收集注册出来的工具。
+ *  契约是 `ctx.get('tools')` + `tools.register(def)`（别用 registerTool：那是容器代理属性，
+ *  没在 inject 里声明就会抛 "cannot get property registerTool without inject"，见 PITFALLS #168）。 */
 function fakeCtx() {
   const tools = new Map();
-  return { tools, registerTool: (def) => tools.set(def.name, def) };
+  return {
+    tools,
+    get: (name) => (name === 'tools' ? { register: (def) => tools.set(def.name, def) } : undefined),
+  };
 }
 
 test('默认不注册（写自己记忆的权限必须显式给）', () => {

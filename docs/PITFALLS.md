@@ -5717,3 +5717,25 @@ JSON 标准不支持注释，文件当场非法；而我是"先落盘、再 pars
   非要在文件里留话，就用真字段 `"_note": "..."`。
 - 改配置一律"内存里改 → `JSON.parse` 自检 → 再落盘"；落盘后**立刻**再 parse 一次。
 - 落盘前备份 `config.json.bak`，坏掉时一条命令能回滚——这次没有备份，只能靠逐行摘注释救回来。
+
+## #177 工具注册要 `ctx.get('tools').register()`，摸 `ctx.registerTool` 会静默注册失败（2026-12-11）
+
+**症状**：插件日志里同一句反复出现 7 次（最新 2026-12-10T15:46:15.730Z）——
+`[memory-correction] 注册失败： cannot get property "registerTool" without inject`。
+`correct_memory` / `recall_correction` 两支笔**从来没注册上**，验收里「第四支笔」一直是空的，
+而日志只在启动时打一行，跑一天也发现不了。
+
+**根因**：宿主给插件的是 Cordis 容器代理，没在 `inject` 里声明的属性**读写都抛**。
+`const register = ctx?.registerTool ?? ctx?.register;` 这一行不是"取不到返回 undefined"，
+而是当场抛错，被外面 try 吞成一行日志。对照组 `plugins/coreecho-plus/host/memory-agency.js`
+用的是正确契约：`const tools = ctx.get('tools')` + `tools.register(def)`。
+
+**规矩**：
+- 插件里注册工具只写 `const tools = ctx?.get?.('tools')`；拿不到就**明确记一行**「未找到 tools 服务，未注册」再返回，别静默成功。
+- 写测试的假宿主也要按同一契约：`get: (name) => name === 'tools' ? { register } : undefined`，
+  否则测试会用 `registerTool` 一路绿、真机一路红（这次就是）。
+- 「注册成功 ≠ 能用」是两件事（#164 是白名单那一半）：`[xxx] 已注册` 和 `denied-watch` 都要看。
+
+**顺带**：诊断这类"日志说没跑"时，先分清**哪份配置**——桥接读仓库根 `config.json`，
+插件宿主读 `~/.dsh/coreecho/config.json`（本机是指向 `~/.dsh/surfcore` 的 junction）。
+两份都改过之后仍报 disabled，就是进程里跑的还是旧模块（#165）。
