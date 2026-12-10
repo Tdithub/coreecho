@@ -227,6 +227,11 @@ export function planSelfNoteRetention(lines, { layerId = 'room' } = {}) {
   return { keep: list.slice(overflow), retire: list.slice(0, overflow), overflow };
 }
 
+// ⚠️ [2026-12-10 裁决] selectSelfMemoryLayers 同样是**参考实现，未接线**。
+//   桥接不按「层」取，而是直接读具体文件（persona.md / self.md / 日记 / 房间），
+//   因为每一层都有自己的读数与场景门（self_write 只在有授权时、日记只在睡前，
+//   见 notes.js 的 scene 分流）。用「层的清单」去选，等于把场景门摊平成一张表。
+//   保留原因：单测口径 + 将来若真要做「按层统一注入」时的参照。**别接线回去**。
 /**
  * 选择本轮要注入的自写层（按 budget 归口 + 开关）。
  * @returns {{ layers: Array<{id,label,budget,chars}>, totalChars: number }}
