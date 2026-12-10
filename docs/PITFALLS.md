@@ -5124,3 +5124,65 @@ union 适用于纯追加型文件，不适用于「同一行只该有一个版�
 
 **校验**：`test-rev-merge-driver.mjs` 5 条 —— 只差 rev 消解、取哪一侧、
 实质冲突保留、rev+实质混合、无冲突原样。
+
+## #164 「工具已注册」不等于「她能调」：QQ 执行期白名单没跟着加（2026-12-10）
+
+**现象**：睡前整理的两支笔 12-09 就注册了，`plugin.log` 也打了「[review] 已注册 review_write /
+review_open」，用户 12-10 却报「还是用不了，据说不在白名单里」。真机上她拿到的是：
+
+```text
+工具 "review_write" 不在 QQ 桥接白名单内，已拒绝（仅允许 QQ MCP 工具与无害模型侧工具）
+```
+
+**根因**：`plugins/coreecho/qq-tool-restrict.mjs` 有两道闸，注册只管第一道。
+`tools.restrict` 只影响 Schema，真正拦执行的是 `tools.guard` 的 `SAFE_EXACT` / `SAFE_PREFIXES`。
+新工具名没加进名单 → 注册成功、日志漂亮、调用必拒，而且**只有她真去用的时候才暴露**。
+这次是隔了整整一夜（00:44、01:45 两次失败）才被用户撞出来。
+
+**定位手法**（值得复用，比读代码快）：
+```powershell
+# 1) 她到底收到什么错——桥接逐条记了工具调用与结果
+Select-String -Path state\tool-calls.jsonl -Pattern '不在 QQ 桥接白名单'
+# 2) 按工具名聚合，看还有哪些工具在挨同一刀
+... | %{ if ($_.Line -match '"tool":"([^"]+)"') { $matches[1] } } | Group-Object
+```
+
+**修法**：把「她自己的记忆/整理本子」整组加进 `SAFE_EXACT`
+（review_write / review_open / memory_find / read_diary / write_diary / keep_memory / letgo_memory），
+并在注释里写清放行理由：**这些工具没有路径参数**，落点被宿主锁在 `<char>/memory`，
+不执行命令、不碰任意文件 —— 与已在名单里的 `compress` 同级。本地执行/文件访问/插件装载/自我调度
+一个都没放宽。
+
+**校验**：`test-qq-tool-restrict-events.mjs` 增断言——7 个记忆工具必须过闸，
+而 `review_write_v2` / `read_diary2` 这类近似名仍要被拒（防「前缀写宽了」）。
+教训写进判据：**以后新增任何非 MCP 工具，注册与白名单必须同一笔提交**，
+否则「接线完成」是假的。
+
+## #165 仓库改了插件 ≠ 进程里生效；但同步之后**不用重启**（2026-12-10）
+
+**现象**：给 `coreecho-dispatch` preset 加了一行场景守卫（`dispatch-scene-gate`），
+我判断「preset 是 bundle patch 里的 loader 行，DSH 启动时装载，所以必须重启」，
+已经让用户准备重开会话。用户说「先试零成本那条」，让她随手调一次 `coreecho_dispatch`——
+样本立刻出现 12 条 `"venue":"dispatch"`，**一行都没重启**。
+
+**根因（两层，我把第一层的结论错误地外推成第二层）**：
+1. **仓库不是运行目录**。DSH 加载的是 `~/.dsh/plugins/<bundle>/`（`node_modules/<bundle>` 是指向它的
+   junction），不是 git 工作区。仓库里改完不同步过去 = 没生效，看代码会得出错误的「已修好」。
+2. **同步之后是 HMR 热载**，不是启动时一次性装载。`@deepseek-ai/dsh-hmr` 开着，
+   bundle patch 变了会被重新应用，连早于改动启动的进程也吃得到。
+
+**判据（判断「新代码生效没」必须三件事齐）**：
+(a) `git status` 干净、已在提交里；
+(b) `~/.dsh/plugins/<bundle>/` 下对应文件的 `LastWriteTime` 是刚才那次同步的时间；
+(c) **真机跑一次**，看可观测输出——这次是 `~/.dsh/surfcore/scene-gate-shadow.jsonl` 的 `venue` 分布。
+缺任何一条都别下结论，尤其别拿「代码里写对了」当证据。
+
+**定位手法**：
+```powershell
+Get-ChildItem $env:USERPROFILE\.dsh\plugins\coreecho -Filter '*scene-gate*' | % { "$($_.Name)  $($_.LastWriteTime)" }
+Select-String -Path $env:USERPROFILE\.dsh\plugins\coreecho\presets\coreecho-dispatch.patch.yml -Pattern 'dispatch-scene-gate'
+```
+
+**顺带记住**：`~/.dsh/.agent-presets/` 是 DSH 0.1.5 的老机制，0.1.7 起完全不读（见
+`scripts/setup-dsh.mjs` 的注释）；在那目录里找证据只会找到过期副本。
+

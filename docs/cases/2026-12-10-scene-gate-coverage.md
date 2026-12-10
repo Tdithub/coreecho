@@ -53,6 +53,34 @@ npm run test:audit                          # 见提交说明里的通过数
 ②矩阵规则能命中声明式场地；③真拦返回 `{ reason, info.code: 'SCENE_TOOL_DENIED' }` 且原因里带规则原文；
 ④`enabled:false` 时一行样本都不写。
 
+## 真机验证：不用重启就生效了（2026-12-10 10:17）
+
+之前的判断是「preset 是 bundle patch 里的 loader 行，DSH 启动时装载，所以必须重启」。
+**实测是错的**：插件副本（`~/.dsh/plugins/coreecho/`）在 09:43 同步后，DSH 的 HMR 把 bundle patch 热载了，
+本会话（启动早于 09:43）里她的调度子 agent 直接就挂上了守卫。
+
+证据：让脑调一次 `coreecho_dispatch` 查资料，`~/.dsh/surfcore/scene-gate-shadow.jsonl` 立刻出现 12 条
+
+```json
+{"venue":"dispatch","channel":"dispatch","band":"day","speakerRole":"guest","key":"",
+ "tool":"mcp__web-search-safe__web_fetch","category":"search",
+ "allowed":true,"decision":"policy-allow","shadow":true}
+```
+
+三个结论：
+1. **声明式场地这条路走通了**：`key` 是空串，靠声明的 `venue` 才判得出来（旧逻辑对这种调用会早返回、采不到样本）。
+2. 这 12 条全是 `search` 类，**`bili` 一格还没被真跑过**——她那次查的是网页。
+3. `speakerRole` 落到 `guest`（dispatch 里没有主人身份），所以 QQ 那四条按 `speakerRole` 的规则不会命中它。
+
+## 裁定（2026-12-10 用户）：dispatch 不写 `matrix`，继续攒样本
+
+用户明确选了「不动」：
+
+- **不给 dispatch 加任何 matrix 规则** —— 它是只读研究子 agent，被深夜禁令拦下等于工具坏了；
+  QQ 那套「深夜不刷 B站 / 不动桌面」不往它头上搬。
+- **`shadow` 继续 `true`** —— 什么都不拦，只落样本。
+- 想要 B站 那一格的真实分布，得等她自己派一次「看 B站 视频」的调度；等到了再看要不要补规则。
+
 ## 踩到的坑（写进代码注释了）
 
 1. **模块级路径常量会把 `DSH_HOME` 冻在 import 那一刻**：测试里换临时 home 后，守卫读不到配置 →
@@ -66,8 +94,7 @@ npm run test:audit                          # 见提交说明里的通过数
 
 - **`shadow` 仍是 `true`**，所以这次上线**什么都不拦**，只是开始出现 `venue:"dispatch"` 的样本。
   等这几类攒够分布再写 `matrix`、再切 `shadow:false`（用户已定顺序）。
-- 生效需要重启：preset 变更 + 插件重载（`plugin_manager set_plugin`）；重启后触发一次 `bili_watch`
-  才能看到 dispatch 样本，**本轮未做真机重启验证**。
+- ~~生效需要重启~~ **实测：不用重启**（2026-12-10 10:17 真机验证，见下节）。
 - 回滚：删 `coreecho-dispatch/agent.cordis.yml` 里那 3 行 + 两个新文件与 `package.json` 两行；
   或配置 `tools.sceneGate.enabled: false`（零开销，连守卫都不装）。
 - 未做的相邻事：`memory.qqToBili` 仍是 `false`、`updates` 关闭——与本次无关，别顺手改。
