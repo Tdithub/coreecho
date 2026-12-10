@@ -342,7 +342,7 @@ t('清单带 id、剩余天数、两个工具名', () => {
     { id: 'mem_a', gist: '楼下的猫', daysLeft: 1.25 },
     { id: 'mem_b', gist: '那天的话' },
   ]);
-  assert(text.includes('【这几件我最近没怎么想起】'), text);
+  assert(text.includes('【有 2 件事在变模糊】'), text);
   assert(text.includes('楼下的猫（mem_a，还剩 1.3 天）'), text);
   assert(text.includes('（mem_b）'), '没有天数时不硬编天数');
   assert(text.includes('keep_memory') && text.includes('letgo_memory'), '要给出两个工具');

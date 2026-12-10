@@ -136,7 +136,7 @@ export function renderPendingSelfPrompt(items, { max = PENDING_MAX_PER_ROUND } =
     return `${i + 1}. ${gist}（${it?.id ?? ''}${left}）`;
   });
   return [
-    '【这几件我最近没怎么想起】正往下沉：',
+    `【有 ${list.length} 件事在变模糊】正往下沉：`,
     ...lines,
     '我要是还惦记着，就 keep_memory 把它按回上面；要是觉得已经过去了，letgo_memory 松一下手就行。真是拿不准，我再开口问一声。',
   ].join('\n');
