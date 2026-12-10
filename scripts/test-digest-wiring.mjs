@@ -110,7 +110,10 @@ test('T9 接线：插件真的调了 core 的 stageDigest，且带 records 分�
     'stageDigest 必须从 core/index.js 门面进（直连 core/memory-stage.js 会被 rev-sync 判跨层）');
   assert.match(src, /stageDigest\(result\.stage, \{ records: \(result\.card\?\.records \|\| \[\]\)\.length \}\)/,
     'stamp 用 result.stage，分母用本轮落盘后的条数——和 core 里 promoted/records 同一个分母');
-  assert.match(src, /digest\.over \|\| stageTicks % 20 === 0/, '超阈值立刻打 / 平时采样，不许改成纯静默');
+  assert.match(src, /digest\.over \|\| moved \|\| stageTicks === 1 \|\| stageTicks % 20 === 0/,
+    '超阈值立刻打 / 有升降立刻打 / 启动第一轮给基线 / 其余每 20 轮采样，不许改成纯静默');
+  assert.match(src, /const moved = result\.stage\?\.changed === true/,
+    '「有升降」必须从 stage 结算结果里读，别自己按前后卡 diff 复算');
 });
 
 test('T9 接线：core 的 stage 返回值带 proposed（否则日志永远显示 proposed=0）', () => {

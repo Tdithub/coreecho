@@ -1343,10 +1343,15 @@ export function startMemoryCardTimer({ log = () => {}, callBridge, onIngested } 
       //   超阈值（promoted>10% / demoted>20%）立刻一行；平时每 20 轮维护采样一行——
       //   纯静默会让「升降抖没抖」永远没有基线，跟 T1 那条同一个道理。
       //   records 用本轮落盘后的条数，和 core 里 promoted/records 的除数是同一个分母。
+      //   真机补丁（2026-12-10 17:42）：维护大多是「无变化」，纯按 20 轮采样 = 启动后 20 分钟才出第一行，
+      //   验收窗口里等于还是没有数据。改成「启动后第一轮给一条基线 + 有升降立刻打 + 其余每 20 轮」。
       try {
         stageTicks += 1;
         const digest = stageDigest(result.stage, { records: (result.card?.records || []).length });
-        if (digest.over || stageTicks % 20 === 0) log(digest.line);
+        const moved = result.stage?.changed === true
+          || Number(result.stage?.promoted) > 0
+          || Number(result.stage?.demoted) > 0;
+        if (digest.over || moved || stageTicks === 1 || stageTicks % 20 === 0) log(digest.line);
       } catch (e) {
         log(`分层观测失败：${e?.message ?? e}`);
       }
