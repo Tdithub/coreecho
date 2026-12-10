@@ -488,3 +488,24 @@ test('注入排序：分层优先于时间（她反馈「一分钟前和三周�
   assert.ok(iLow >= 0 && iHigh >= 0);
   assert.ok(iHigh < iLow, `同层内 W 高的在前（${iHigh} < ${iLow}）`);
 });
+
+// ── [localpatch:stage-observability] T9 的数据源 ──
+test('stageDigest：真机量级不误报；抖动与激进降档各自能触发', async () => {
+  const m = await import('../src/memory-stage.js');
+  const real = { enabled: true, promoted: 0, demoted: 2, proposed: 1, counts: { staging: 120, long: 88, quantum: 9, archive: 4 } };
+  const d = m.stageDigest(real, { records: 2708 });
+  assert.equal(d.over, false, '一天晋升 0、降 2 不该报抖动');
+  assert.match(d.line, /promoted=0 demoted=2 proposed=1 records=2708/);
+  assert.match(d.line, /staging=120 long=88/);
+  // 抖动：晋升次数占记录数比例过高
+  const jitter = m.stageDigest({ enabled: true, promoted: 400, demoted: 5, proposed: 0, counts: { staging: 1, long: 1, quantum: 0, archive: 0 } }, { records: 2708 });
+  assert.equal(jitter.over, true);
+  assert.ok(jitter.violations.some((v) => v.includes('像抖动')));
+  // 激进降档
+  const harsh = m.stageDigest({ enabled: true, promoted: 0, demoted: 900, proposed: 0, counts: {} }, { records: 2708 });
+  assert.ok(harsh.violations.some((v) => v.includes('太激进')));
+  // 关着时说清楚，而不是假装 0
+  const off = m.stageDigest({ enabled: false, promoted: 0, demoted: 0, proposed: 0, counts: null });
+  assert.match(off.line, /disabled/);
+  assert.equal(off.over, false);
+});

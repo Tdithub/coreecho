@@ -14,7 +14,7 @@
 //   · 只用 conversationKey === 当前会话 的记录：别的人群聊/私聊记忆不许借人物卡串台；
 //   · sensitive 记录永不上人物卡（与记忆卡对 B站 的处理一致）；
 //   · 读不到文件 = 返回空卡，绝不抛、绝不编。
-import { resolveRelationsPath } from './memory-card.js?rev=20261211-v20';
+import { resolveRelationsPath } from './memory-card.js?rev=20261211-v21';
 import {
   RELATION_TIER_LABELS,
   RELATION_TIER_HINTS,
@@ -26,7 +26,7 @@ import {
   tierFromPoints,
   effectiveTier,
   decayedPoints,
-} from './relations.js?rev=20261211-v20';
+} from './relations.js?rev=20261211-v21';
 
 export const DAY_MS = 24 * 3600 * 1000;
 

@@ -232,6 +232,47 @@ export function replayCeilingFor(record, wMax = 10, cfg = DEFAULT_STAGE_CONFIG) 
   return Math.min(w0 * c.stagingCeilMult, wMax * c.longCeilRatio);
 }
 
+// [localpatch:stage-observability] T9 验收的数据源：分层结算的可观测一行（2026-12-10）
+//
+// 为什么要：T9 判据是「没有晋升→掉出→再晋升的抖动」，但 plugin.log 里
+// 没有任何 promoted/demoted 记录 → 不是没抖动，是**看不见**。
+// 口径：一天一行（维护器日级结算后打），平时采样、异常立刻打（同 prompt-budget 那套）。
+export const STAGE_ALERT = Object.freeze({
+  promoteMaxRatio: 0.1,   // 一天晋升次数 > 记录数的 10% → 像抖动
+  demoteMaxRatio: 0.2,    // 一天降档 > 20% → 像规则太激进
+});
+
+/**
+ * 把 refreshMemoryStages 的 stamp 变成一行摘要 + 违规项。
+ * @param {{promoted, demoted, proposed, counts, enabled, skipped}} stamp
+ * @param {{records:number}} [ctx] 卡里记录总数（算比例用）
+ * @returns {{line, violations, over}}
+ */
+export function stageDigest(stamp, { records = 0, alert = STAGE_ALERT } = {}) {
+  const st = stamp && typeof stamp === 'object' ? stamp : {};
+  const cfg = { ...STAGE_ALERT, ...(alert && typeof alert === 'object' ? alert : {}) };
+  const n = Math.max(0, Number(records) || 0);
+  const promoted = Number(st.promoted) || 0;
+  const demoted = Number(st.demoted) || 0;
+  const proposed = Number(st.proposed) || 0;
+  const violations = [];
+  if (st.enabled !== true) {
+    return { line: '[stage] disabled（stage.enabled 不是 true，分层没在跑）', violations: [], over: false };
+  }
+  if (n > 0 && promoted / n > Number(cfg.promoteMaxRatio)) {
+    violations.push(`promoted ${promoted}/${n}>${(Number(cfg.promoteMaxRatio) * 100).toFixed(0)}%（像抖动）`);
+  }
+  if (n > 0 && demoted / n > Number(cfg.demoteMaxRatio)) {
+    violations.push(`demoted ${demoted}/${n}>${(Number(cfg.demoteMaxRatio) * 100).toFixed(0)}%（规则可能太激进）`);
+  }
+  const c = st.counts && typeof st.counts === 'object' ? st.counts : {};
+  const parts = [`promoted=${promoted}`, `demoted=${demoted}`, `proposed=${proposed}`];
+  if (n > 0) parts.push(`records=${n}`);
+  if (st.counts) parts.push(`staging=${c.staging ?? 0} long=${c.long ?? 0} quantum=${c.quantum ?? 0} archive=${c.archive ?? 0}`);
+  const over = violations.length > 0;
+  return { line: `[stage] ${parts.join(' ')}${over ? ` ⚠ ${violations.join(', ')}` : ''}`, violations, over };
+}
+
 /**
  * 批量结算一张卡的 stage（纯计算，返回要写回的记录列表）。
  * @returns {{changed: Array<{record, from, to, reason}>, counts: {staging,long,archive}}}

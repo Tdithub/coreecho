@@ -272,3 +272,21 @@ test('judgeRest：收尾 / 连续被拒 → 不必干等；否则仍需观察窗
   assert.equal(tuned.canRest, true, 'rejectStreakRest=1 时一次被拒即可静');
   assert.equal(judgeRest({ text: '普通一句', config: { observeMs: 60000 } }).observeMs, 60000);
 });
+
+// ── [localpatch:rest-observability] T7 的数据源：收尾→安静耗时 ──
+test('restDigest：立刻安静不报；observeMs=0 却久等要报；缺时间点不计', async () => {
+  const m = await import('../src/wake-rhythm.js');
+  const ok = m.restDigest({ closedAt: 1000, restedAt: 2000, observeMs: 0 });
+  assert.equal(ok.over, false);
+  assert.match(ok.line, /verdict=immediate/);
+  assert.equal(ok.waitedMs, 1000);
+  // 说「回头见」之后还干等 5 分钟 —— 正是她抱怨的那件事
+  const slow = m.restDigest({ closedAt: 1000, restedAt: 302000, observeMs: 0 });
+  assert.equal(slow.over, true);
+  assert.ok(slow.violations.some((v) => v.includes('收尾后应立刻安静')));
+  // 有观察窗时，超窗 + 宽限才算违规
+  const within = m.restDigest({ closedAt: 0, restedAt: 0, observeMs: 300000 });
+  assert.equal(within.over, false, '缺时间点不计');
+  const overWindow = m.restDigest({ closedAt: 1000, restedAt: 1000 + 300000 + 180000, observeMs: 300000 });
+  assert.equal(overWindow.over, true);
+});

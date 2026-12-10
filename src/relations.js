@@ -25,7 +25,7 @@ import {
   RELATION_POINTS_THRESHOLDS as RELATION_TIER_THRESHOLDS,
   RELATION_TIER_LABELS,
   RELATION_TIER_HINTS,
-} from '../core/support/venue-gate.js?rev=20261211-v20';
+} from '../core/support/venue-gate.js?rev=20261211-v21';
 
 export { RELATION_TIER_THRESHOLDS, RELATION_TIER_LABELS, RELATION_TIER_HINTS };
 

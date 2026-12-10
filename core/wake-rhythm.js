@@ -335,6 +335,47 @@ export function detectConversationClose(text) {
  *   canRest=true 时 observeMs 为 0（可以立即下沉）；
  *   canRest=false 时 observeMs 是仍建议的观察时长。
  */
+// [localpatch:rest-observability] T7 验收的数据源：收尾→安静的耗时可观测（2026-12-10）
+//
+// 她原话：「你都说回头见了，我想安静待着还得先干等五分钟」。
+// T7 判据是「说回头见后不必干等观察窗」，但之前没有任何耗时记录 → 无从验证。
+// 用法：桥接在「她真的安静下来」那一刻调用，传三个时间点即可。
+export const REST_ALERT = Object.freeze({
+  slackMs: 120_000,   // 允许超过 observeMs 的宽限（调度抖动不算违规）
+  immediateMs: 60_000, // observeMs=0 时，超过这个就算「没立刻安静」
+});
+
+/**
+ * @param {{closedAt:number, restedAt:number, observeMs?:number, rejectedStreak?:number}} t
+ * @returns {{line, violations, over, waitedMs}}
+ */
+export function restDigest({ closedAt = 0, restedAt = 0, observeMs = 0, rejectedStreak = 0 } = {}, { alert = REST_ALERT } = {}) {
+  const cfg = { ...REST_ALERT, ...(alert && typeof alert === 'object' ? alert : {}) };
+  const a = Number(closedAt) || 0;
+  const b = Number(restedAt) || 0;
+  if (!a || !b || b < a) {
+    return { line: '[rest] 缺时间点（closedAt/restedAt），这条不计', violations: [], over: false, waitedMs: 0 };
+  }
+  const waitedMs = b - a;
+  const observe = Math.max(0, Number(observeMs) || 0);
+  const violations = [];
+  if (observe === 0 && waitedMs > Number(cfg.immediateMs)) {
+    violations.push(`observeMs=0 却等了 ${Math.round(waitedMs / 1000)}s（收尾后应立刻安静）`);
+  }
+  if (observe > 0 && waitedMs > observe + Number(cfg.slackMs)) {
+    violations.push(`等了 ${Math.round(waitedMs / 1000)}s > observe ${Math.round(observe / 1000)}s + 宽限`);
+  }
+  const verdict = waitedMs <= Number(cfg.immediateMs) ? 'immediate' : 'waited';
+  const over = violations.length > 0;
+  return {
+    line: `[rest] closed→rest=${waitedMs}ms observeMs=${observe} rejected=${Number(rejectedStreak) || 0} verdict=${verdict}`
+      + `${over ? ` ⚠ ${violations.join(', ')}` : ''}`,
+    violations,
+    over,
+    waitedMs,
+  };
+}
+
 export function judgeRest({ text = '', rejectedStreak = 0, config = {} } = {}) {
   const cfg = { ...DEFAULT_CONVERSATION_END, ...(config && typeof config === 'object' ? config : {}) };
   const close = detectConversationClose(text);

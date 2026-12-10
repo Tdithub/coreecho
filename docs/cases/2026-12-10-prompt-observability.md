@@ -152,4 +152,48 @@ test-prompt-volume    7 条（真机 5641/2055/610 不误报、人格绝对字�
 test-working-wire     6 条（含端到端：只有最新一条进提示词）
 audit                209/209
 golden-wake          6 场景逐字一致
+
+## 八、T7 / T9 的数据源也补上了（同日）
+
+T1 有了 `promptBudgetDigest`，T7/T9 同样「没有数据可看」。一并补成纯函数，
+桥接各调一行即可，判据不用再在 bridge 里重写。
+
+### T9 分层抖动（`core/memory-stage.js: stageDigest`）
+
+```text
+输入：refreshMemoryStages 的 stamp + 卡里记录总数
+输出：[stage] promoted=0 demoted=2 proposed=1 records=2708 staging=120 long=88 quantum=9 archive=4
+违规（会自动追加 ⚠）：
+  · promoted/records > 10%   → 像抖动（一天晋升次数远超记录占比）
+  · demoted/records  > 20%   → 规则可能太激进
+关着时输出 `[stage] disabled（stage.enabled 不是 true，分层没在跑）`——说清楚，而不是假装 0
+```
+
+### T7 收尾时长（`core/wake-rhythm.js: restDigest`）
+
+```text
+输入：{ closedAt, restedAt, observeMs, rejectedStreak }
+输出：[rest] closed→rest=1000ms observeMs=0 rejected=0 verdict=immediate
+违规：
+  · observeMs=0 却等了 >60s    → 「收尾后应立刻安静」被她抱怨的那件事
+  · observeMs>0 且超窗+120s 宽限 → 调度出问题
+缺时间点不计（不是错，只是这条没法算）
+```
+
+### 三个 digest 的统一口径
+
+```text
+都是纯函数、都返回 { line, violations, over }
+都是「超阈值立刻打 + 平时采样」——同 promptBudgetDigest：
+  过度安静 → 验收永远没数据；过度吵 → 没人看日志
+```
+
+两边的字段与判据都写在 core，bridge 只负责「什么时候打」和「往哪打」。
+
+## 九、验证
+
+```text
+test-memory-stage +1（stageDigest：真机量级不误报 / 抖动与激进各自触发 / 关着说 disabled）
+test-attend-gate +1（restDigest：立刻安静不报 / observeMs=0 却久等要报 / 缺时间点不计）
+审计 core 207/208（+1 跳过 = 全绿）
 ```
