@@ -341,6 +341,32 @@ archived  不进注入，但**仍在 pages 里**：memory_find 能搜到、expan
   · 整理可以不做：她跳过清单不写，原文不会删——「不整理」是合法结局，系统不追责。
 ```
 
+### 五-4、工具注册成功 ≠ 能用：QQ 白名单也要跟着放行（2026-12-10 真机打回）
+
+```text
+现象（用户 2026-12-10 09:46 报「还是用不了，据说不在白名单里」）：
+  她睡前试了一次整理，回的是一句工具错：
+    工具 "review_write" 不在 QQ 桥接白名单内，已拒绝（仅允许 QQ MCP 工具与无害模型侧工具）
+  证据：state/tool-calls.jsonl 里两条 ok:false（00:44:13 / 01:45:42，同一句原文）。
+
+为什么「注册了却调不动」：
+  registerReview 只管把两支笔挂进 DSH 工具表（plugin.log 09:33:50 那条「已注册」是真的），
+  但 QQ 仿真会话还有一层**执行期**硬边界 plugins/coreecho/qq-tool-restrict.mjs：
+    SAFE_PREFIXES = mcp__snowluma__ / mcp__snowluma-host__ / mcp__web-search-safe__
+    SAFE_EXACT    = ask_user_question / todo_write / coreecho_dispatch / coopanion_send / compress…
+  guard() 对不在名单里的工具**一律拒绝**。新工具没进名单 = 一刀没动就交上去的接线。
+
+修法（本轮）：
+  把「她自己的记忆/整理本子」整组加进 SAFE_EXACT：
+    review_write / review_open / memory_find / read_diary / write_diary / keep_memory / letgo_memory
+  放行的理由要写进代码注释（不是「反正要用」）：这些工具**没有路径参数**，落点由宿主锁在
+  <char>/memory 内，不执行命令、不碰任意文件 —— 与已在名单里的 compress 同一级别。
+  仍然不放宽：本地执行 / 文件访问 / 插件装载 / 无人值守调度一个都没加。
+
+校验：test-qq-tool-restrict-events 增断言（7 个记忆工具必须 undefined，而 review_write_v2 /
+read_diary2 这类「长得像」的仍要被拒）—— 以后新增同类工具，白名单没同步就先在测试里红。
+```
+
 ## 六、验证
 
 ```text
@@ -355,5 +381,93 @@ test-review-inject 7/7（从提示词反查，防「静默少一段」）：
 · 非睡前 roleHint 只有锚点、无候选 · 关着什么都不进
 · 睡前那一刻唤醒提示词有候选 · 正聊着不摆候选 · 收尾提醒带候选
 test-audit 203/203 · golden-wake 6/6（逐字一致）
+test-qq-tool-restrict-events：记忆/整理工具过闸 + 近似名仍被拒（2026-12-10 补）
+真机（2026-12-10 10:06:36，白名单放行 + 重启 DSH 之后）：
+· tool-calls.jsonl review_write ok:true
+· 落盘 <char>/memory/review-pages.json：id rv-202612101006-g7et，标题「等他给我开个口子」，166 字
+· 锚点渲染（store.anchors + config.review）：【我整理过的】想细看就说要打开哪一篇（review_open 按标题即可）
+  · 12-10 等他给我开个口子
+· review_open 按部分标题「口子」命中同一篇，openCount 0 → 1
 边界：core 顶层 32 文件 / 机制 29 · rev 20261211-v11
 ```
+
+## 七、收编到全局端（2026-12-10，用户拨方向后落地）
+
+**用户的一句**（m01533）：`这个目前只在QQ生效吗，应该是全局端的，在其他场景和会话都可以用`。
+
+设计稿 `2026-12-09-diary-positioning.md` §四 的标题本来就是「PC 端要接的」，§七 末条还写了顺序
+「日记 → 整理稿锚点」。所以这次不是新需求，是把写在文档里的那半截补上。
+
+**做法（方案 A：section 当唯一来源）**
+
+| 层 | 文件 | 干什么 |
+| --- | --- | --- |
+| 全局注入 | `plugins/coreecho-plus/host/notes.js`（新） | 注册 `systemPrompt.section`：段名 `coreecho:notes`、`order 1450`、`interpolate:false`、`text` 是函数（每 step 重算）→ 输出「最近两天的日记」+「我整理过的」 |
+| 接线 | `plugins/coreecho/lib/register-optional-tools.js` + `lib/index.js` | `registerNotes(ctx,{enabled, log, getReviewConfig})`；配置项 `notes.enabled !== false` 默认开 |
+| 桥接让位 | `src/bridge.js` `reviewPromptBlock` / `roleHintForMode` | 锚点（`out.text`）退掉，只留睡前候选；公开日记摘要 `diaryPromptLine()` 不再拼进 QQ 提示词（只留主人私聊那本私密日记） |
+
+**为什么 section 是对的**：`PromptSection.text` 允许函数、agent loop 每个 step 装配时求值 →
+天然每轮重算（锚点会随归档/冷热变），不需要桥接那种 3 秒缓存；
+`interpolate:false` 是硬要求（她写的字里出现 `{{` 会让**整轮** prompt 组装抛错，见 PITFALLS #166）。
+
+**真机**
+- 插件重载后 `plugin.log` 出现 `[notes] 已挂全局段：最近两天的日记 + 整理稿锚点`（10:56:31Z）。
+- `scripts/test-notes.mjs` 6/6：顺序（日记在锚点前）、`config` 空 → 锚点整块不出（PITFALLS #167）、
+  坏文件不抛、注册参数（name/order/interpolate/text 是函数）、缺服务只记日志。
+- `test-review-inject` 7/7（断言从「桥接有锚点」翻成「桥接**不**再有锚点」）、`test-review-store` 17/17、
+  `test-diary-md` 9/9、审计 203/203、golden 6 场景重录后逐字通过
+  （diff 正好是「【最近两天的日记】整块消失 + 行号后移」两处，无其它漂移）。
+
+## 八、分场景（2026-12-10，用户 m01917「记得我们要分场景」→ m01979 选定方案 A）
+
+**问题**：`systemPrompt.section` 是全局的，但 `AssembleContext` 只有 `{ agent: { id }, scope, signal, modelSelection, toolSet }`
+——`scope` 是 `dsh-scope` 的不透明对象（`ScopeKey = object`），从段里**读不出**「我在群里还是在她自己的房间」。
+
+**做法：场景靠登记，不靠猜。** 新增 `plugins/coreecho-plus/lib/prompt-scenes.js`（`<repo>/state/prompt-scenes.json`）：
+- 桥接 `ensureSession(key)` 登记 `qq-group / qq-private / qq-owner`（`recordSessionScene`，owner 用 `cfg.ownerQQ` 判）
+- `coreecho_dispatch` 用 `activation.childId` 登记 `dispatch`
+- 没登记 = `dsh`（她自己的房间）；12 小时 TTL，写之前顺手剔除过期项
+
+**每个场景给什么**（`NOTES_SCENE_RULES`，改这里 = 改她「在哪儿看得见什么」）：
+
+| 场景 | 日记 | 锚点 |
+| --- | --- | --- |
+| qq-group / qq-private | 2 天、≤420 字 | 不给（群里没人 review_open，白花 token） |
+| qq-owner | 2 天、≤600 字 | 给 |
+| dsh（本地会话） | 2 天、≤600 字 | 给 |
+| dispatch（只读子 agent） | 整段不出 | — |
+
+**踩到的坑（PITFALLS #168）**：`recordSessionScene` 一开始只把 `recordPromptScene(...)` 包在 try 里，
+`cfg.ownerQQ` 那行在 try 外面——`test-purpose-wiring` 的沙箱里 `cfg` 不存在，直接抛，
+连带 `ensureSession` 失败、全部投递变成 `delivery-failed`（203→202）。**登记辅助函数必须整体 try/catch**。
+
+**验证**：`test-notes` 12/12（新增 6 条：群聊无锚点、主人私聊全量、dispatch 空串、额度两档不同、
+登记本 TTL/坏文件、`text(context)` 真按 `agent.id` 认场景）；`test-diary-md` 9/9（守卫改成盯
+`NOTES_SCENE_RULES` + `days: rule.diaryDays`）；`test-review-inject` 1/1、`test-review-store` 17/17；
+审计 **203/203**；golden 6 场景逐字通过（桥接正文没动）；插件重载见
+`[notes] 已挂全局段：… （按场景分：群聊短/无私密锚点，dispatch 不给）`（03:26:30Z），桥接重启 11:27:25。
+
+## 九、QQ 那条路：DSH 的 systemPrompt 段到不了（2026-12-10，用户 m02171 贴出实机提示词）
+
+**看到什么**：主人私聊 `private:2021116102` 的真实提示词里，**没有【最近两天的日记】，也没有【我整理过的】**；
+反而有一行 `【昨天】这一天发生了什么（40 字内，具体的人/事，不要空话）。|【用第一人称…】…` ——那是生成器的格式要求。
+
+**两个错，各自独立**：
+
+1. **收编收过头了。** §八 把桥接侧的公开日记退掉、交给 DSH 全局段，但 QQ 的提示词是桥接在
+   `src/bridge.js` 里自己拼的字符串（`base = roleLine + … + digestPromptLine() + diaryLine + …`），
+   DSH 的 `systemPrompt.section` 只对 DSH 原生会话生效 → QQ 侧整段消失，本地会话却好好的。
+   改法：桥接也调**同一个出口** `renderNotes({ memoryDir, reviewConfig, scene, now })`，
+   场景按 key 判（`group:`→qq-group，主人私聊→qq-owner，其余私聊→qq-private），拼在 `digestPromptLine()` 之后。
+   两处额度只认 `NOTES_SCENE_RULES` 一份，不会各写一套。
+2. **模板被当回忆念。** `digests/2026-12-08-daily.json` 的 `line` 存的是写日记的格式要求。`latestDailyLine()`
+   原来纯透传，坏行原样进提示词。加判据：`/字内|第三行|旁白视角|不要写|具体的人\/事/` 命中就整条丢弃。
+
+**验证**：`renderNotes` 逐场景真机取数（memoryDir 指向 char-mw5te5m9/memory、review.enabled=true）：
+qq-group 336 字、qq-private 336、qq-owner 392（多【我整理过的】·12-10 等他给我开个口子）、dsh 392、dispatch 0 字。
+`test-diary-md` 10/10（改写「双向守卫」：桥接必须调 `renderNotes` 且按场景分档；新增「模板垃圾行」守卫）；
+`test-notes` 12/12、`test-purpose-wiring` OK、`test-review-store` 17/17、审计 **203/203**、golden 6/6 逐字通过。
+桥接重启见 `state/bridge.log` 11:49:51（pid 62896）。
+
+**教训**：一个段「全局」与否，取决于**谁在拼那份 prompt**。桥接自拼的字符串是另一条装配线，
+DSH 的 section 覆盖不到；改注入面之前先确认这条路径的拼装函数在哪。

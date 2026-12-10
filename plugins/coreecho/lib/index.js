@@ -32,6 +32,7 @@ import { registerDispatch } from '../../coreecho-plus/host/dispatch.js';
 import { registerDiary } from '../../coreecho-plus/host/diary.js';
 import { registerReview } from '../../coreecho-plus/host/review.js?rev=20261211-v14';
 import { registerMemoryFind } from '../../coreecho-plus/host/memory-find.js?rev=20261211-v14';
+import { registerNotes } from '../../coreecho-plus/host/notes.js?rev=20261211-v14';
 import { registerAgentTask } from '../../coreecho-plus/host/agent-task.js';
 // [localpatch:memory-agency] P0-3c：keep_memory / letgo_memory 两支笔（同一进程直调 applyMemoryCardAction）。
 import { registerMemoryAgency } from '../../coreecho-plus/host/memory-agency.js?rev=20261211-v14';
@@ -3894,6 +3895,7 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ${writeOut('$
     registerCoopanion,
     registerDiary,
     registerReview,
+    registerNotes,
     registerMemoryFind,
     registerAgentTask,
     registerMemoryAgency,

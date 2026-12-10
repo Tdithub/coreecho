@@ -50,17 +50,17 @@ const chattingState = () => ({
 const cases = [];
 const test = (name, fn) => cases.push({ name, fn });
 
-// ① 触屏时刻（不是睡前）：锚点在，候选不在。
-//    这条正是「候选不该全天摆」的护栏——把它写成断言，才防得住回到全天摆。
-test('review 开：roleHint 有锚点、无候选（不是睡前那一刻）', async () => {
+// ① 触屏时刻（不是睡前）：候选不在（锚点已搬去全局段，见 host/notes.js）。
+//    这条是「候选不该全天摆」的护栏——写成断言才防得住回到全天摆。
+test('review 开：roleHint 不摆候选（不是睡前那一刻；锚点在全局段）', async () => {
   const h = await bridgeHarness({
     config: { ownerQQ: '10001', review: { enabled: true } },
     files: { [`${MEM}/review-pages.json`]: PAGE, [`${MEM}/memory-card.json`]: CARD },
   });
   try {
     const text = h.currentRoleHint('group:456') || '';
-    assert.ok(text.includes('【我整理过的】'), '缺锚点抬头');
-    assert.ok(text.includes('修电脑那晚'), '缺锚点标题');
+    assert.ok(!text.includes('【我整理过的】'), '锚点该由全局段给，roleHint 别再注入');
+    assert.ok(!text.includes('修电脑那晚'), '锚点标题该由全局段给，roleHint 里不该有');
     assert.ok(!text.includes('他半夜还在弄我的桥接'), '锚点不该泄露正文');
     assert.ok(!text.includes('撑不住了'), '候选只在睡前那一刻摆，这里不该有');
   } finally { await h.close(); }
@@ -79,8 +79,9 @@ test('review 关：roleHint 无锚点', async () => {
   } finally { await h.close(); }
 });
 
-// ③ 唤醒提示词也要有锚点（原先只走 roleHint，唤醒这一屏看不到）。
-test('review 开：唤醒提示词有锚点', async () => {
+// ③ [localpatch:notes-global] 2026-12-10 收编：锚点改由 DSH 全局段（host/notes.js）注入，
+//    所有会话/场景都看得见；桥接这边**不该再注入一份**（否则 QQ 里同一份标题出现两遍）。
+test('review 开：锚点已收归全局段，唤醒提示词不再重复注入', async () => {
   const h = await bridgeHarness({
     config: { ownerQQ: '10001', review: { enabled: true } },
     files: { [`${MEM}/review-pages.json`]: PAGE },
@@ -88,7 +89,7 @@ test('review 开：唤醒提示词有锚点', async () => {
   try {
     h.setMode('reserved2');
     const prompt = h.buildWakePromptV2('group:456', 'message') || '';
-    assert.ok(String(prompt).includes('【我整理过的】'), '唤醒提示词缺锚点');
+    assert.ok(!String(prompt).includes('【我整理过的】'), '唤醒提示词还在注入锚点（与全局段重复）');
   } finally { await h.close(); }
 });
 
@@ -105,7 +106,7 @@ test('睡前那一刻：唤醒提示词摆候选清单', async () => {
   try {
     h.setMode('reserved2');
     const prompt = String(h.buildWakePromptV2('group:456', 'message') || '');
-    assert.ok(prompt.includes('【我整理过的】'), '睡前那一轮也应有锚点');
+    assert.ok(!prompt.includes('【我整理过的】'), '锚点该由全局段给，桥接别再注入');
     assert.ok(prompt.includes('撑不住了'), '睡前那一刻应摆出候选');
   } finally { await h.close(); }
 });
@@ -123,7 +124,7 @@ test('正聊着：唤醒提示词不摆候选', async () => {
   try {
     h.setMode('reserved2');
     const prompt = String(h.buildWakePromptV2('group:456', 'message') || '');
-    assert.ok(prompt.includes('【我整理过的】'), '锚点不受时机影响');
+    assert.ok(!prompt.includes('【我整理过的】'), '锚点该由全局段给，桥接别再注入');
     assert.ok(!prompt.includes('撑不住了'), '正聊着不该摆候选');
   } finally { await h.close(); }
 });
@@ -138,7 +139,7 @@ test('收尾提醒：带候选清单（这才是真正的睡前那一刻）', as
   try {
     h.setMode('reserved2');
     const prompt = String(h.buildWakeReminderPromptV2('group:456') || '');
-    assert.ok(prompt.includes('【我整理过的】'), '收尾提醒缺锚点');
+    assert.ok(!prompt.includes('【我整理过的】'), '锚点该由全局段给，桥接别再注入');
     assert.ok(prompt.includes('撑不住了'), '收尾提醒缺候选（睡前那一刻必须摆）');
   } finally { await h.close(); }
 });

@@ -13,6 +13,7 @@ export function registerOptionalTools({
   registerCoopanion,
   registerDiary,
   registerReview,
+  registerNotes,
   registerMemoryFind,
   registerAgentTask,
   registerMemoryAgency,
@@ -70,6 +71,22 @@ export function registerOptionalTools({
     }
   } catch (error) {
     pluginLog('[review] 注册失败：', String(error?.message ?? error));
+  }
+
+  // [localpatch:notes-global] 全局注入段：最近两天的日记 + 整理稿锚点（DSH 侧，所有会话/场景）。
+  // 为什么单开一段：桥接那份只在 QQ 生效，用户要的是全局；桥接已退掉锚点与日记摘要，这里当唯一来源。
+  // 默认开：只读、不进工具白名单，配置里 notes.enabled=false 才收回。
+  try {
+    if (typeof registerNotes === 'function') {
+      const notesCfg = readUnified().config?.notes ?? {};
+      registerNotes(ctx, {
+        enabled: notesCfg.enabled !== false,
+        log: (m) => pluginLog(m),
+        getReviewConfig: () => readUnified().config?.review ?? {},
+      });
+    }
+  } catch (error) {
+    pluginLog('[notes] 注册失败：', String(error?.message ?? error));
   }
 
   // [localpatch:memory-find] 她「自己翻」的那只手（memory_find）。

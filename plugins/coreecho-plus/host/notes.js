@@ -1,0 +1,154 @@
+/**
+ * plugins/coreecho-plus/host/notes.js — 全局注入段：最近两天的日记 + 整理稿锚点
+ *
+ * 为什么有这一支（用户 2026-12-10 m01533）：
+ *   「这个目前只在QQ生效吗，应该是全局端的，在其他场景和会话都可以用」
+ *   设计稿 `2026-12-09-diary-positioning.md` §四 标题本来就是「PC 端要接的」，
+ *   §七 末条还写了顺序：日记 → 整理稿锚点。所以这两块本该在 DSH 侧有一份，
+ *   而不是只躺在 QQ 桥接那份 prompt 里。
+ *
+ * 落到哪个口子：DSH 的 `systemPrompt.section`
+ *   - `text` 允许是函数，agent loop 每个 step 装配时求一次 → 天然「每轮重算」，不用缓存。
+ *   - 必须 `interpolate: false`：默认会对 `{{x}}` 做插值，未知引用会让整段 prompt 组装抛错；
+ *     她写的日记/标题里出现 `{{` 就会炸掉整轮。
+ *   - `name` 要唯一，重复注册直接抛错，所以失败只记日志不重试。
+ *
+ * **分场景（用户 m01917「记得我们要分场景」→ m01979 选定 A）**
+ *   全局段对所有会话都生效，但同一段内容不该给所有地方：
+ *     · qq-group / qq-private（公开场合）→ 日记压缩到 ≤420 字，**不给**锚点
+ *     · qq-owner（主人私聊）、dsh（她自己的房间）→ 日记 ≤600 字 + 锚点
+ *     · dispatch（coreecho_dispatch 的只读子 agent）→ 整段不给，它们只该看到任务
+ *   场景靠 `lib/prompt-scenes.js` 那本登记本认（`AssembleContext` 只给 `agent.id`，
+ *   scope 是不透明对象，没办法从上下文里读场景）。
+ *
+ * 单一来源：桥接那份已经把锚点（reviewPromptBlock 的 out.text）与日记摘要（diaryPromptLine）
+ * 退掉，见 docs/cases/2026-12-09-review-anchor.md。
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261211-v14';
+import { parseDiaryMarkdown } from '../../../src/diary-md.js?rev=20261211-v14';
+import { renderDiaryDigest } from '../../../core/self-memory.js?rev=20261211-v14';
+import { selectReviewAnchors } from '../../../core/review-anchor.js?rev=20261211-v14';
+import { REVIEW_STORE_FILE } from '../../../src/bridge/review-store.js?rev=20261211-v14';
+import { readPromptScene, SCENES } from '../lib/prompt-scenes.js?rev=20261211-v14';
+// 日记本真身的口径只有一份（`<char>/bili/whale-diary.md`，没有 bili 层落 memory），
+// 这里复用 host/diary.js 的实现，避免第三处分叉。
+import { diaryFileOf } from './diary.js';
+
+/** 段的位置：在她的人格/技能之后、工具说明之前那一带（不抢 persona 的位置）。 */
+export const NOTES_ORDER = 1450;
+
+/** 日记摘要：最多两天（设计稿给的是 1~2 天 / ≤800，这里留余量给锚点）。 */
+export const NOTES_DIARY_DAYS = 2;
+export const NOTES_DIARY_CHARS = 600;
+/** 公开场合（群聊 / 非主人私聊）的压缩额度：每次醒来都带一份，不能太长。 */
+export const NOTES_DIARY_CHARS_PUBLIC = 420;
+
+/**
+ * 每个场景给什么。改动这里就等于改「她在哪个地方看得见什么」，动之前先看设计稿 §四。
+ * `anchors: false` = 不出现【我整理过的】（群里没人会 review_open，白花 token）。
+ * `skip: true`     = 整段不出。
+ */
+export const NOTES_SCENE_RULES = Object.freeze({
+  [SCENES.QQ_GROUP]: { diaryDays: NOTES_DIARY_DAYS, diaryChars: NOTES_DIARY_CHARS_PUBLIC, anchors: false },
+  [SCENES.QQ_PRIVATE]: { diaryDays: NOTES_DIARY_DAYS, diaryChars: NOTES_DIARY_CHARS_PUBLIC, anchors: false },
+  [SCENES.QQ_OWNER]: { diaryDays: NOTES_DIARY_DAYS, diaryChars: NOTES_DIARY_CHARS, anchors: true },
+  [SCENES.DSH]: { diaryDays: NOTES_DIARY_DAYS, diaryChars: NOTES_DIARY_CHARS, anchors: true },
+  [SCENES.DISPATCH]: { skip: true },
+});
+
+export function sceneRule(scene) {
+  return NOTES_SCENE_RULES[String(scene ?? '')] ?? NOTES_SCENE_RULES[SCENES.DSH];
+}
+
+const DIARY_HEADER = '【最近两天的日记】';
+const ANCHOR_HEADER = '【我整理过的】想细看就说要打开哪一篇（review_open 按标题即可）';
+
+/**
+ * 拼全局段正文。失败一律返回空串（注入是锦上添花，不能因为读不到日记把轮次搞挂）。
+ * @param {{memoryDir?: string, reviewConfig?: object, scene?: string, now?: number}} opts
+ * @returns {string}
+ */
+export function renderNotes({ memoryDir, reviewConfig = {}, scene = SCENES.DSH, now = Date.now() } = {}) {
+  const rule = sceneRule(scene);
+  if (rule.skip) return '';
+  const dir = String(memoryDir ?? '');
+  const blocks = [];
+
+  // 1) 日记：最近两天（公开场合压到 420 字）
+  try {
+    const file = diaryFileOf(dir);
+    if (file && fs.existsSync(file)) {
+      const entries = parseDiaryMarkdown(fs.readFileSync(file, 'utf8'));
+      const digest = renderDiaryDigest(entries, {
+        days: rule.diaryDays,
+        maxChars: rule.diaryChars,
+        now,
+      });
+      if (digest?.text) blocks.push(`${DIARY_HEADER}\n${digest.text}`);
+    }
+  } catch { /* 读不到就当没写，不猜 */ }
+
+  // 2) 整理稿锚点：只有标题/日期/人物，正文一个字不进（群里不给）
+  if (rule.anchors) {
+    try {
+      const file = path.join(dir, REVIEW_STORE_FILE);
+      if (fs.existsSync(file)) {
+        const body = JSON.parse(fs.readFileSync(file, 'utf8'));
+        const pages = Array.isArray(body?.pages) ? body.pages : [];
+        if (pages.length) {
+          // 注意：config 必须原样传，`{}` 会被 normalizeReviewConfig 判成 enabled:false → 永远空
+          const out = selectReviewAnchors({ pages, records: [], config: reviewConfig, now });
+          const lines = Array.isArray(out?.lines) ? out.lines : [];
+          if (lines.length) blocks.push(`${ANCHOR_HEADER}\n${lines.join('\n')}`);
+        }
+      }
+    } catch { /* 同上 */ }
+  }
+
+  return blocks.join('\n\n');
+}
+
+/** `AssembleContext.agent.id` 可能是字符串或字符串子类型，统一成串再查登记本。 */
+function sessionIdOf(context) {
+  const id = context?.agent?.id;
+  return id === undefined || id === null ? '' : String(id);
+}
+
+/**
+ * 挂全局段。返回 dispose（插件卸载时调）。
+ * @param {any} ctx DSH 插件上下文
+ * @param {{enabled?: boolean, log?: (m: string) => void, getReviewConfig?: () => object, memoryDir?: (() => string)|string}} opts
+ */
+export function registerNotes(ctx, { enabled = true, log = () => {}, getReviewConfig, memoryDir, sceneFile } = {}) {
+  if (!enabled) {
+    log('[notes] 关闭');
+    return () => {};
+  }
+  const systemPrompt = ctx.get?.('systemPrompt');
+  if (!systemPrompt?.section) {
+    log('[notes] 未找到 systemPrompt 服务，全局段未挂');
+    return () => {};
+  }
+  try {
+    const dispose = systemPrompt.section({
+      name: 'coreecho:notes',
+      order: NOTES_ORDER,
+      interpolate: false,
+      text: (context) => renderNotes({
+        memoryDir: typeof memoryDir === 'function' ? memoryDir() : (memoryDir ?? activeMemoryPaths().dir),
+        reviewConfig: typeof getReviewConfig === 'function' ? (getReviewConfig?.() ?? {}) : {},
+        scene: readPromptScene(sessionIdOf(context), sceneFile ? { file: sceneFile } : {}),
+        now: Date.now(),
+      }),
+    });
+    log('[notes] 已挂全局段：最近两天的日记 + 整理稿锚点（按场景分：群聊短/无私密锚点，dispatch 不给）');
+    return () => {
+      try { dispose?.(); } catch { /* ignore */ }
+    };
+  } catch (e) {
+    log(`[notes] 全局段注册失败：${e?.message ?? e}`);
+    return () => {};
+  }
+}

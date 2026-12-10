@@ -35,6 +35,7 @@ import { mdToPlain, splitForQQ, truncateText, truncateTextTail } from './md-to-p
 import { SENSITIVE_RE, SECRET_TOKEN_RE } from './sensitive.js?rev=20261211-v14';
 import { looksLikeUnfinished, selectWaitBatch } from './v2-wait.js?rev=20261211-v14';
 import { compactModelMessage } from '../plugins/coreecho-plus/lib/qq-model-view.js?rev=20261211-v14';
+import { recordPromptScene, sceneOfQqKey, SCENES } from '../plugins/coreecho-plus/lib/prompt-scenes.js?rev=20261211-v14'; // [localpatch:notes-scene]
 import { atInfo } from '../plugins/coreecho-plus/lib/qq-at.js?rev=20261211-v14';
 import {
   historyWatermark, normalizeHistoryConfig,
@@ -213,6 +214,9 @@ import { checkProfileMcp, presetMismatch } from './dsh-health.js?rev=20261211-v1
 import { createContextTelemetry } from './context-telemetry.js?rev=20261211-v14';
 import { createBiliDynamicsSync } from '../plugins/coreecho-plus/lib/bili-dynamics.js?rev=20261211-v14';
 import { createBiliShareScheduler } from '../plugins/coreecho-plus/lib/bili-share-scheduler.js?rev=20261211-v14';
+// [localpatch:notes-qq] QQ 这条路的提示词是桥接自己拼的，DSH 的 systemPrompt 段到不了这里，
+// 所以「最近两天的日记 + 锚点」在 QQ 侧必须由桥接调同一个渲染出口（按场景给额度）。
+import { renderNotes } from '../plugins/coreecho-plus/host/notes.js?rev=20261211-v14';
 import { createBiliCardSender, normalizeCardMode } from '../plugins/coreecho-plus/lib/bili-card.js?rev=20261211-v14';
 import { matchesBiliRoute, handleBiliRoute } from '../plugins/coreecho-plus/lib/routes-bili.js?rev=20261211-v14';
 import { matchesSlangRoute, handleSlangRoute } from '../plugins/coreecho-plus/lib/routes-slang.js?rev=20261211-v14';
@@ -384,6 +388,11 @@ function latestDailyLine(maxAgeDays) {
       if (maxAgeDays && (Date.now() - st.mtimeMs) / 86400000 > maxAgeDays) continue;
       const d = JSON.parse(fs.readFileSync(p, 'utf8'));
       if (d && d.weak === true) continue;
+      // [localpatch:digest-garbage] 2026-12-10 实机撞到：`digests/2026-12-08-daily.json` 的 `line`
+      //   存的是生成器的**格式要求**（「这一天发生了什么（40 字内…）|【用第一人称…】…」），
+      //   不是那天的事。它照样被当摘要念进提示词，读起来像给别人下的指令。
+      //   判据：出现这些元话术就整条丢弃，宁可少一行，也别把模板当回忆。
+      if (d && d.line && /字内|第三行|旁白视角|不要写|具体的人\/事/.test(String(d.line))) continue;
       if (d && d.line) return String(d.line).split("|").map((s) => s.trim()).filter(Boolean);
     }
   } catch {}
@@ -8756,6 +8765,19 @@ async function describeImageForModel(buffer, mimeType) {
     return 'failed';
   }
 
+  // [localpatch:notes-scene] 把「这个 DSH 会话属于哪个场景」登记进 state/prompt-scenes.json。
+  // 全局注入段（plugins/coreecho-plus/host/notes.js）拿不到 scope 里的场景信息，
+  // 只能靠这本登记本：群聊/非主人私聊 → 日记压短、不给锚点；主人私聊 → 全量。
+  // 登记失败不算错，读不到就降级成 'dsh'（她自己的房间）。
+  function recordSessionScene(key, sessionId) {
+    if (!sessionId) return;
+    try {
+      const isOwner = /^private:/.test(key) && key === `private:${cfg.ownerQQ ?? ''}`;
+      const scene = isOwner ? SCENES.QQ_OWNER : sceneOfQqKey(key);
+      recordPromptScene(sessionId, scene, { key });
+    } catch { /* 降级成本地场景：登记本坏了绝不能拖累投递 */ }
+  }
+
   async function ensureSession(key) {
     const epoch = sessionEpoch;
     const policy = sessionPolicy(key);
@@ -8774,6 +8796,7 @@ async function describeImageForModel(buffer, mimeType) {
           retireSession(key);
         } else {
           if (epoch !== sessionEpoch || !isCurrentSession(key, existing)) throw new Error('会话创建期间已重置或权限已变化');
+          recordSessionScene(key, existing);
           return existing;
         }
       }
@@ -8849,6 +8872,7 @@ async function describeImageForModel(buffer, mimeType) {
         throw new Error('会话创建期间已重置或权限已变化');
       }
       log(`新会话 ${key} -> ${sessionId}（模式 ${currentMode}，preset: ${modePreset(key, currentMode, cfg) ?? '默认'}）`);
+      recordSessionScene(key, sessionId);
       return sessionId;
     })();
     sessionPromises.set(key, promise);
@@ -12010,7 +12034,9 @@ let reviewAnchorCache = { at: 0, block: '', preSleep: null };
 let reviewStoreSingleton = null;
 /**
  * @param {{ preSleep?: boolean }} [opts] preSleep = 宿主判断的「此刻是不是睡前那一刻」
- *   （观察窗已满足 / 对方已收尾 / 她刚收尾）。默认 false → 只给锚点，不摆候选。
+ *   （观察窗已满足 / 对方已收尾 / 她刚收尾）。默认 false → 什么都不摆。
+ *   [localpatch:notes-global] 2026-12-10：锚点已收归 DSH 全局段（host/notes.js），
+ *   这里只剩「睡前候选清单」这一件事。
  */
 function reviewPromptBlock(opts = {}) {
   const preSleep = opts.preSleep === true;
@@ -12026,17 +12052,17 @@ function reviewPromptBlock(opts = {}) {
         fs, path, memoryDir: activeMemoryPaths().dir, log,
         core: reviewAnchor,
       });
-      // 注意：core 的 selectReviewAnchors 返回的 block 是**预算档 id**（review），
-      // 真正要注入的文本在 store.anchors().text（带【我整理过的】抬头）。
-      const out = reviewStoreSingleton.anchors({ records: [], config: reviewCfg, now });
-      // [localpatch:review-pick] 睡前候选清单（2026-12-10）：整理不是把今天全写下来，
+      // [localpatch:notes-global] 2026-12-10 收编：锚点（带【我整理过的】抬头那份）改由
+      //   DSH 全局段 plugins/coreecho-plus/host/notes.js 注入（所有会话/场景都看得见），
+      //   桥接这里**只留候选清单**，否则 QQ 里同一份标题会注入两遍。
+      // 睡前候选清单（2026-12-10）：整理不是把今天全写下来，
       //   是先摆 3~5 条给她挑。时段/已整理过/没东西 三种不摆由 core+store 判（这里不重复判）。
       //   records 从记忆卡现读：候选必须是「真记得的事」，不能是编的。
       const cand = reviewStoreSingleton.candidates({
         records: (() => { try { return readMemoryCardForRecall()?.records ?? []; } catch { return []; } })(),
         config: reviewCfg, now, preSleep,
       });
-      block = [out.text || '', cand.text || ''].filter(Boolean).join('\n\n');
+      block = cand.text || '';
     }
   } catch (e) {
     log(`[review] 锚点块跳过：${e?.message ?? e}`);
@@ -13710,10 +13736,26 @@ const askWaiters = new Map(); // key -> { qq, at }
     const personLine = personCardBlockV2(key, st, { relationInjected: relationInCognition });
     const conversationLine = conversationIdentityLineV2(key);
     const voiceLine = voiceStatusLine();
-    // [localpatch:diary-share] 日记进唤醒提示词；私密那本只在主人私聊里追加。
+    // [localpatch:diary-share] 私密那本只在主人私聊里追加。
+    // [localpatch:notes-qq] 2026-12-10 修正：公开日记摘要（最近两天）与整理稿锚点改由 `renderNotes`
+    //   统一渲染，桥接在**这里**也注入一份——因为 QQ 的提示词是桥接自己拼的（本函数），
+    //   DSH 的 systemPrompt 段（plugins/coreecho-plus/host/notes.js）只对 DSH 原生会话生效，
+    //   原先「收编给全局段」等于 QQ 侧整段消失（用户 m02171 贴的实机提示词里没有【最近两天的日记】）。
+    //   两处的额度/开关都来自 notes.js 的 NOTES_SCENE_RULES，不会再各写一套。
     const isOwnerPrivate = /^private:/.test(key) && key === `private:${cfg.ownerQQ ?? ''}`;
-    const diaryLine = diaryPromptLine() + (isOwnerPrivate ? diaryPrivateLine() : '');
-    const base = roleLine + identityLine + conversationLine + provenanceLine + adminLine + biliLine + liveLine + personLine + routeGuardLine + memoryCardLine + recallLine + reviewLine + voiceLine + tokenLine + initialPromptLine + antiAiLine + proactiveLine + closureLine + stickerLine + stickerMatchLine + replyLine + statusLine + wakeLine + memoryLine + participationLine + fishGuardLine + preSleepLine + "\n\n【说不准就翻原文】细节记不清的时候，用 memory_find 按原话里的字 / 日期 / 谁说的翻**一次**就够；翻不到就直接说记不清——别反复搜，也别凭印象编。\n" + roomPromptLine() + moodPromptLine() + affectLine + coreLine + cognitionLine + digestPromptLine() + diaryLine + leafPromptLine() + worldPromptLine(); // [localpatch:self-world-prompt][localpatch:diary-share][localpatch:core-wiring][localpatch:bridge-cognition-line][localpatch:review-wake]
+    const notesScene = /^group:/.test(key) ? 'qq-group' : (isOwnerPrivate ? 'qq-owner' : 'qq-private');
+    let notesLine = '';
+    try {
+      const notesBlock = renderNotes({
+        memoryDir: activeMemoryPaths().dir,
+        reviewConfig: (cfg.review && typeof cfg.review === 'object') ? cfg.review : {},
+        scene: notesScene,
+        now: Date.now(),
+      });
+      if (notesBlock) notesLine = `\n\n${notesBlock}\n`;
+    } catch { /* 注入是锦上添花，读不到就不给 */ }
+    const diaryLine = isOwnerPrivate ? diaryPrivateLine() : '';
+    const base = roleLine + identityLine + conversationLine + provenanceLine + adminLine + biliLine + liveLine + personLine + routeGuardLine + memoryCardLine + recallLine + reviewLine + voiceLine + tokenLine + initialPromptLine + antiAiLine + proactiveLine + closureLine + stickerLine + stickerMatchLine + replyLine + statusLine + wakeLine + memoryLine + participationLine + fishGuardLine + preSleepLine + "\n\n【说不准就翻原文】细节记不清的时候，用 memory_find 按原话里的字 / 日期 / 谁说的翻**一次**就够；翻不到就直接说记不清——别反复搜，也别凭印象编。\n" + roomPromptLine() + moodPromptLine() + affectLine + coreLine + cognitionLine + digestPromptLine() + notesLine + diaryLine + leafPromptLine() + worldPromptLine(); // [localpatch:self-world-prompt][localpatch:diary-share][localpatch:core-wiring][localpatch:bridge-cognition-line][localpatch:review-wake]
     lastWakePromptMeta = {
       role: roleLine.length,
       identity: identityLine.length,
@@ -13722,6 +13764,7 @@ const askWaiters = new Map(); // key -> { qq, at }
       admin: adminLine.length,
       bili: biliLine.length,
       diary: diaryLine.length,
+      notes: notesLine.length,
       memory: memoryCardLine.length,
       recall: recallLine.length,
       recallPicks: recallOut.stats?.picks ?? 0,

@@ -121,3 +121,28 @@ test('接线守卫：桥接的 diaryPromptLine 走 md 解析 + 两天摘要，�
   assert.match(bridge, /【最近两天的日记】/, '注入标题没换');
   assert.doesNotMatch(bridge, /segs\.push\("【这周】"/, '【这周】应已退役（与她日记重复、比日记更模糊）');
 });
+
+// [localpatch:notes-qq] 2026-12-10 修正：QQ 的提示词是桥接自己拼的，DSH 的 systemPrompt 段
+// 到不了那里——所以公开日记/锚点在**两条路**上各注入一次，但都走 `renderNotes` 同一个出口，
+// 额度与场景规则只认 NOTES_SCENE_RULES 一份。这两条守的就是「两边都有、但只有一套规则」。
+test('双向守卫：QQ 与 DSH 都注入，但共用 notes.js 那套场景规则', () => {
+  const bridge = fs.readFileSync(new URL('../src/bridge.js', import.meta.url), 'utf8');
+  const notes = fs.readFileSync(new URL('../plugins/coreecho-plus/host/notes.js', import.meta.url), 'utf8');
+  assert.match(notes, /parseDiaryMarkdown\(/, '全局段没读 md 那本');
+  assert.match(notes, /diaryDays: NOTES_DIARY_DAYS/, '场景规则表没按「最近两天」定额度');
+  assert.match(notes, /days: rule\.diaryDays/, '全局段没把场景额度喂给 renderDiaryDigest');
+  assert.match(notes, /NOTES_SCENE_RULES/, '缺场景规则表：分场景是前提（m01917）');
+  assert.match(notes, /interpolate: false/, '全局段必须关插值：她写的字里出现 {{ 会让整轮 prompt 组装抛错');
+  assert.match(notes, /selectReviewAnchors\(/, '全局段没接锚点');
+  // 桥接侧：同一个出口 + 按 key 认场景（群 / 主人私聊 / 非主人私聊各一档）
+  assert.match(bridge, /renderNotes\(\{/, 'QQ 侧没走同一个渲染出口（m02171：实机提示词里整段没有日记）');
+  assert.match(bridge, /qq-group|qq-owner|qq-private/, 'QQ 侧没按场景分档');
+  assert.match(bridge, /notesLine/, 'QQ 侧拼装里没有这一段');
+  assert.doesNotMatch(bridge, /diaryPromptLine\(\) \+/, '公开日记只走一处（notesLine），别再拼一遍');
+});
+
+test('守卫：模板垃圾行不得当摘要念出来', () => {
+  const bridge = fs.readFileSync(new URL('../src/bridge.js', import.meta.url), 'utf8');
+  // 实机踩到：digests/2026-12-08-daily.json 的 line 是「这一天发生了什么（40 字内…）」这种格式要求
+  assert.match(bridge, /字内\|第三行\|旁白视角/, '没有拦「元话术」的判据，模板会被当回忆念进提示词');
+});

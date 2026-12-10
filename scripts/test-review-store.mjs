@@ -104,14 +104,16 @@ test('坏文件不弄坏唤醒：落盘内容坏掉时当空册子读', () => {
   assert.equal(out.text, '');
 });
 
-test('接线：桥接真的会算锚点块、默认关时不读盘', () => {
+test('接线：锚点已收归全局段（桥接不再算）、默认关时不读盘', () => {
 ﻿// [localpatch:anchor-meta] 接线断言：桥接真的会算锚点块、且默认关时不读盘。
 // 这条不测「块里有几行」，只测「线接上了没有」——否则 store 再好也永远不被调用。
 const bridgeSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'bridge.js'), 'utf8');
 assert.match(bridgeSrc, /function reviewPromptBlock\(opts = \{\}\)/, '缺少 reviewPromptBlock（签名带 preSleep）');
 assert.match(bridgeSrc, /const reviewText = reviewPromptBlock\(\{ preSleep: preSleepMoment \}\);/, 'texts 里没接 review 档');
-assert.match(bridgeSrc, /const reviewText = reviewPromptBlock\(\);/, 'roleHint 那条路仍应只给锚点（不传 preSleep）');
-assert.match(bridgeSrc, /reviewStoreSingleton\.anchors\(\{ records: \[\], config: reviewCfg, now \}\)/, '没走 store.anchors');
+assert.match(bridgeSrc, /const reviewText = reviewPromptBlock\(\);/, 'roleHint 那条路仍应调 reviewPromptBlock（不传 preSleep）');
+// [localpatch:notes-global] 2026-12-10 收编：锚点搬去 DSH 全局段（host/notes.js），
+//   桥接这里若还在算 store.anchors 就是双份注入。
+assert.doesNotMatch(bridgeSrc, /reviewStoreSingleton\.anchors\(/, '桥接不该再算锚点块（已收归全局段）');
 assert.match(bridgeSrc, /if \(reviewCfg\.enabled === true\)/, '没有 review.enabled 开关（灰度纪律）');
 assert.match(bridgeSrc, /\[b\.persona, b\.misc, b\.skills, b\.review, b\.tools, b\.memory\]/, 'joinBlocks 没带上 review 档');
 });
@@ -219,7 +221,7 @@ test('接线：桥接夜里真的会算候选块', () => {
   const bridgeSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'bridge.js'), 'utf8');
   assert.match(bridgeSrc, /reviewStoreSingleton\.candidates\(\{/, '没走 store.candidates');
   assert.match(bridgeSrc, /readMemoryCardForRecall\(\)\?\.records/, '候选必须来自真记忆卡，不能是空数组');
-  assert.match(bridgeSrc, /\[out\.text \|\| '', cand\.text \|\| ''\]\.filter\(Boolean\)\.join\('\\n\\n'\)/, '候选块没并进 review 档');
+  assert.match(bridgeSrc, /block = cand\.text \|\| '';/, '候选块没并进 review 档（锚点已搬走，这里只留候选）');
   // [localpatch:pre-sleep-moment] 睡前那一刻的事实必须由宿主传进去（core 不猜钟点）
   assert.match(bridgeSrc, /function reviewPromptBlock\(opts = \{\}\)/, 'reviewPromptBlock 得能收到 preSleep');
   assert.match(bridgeSrc, /config: reviewCfg, now, preSleep,/, 'preSleep 没传进 store.candidates');

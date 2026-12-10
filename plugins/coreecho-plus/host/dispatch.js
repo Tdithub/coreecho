@@ -14,6 +14,7 @@
  */
 import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261211-v14';
 import { appendMemoryInboxEvent } from '../../../core/index.js?rev=20261211-v14';
+import { recordPromptScene, SCENES } from '../lib/prompt-scenes.js?rev=20261211-v14'; // [localpatch:notes-scene]
 
 const TOOL_DESCRIPTION =
   '把「查资料 / 看视频」外包给一个只读子 agent。子 agent 只有 web_search / web_fetch / bili_watch / bili_video ' +
@@ -81,6 +82,10 @@ export function registerDispatch(ctx, { enabled, log, writeMemory = defaultWrite
         agentPreset: 'coreecho-dispatch',
         delivery: 'caller',
       });
+
+      // [localpatch:notes-scene] 子 agent 是「工具人」，不该带日记/锚点：
+      // 认场景认的是会话 id，所以这里把 childId 登记成 dispatch（notes.js 见到就整段不出）。
+      try { recordPromptScene(activation?.childId, SCENES.DISPATCH, { key: goal.slice(0, 60) }); } catch { /* 登记失败=降级成本地场景，无害 */ }
 
       let result;
       try {

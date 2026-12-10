@@ -247,6 +247,9 @@ const tests = [
   // [localpatch:review-wake] 锚点+候选到底进没进提示词：从 roleHint / 唤醒提示词反查，
   // 顺带锁住 loadConfig 的透传段（漏一段 = 配置写了也没用，还可能静默少一段）。
   'test-review-inject.mjs',
+  // [localpatch:notes-global] 2026-12-10 收编：日记摘要 + 整理稿锚点改由 DSH 全局段注入
+  // （host/notes.js），这一段是全端唯一来源，所以单独一支守它（顺序/空 config/坏文件/注册参数）。
+  'test-notes.mjs',
   // [localpatch:memory-intent-wire] 3d 接线：预筛不拉卡、匹配到才动、群里不答盘点、失败可见。
   'test-memory-intent-wire.mjs',
   // 2026-12-07：掉层提示的功能断言（diffStageDemotions/stageCountsOf 真实调用，不是源码字符串）

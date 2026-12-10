@@ -1,0 +1,211 @@
+/**
+ * scripts/test-notes.mjs — 全局注入段（plugins/coreecho-plus/host/notes.js）的护栏。
+ *
+ * 为什么单开一支：这一段是「日记 + 整理稿锚点」的唯一注入点（QQ 桥接那份已退掉），
+ * 它错了就是全端一起错，而且错法很隐蔽——读不到文件、config 传空、插值炸整轮，
+ * 三种都表现为「她好像什么都没记得」，靠肉眼看不出来。
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { renderNotes, registerNotes, sceneRule, NOTES_ORDER } from '../plugins/coreecho-plus/host/notes.js';
+import * as scenes from '../plugins/coreecho-plus/lib/prompt-scenes.js';
+
+const tmpMemory = () => {
+  const charDir = fs.mkdtempSync(path.join(os.tmpdir(), 'notes-'));
+  const mem = path.join(charDir, 'memory');
+  fs.mkdirSync(mem, { recursive: true });
+  fs.mkdirSync(path.join(charDir, 'bili'), { recursive: true });
+  return { charDir, mem };
+};
+
+const writeDiary = (charDir, days) => {
+  const file = path.join(charDir, 'bili', 'whale-diary.md');
+  const body = days.map(([d, t]) => `## ${d}\n\n${t}\n`).join('\n');
+  fs.writeFileSync(file, `# 鲸鱼日记\n\n${body}`, 'utf8');
+  return file;
+};
+
+const writePages = (mem, pages) => {
+  fs.writeFileSync(path.join(mem, 'review-pages.json'), JSON.stringify({ version: 1, pages }), 'utf8');
+};
+
+const day = (offset) => {
+  const d = new Date(2026, 11, 10, 12, 0, 0);
+  d.setDate(d.getDate() - offset);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+const NOW = new Date(2026, 11, 10, 12, 0, 0).getTime();
+
+test('顺序：日记在前、锚点在后（设计稿 §七 末条）', () => {
+  const { charDir, mem } = tmpMemory();
+  writeDiary(charDir, [[day(0), '今天跟他互相放狠话。'], [day(1), '昨天聊了聊记忆。']]);
+  writePages(mem, [{
+    id: 'rv-1', title: '修电脑那晚', period: day(1), createdAt: NOW - 3600_000,
+    body: '他半夜还在弄我的桥接，正文不该出现在注入里。', persons: ['土豆'],
+  }]);
+  const text = renderNotes({ memoryDir: mem, reviewConfig: { enabled: true }, now: NOW });
+  const iDiary = text.indexOf('【最近两天的日记】');
+  const iAnchor = text.indexOf('【我整理过的】');
+  assert.ok(iDiary >= 0, '缺日记抬头');
+  assert.ok(iAnchor >= 0, '缺锚点抬头');
+  assert.ok(iDiary < iAnchor, '顺序反了：日记应在锚点之前');
+  assert.ok(text.includes('放狠话'), '日记正文没进来');
+  assert.ok(text.includes('修电脑那晚'), '锚点缺标题');
+  assert.ok(!text.includes('正文不该出现在注入里'), '锚点泄露正文（正文一个字都不该进注入）');
+});
+
+test('config 传空 → 锚点整块不出（normalizeReviewConfig 判 enabled:false 的坑）', () => {
+  const { charDir, mem } = tmpMemory();
+  writeDiary(charDir, [[day(0), '今天没什么事。']]);
+  writePages(mem, [{
+    id: 'rv-1', title: '修电脑那晚', period: day(1), createdAt: NOW - 3600_000, body: '正文', persons: [],
+  }]);
+  const text = renderNotes({ memoryDir: mem, reviewConfig: {}, now: NOW });
+  assert.ok(text.includes('【最近两天的日记】'), '日记不该被 config 影响');
+  assert.ok(!text.includes('【我整理过的】'), '没开 review 时不该出锚点');
+});
+
+test('什么都没有 → 返回空串（不拿空节骗字数）', () => {
+  const { mem } = tmpMemory();
+  assert.equal(renderNotes({ memoryDir: mem, reviewConfig: { enabled: true }, now: NOW }), '');
+});
+
+test('读不到/坏文件 → 空串，不抛（注入是锦上添花，不能把轮次搞挂）', () => {
+  const { charDir, mem } = tmpMemory();
+  fs.writeFileSync(path.join(charDir, 'bili', 'whale-diary.md'), '', 'utf8');
+  fs.writeFileSync(path.join(mem, 'review-pages.json'), '{不是 json', 'utf8');
+  const text = renderNotes({ memoryDir: mem, reviewConfig: { enabled: true }, now: NOW });
+  assert.equal(typeof text, 'string');
+  assert.ok(!text.includes('【我整理过的】'), '坏 json 不该出锚点');
+});
+
+test('注册：name 唯一、interpolate:false、text 是函数（每 step 重算）', () => {
+  const { charDir, mem } = tmpMemory();
+  writeDiary(charDir, [[day(0), '今天没什么事。']]);
+  let captured = null;
+  let disposed = 0;
+  const ctx = {
+    get: (n) => (n === 'systemPrompt'
+      ? { section: (cfg) => { captured = cfg; return () => { disposed += 1; }; } }
+      : undefined),
+  };
+  const logs = [];
+  const dispose = registerNotes(ctx, {
+    log: (m) => logs.push(m),
+    memoryDir: () => mem,
+    getReviewConfig: () => ({ enabled: true }),
+  });
+  assert.ok(captured, '没挂段');
+  assert.equal(captured.name, 'coreecho:notes');
+  assert.equal(captured.order, NOTES_ORDER);
+  assert.equal(captured.interpolate, false, '必须关插值：她写的 {{ 会让整轮 prompt 组装抛错');
+  assert.equal(typeof captured.text, 'function', 'text 得是函数，否则锚点不会每轮重算');
+  assert.ok(String(captured.text()).includes('【最近两天的日记】'));
+  dispose();
+  assert.equal(disposed, 1, 'dispose 没把段摘掉');
+});
+
+test('注册：没有 systemPrompt 服务 / 关着 → 不炸、不挂', () => {
+  const logs = [];
+  const off = registerNotes({ get: () => undefined }, { enabled: false, log: (m) => logs.push(m) });
+  off();
+  let called = false;
+  const noSvc = registerNotes({ get: () => ({}) }, { log: (m) => logs.push(m) });
+  noSvc();
+  assert.equal(called, false);
+  assert.ok(logs.some((m) => m.includes('未找到 systemPrompt')), '缺服务时该留一句日志');
+});
+
+// ── 分场景（用户 m01917「记得我们要分场景」/ m01979 选 A） ──────────────────
+
+test('分场景：群聊 → 只有日记，没有「我整理过的」', () => {
+  const { charDir, mem } = tmpMemory();
+  writeDiary(charDir, [[day(0), '今天他洗澡去了。'], [day(1), '聊了聊记忆。']]);
+  writePages(mem, [{
+    id: 'rv-1', title: '修电脑那晚', period: day(1), createdAt: NOW - 3600_000, body: '正文', persons: [],
+  }]);
+  const text = renderNotes({ memoryDir: mem, reviewConfig: { enabled: true }, scene: 'qq-group', now: NOW });
+  assert.ok(text.includes('【最近两天的日记】'), '群里也该记得日记');
+  assert.ok(!text.includes('【我整理过的】'), '群里不该带锚点（没人会 review_open，白花 token）');
+});
+
+test('分场景：主人私聊 → 日记 + 锚点都在', () => {
+  const { charDir, mem } = tmpMemory();
+  writeDiary(charDir, [[day(0), '今天他洗澡去了。']]);
+  writePages(mem, [{
+    id: 'rv-1', title: '修电脑那晚', period: day(1), createdAt: NOW - 3600_000, body: '正文', persons: [],
+  }]);
+  const text = renderNotes({ memoryDir: mem, reviewConfig: { enabled: true }, scene: 'qq-owner', now: NOW });
+  assert.ok(text.includes('【最近两天的日记】'));
+  assert.ok(text.includes('【我整理过的】'));
+});
+
+test('分场景：dispatch 子 agent → 整段不给', () => {
+  const { charDir, mem } = tmpMemory();
+  writeDiary(charDir, [[day(0), '今天他洗澡去了。']]);
+  writePages(mem, [{
+    id: 'rv-1', title: '修电脑那晚', period: day(1), createdAt: NOW - 3600_000, body: '正文', persons: [],
+  }]);
+  assert.equal(renderNotes({ memoryDir: mem, reviewConfig: { enabled: true }, scene: 'dispatch', now: NOW }), '');
+});
+
+test('分场景：群聊额度比本地会话紧（420 vs 600，且两处都不超自己的上限）', () => {
+  const { charDir, mem } = tmpMemory();
+  // renderDiaryDigest 每天只取一段（单行会被截到 240 字左右），所以真正吃额度的是「多天长段」。
+  const long = '写了很多很多字。'.repeat(60);
+  writeDiary(charDir, [[day(0), long], [day(1), long]]);
+  assert.ok(sceneRule('qq-group').diaryChars < sceneRule('dsh').diaryChars, '两档额度该不同');
+  assert.equal(sceneRule('dispatch').skip, true);
+  const pub = renderNotes({ memoryDir: mem, reviewConfig: {}, scene: 'qq-group', now: NOW });
+  const own = renderNotes({ memoryDir: mem, reviewConfig: {}, scene: 'dsh', now: NOW });
+  assert.ok(pub.length <= 420 + 60, `群聊段落超额度：${pub.length}`);
+  assert.ok(own.length <= 600 + 60, `本地段落超额度：${own.length}`);
+});
+
+test('场景登记本：记不住 → dsh；登记后读得回；过期自动失效', () => {
+  const { recordPromptScene, readPromptScene, __clearSceneCache } = scenes;
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'scenes-')), 'prompt-scenes.json');
+  assert.equal(readPromptScene('s1', { file, now: NOW }), 'dsh', '没登记过 = 她自己的房间');
+  assert.equal(recordPromptScene('s1', 'qq-group', { key: 'group:1', file, now: NOW }), true);
+  __clearSceneCache();
+  assert.equal(readPromptScene('s1', { file, now: NOW }), 'qq-group');
+  // 过期（TTL 12h）
+  assert.equal(readPromptScene('s1', { file, now: NOW + 13 * 3600_000 }), 'dsh', '过期该降级成 dsh');
+  // 再写一次会顺手剔除过期项，文件里不留垃圾
+  recordPromptScene('s2', 'qq-owner', { file, now: NOW + 13 * 3600_000 });
+  __clearSceneCache();
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(Object.keys(saved), ['s2'], '过期条目该被清掉');
+  // 坏文件不抛
+  fs.writeFileSync(file, '{坏', 'utf8');
+  __clearSceneCache();
+  assert.equal(readPromptScene('s1', { file, now: NOW }), 'dsh');
+});
+
+test('注册后的 text(context) 真按会话 id 认场景', () => {
+  const { charDir, mem } = tmpMemory();
+  writeDiary(charDir, [[day(0), '今天他洗澡去了。']]);
+  writePages(mem, [{
+    id: 'rv-1', title: '修电脑那晚', period: day(1), createdAt: NOW - 3600_000, body: '正文', persons: [],
+  }]);
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'scenes-')), 'prompt-scenes.json');
+  scenes.recordPromptScene('sess-group', 'qq-group', { file });
+  scenes.recordPromptScene('sess-disp', 'dispatch', { file });
+  scenes.__clearSceneCache();
+  let captured = null;
+  registerNotes({
+    get: (n) => (n === 'systemPrompt' ? { section: (cfg) => { captured = cfg; return () => {}; } } : undefined),
+  }, { memoryDir: () => mem, getReviewConfig: () => ({ enabled: true }), sceneFile: file });
+  const groupText = captured.text({ agent: { id: 'sess-group' }, scope: {} });
+  const dispText = captured.text({ agent: { id: 'sess-disp' }, scope: {} });
+  const localText = captured.text({ agent: { id: 'sess-local' }, scope: {} });
+  assert.ok(groupText.includes('【最近两天的日记】'));
+  assert.ok(!groupText.includes('【我整理过的】'), '群会话不该带锚点');
+  assert.equal(dispText, '', 'dispatch 会话整段不给');
+  assert.ok(localText.includes('【我整理过的】'), '本地会话该带锚点');
+});

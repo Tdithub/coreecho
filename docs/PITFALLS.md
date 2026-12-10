@@ -5186,3 +5186,62 @@ Select-String -Path $env:USERPROFILE\.dsh\plugins\coreecho\presets\coreecho-disp
 **顺带记住**：`~/.dsh/.agent-presets/` 是 DSH 0.1.5 的老机制，0.1.7 起完全不读（见
 `scripts/setup-dsh.mjs` 的注释）；在那目录里找证据只会找到过期副本。
 
+
+## #166 全局注入段必须 `interpolate: false`，`text` 要写成函数（2026-12-10）
+
+**现象**：想把「最近两天的日记 + 整理稿锚点」从 QQ 桥接挪到 DSH 全局段（所有会话/场景），
+差点用 `text: renderNotes()` 直接给字符串，并漏了 `interpolate`。
+
+**为什么错**：`dsh-system-prompt` 的 `PromptSection`：
+- `text: string | ((context) => string)`；agent loop 在 `agent/pre-step` 之前对每个拟议步骤
+  调一次 `assemble(context)` → **写成函数才是「每轮重算」**，写死字符串就是进程启动那一刻的快照。
+- 默认会对段做 `{{variable}}` 插值，**未知引用 / 无值引用 / 格式错误的完整组都会抛错**，
+  抛的是整段 prompt 组装，不是那一段 → 她日记或整理稿标题里出现 `{{` 会让整轮对话直接挂。
+- `name` 全局唯一，重复注册直接抛错（插件重载两次就炸）。
+
+**正确写法**（`plugins/coreecho-plus/host/notes.js`）：
+```js
+systemPrompt.section({ name: 'coreecho:notes', order: 1450, interpolate: false,
+  text: () => renderNotes({ memoryDir: activeMemoryPaths().dir, reviewConfig: getReviewConfig(), now: Date.now() }) })
+```
+失败只记日志、不重试（注入是锦上添花，不能把轮次搞挂）。
+
+## #167 把 `config` 传成 `{}` → 锚点静默为空，看起来像「注入没接上」（2026-12-10）
+
+**现象**：真机探针里 `store.anchors({ now })` 不传 config，返回空文本，一度以为没写进档案。
+
+**真因**：`selectReviewAnchors` 第一行是 `if (!cfg.enabled) return { lines: [] }`，
+`normalizeReviewConfig({})` 得 `enabled: false` —— **空配置 = 关**，静默返回空，不报错。
+
+**规矩**：任何「传 config 进去算锚点」的调用点都要把 `config.json` 里那一段原样传
+（`readUnified().config?.review`），别用 `{}` 占位；测试里也要有一条「config 空 → 整块不出」的断言
+（`scripts/test-notes.mjs`）。
+
+## 168. `recordSessionScene` 里 try/catch 包小了：`cfg.ownerQQ` 在 try 外，登记失败连带 `ensureSession` 抛（2026-12-10）
+
+- **症状**：加完分场景后 `node scripts/test-purpose-wiring.mjs` 直接 8 项全红——每个投递都是 `status: 'delivery-failed'`
+  （期望 `delivered`），审计从 203 掉到 202。
+- **真因**：`src/bridge.js` 的 `recordSessionScene(key, sessionId)` 是这么写的——
+  ```js
+  try { recordPromptScene(sessionId, sceneOfQqKey(key), { key }); } catch {}
+  if (cfg.ownerQQ && String(cfg.ownerQQ) === ...)   // ← 这一行在 try 外面
+  ```
+  测试沙箱里没有真实的 `cfg`，`cfg.ownerQQ` 抛 `TypeError`，`ensureSession` 整条挂掉，投递自然全失败。
+- **改法**：把整个函数体（含 `cfg` 判 owner 那段）**整体**包进 `try { ... } catch {}`——
+  登记场景是锦上添花，永远不该影响会话本身的建立。
+- **教训**：往热路径（`ensureSession`、每轮 prompt 装配）里塞新的辅助调用，最外层必须是
+  「**整个函数的失败都不能外溢**」的边界，不是「把我知道会抛的那一句话包起来」。改完先跑
+  `test-purpose-wiring.mjs`，它比 audit 更早发现这类外溢。
+
+## 169. 把「DSH 全局段」当成所有路径的全局：QQ 的 prompt 是桥接自拼的（2026-12-10）
+
+- **症状**：分场景全局段上线、DSH 本地会话能看到日记，但 QQ 私聊的实机提示词里**整段没有**
+  【最近两天的日记】【我整理过的】——用户贴出原文才发现（m02171）。
+- **真因**：QQ 的提示词由 `src/bridge.js` 的 `base = roleLine + … + digestPromptLine() + diaryLine + …`
+  自己拼；`systemPrompt.section`（`plugins/coreecho-plus/host/notes.js`）只作用于 DSH 原生会话。
+  §八 把桥接侧那份退掉时，等于在 QQ 上删掉了它。
+- **改法**：桥接调同一个 `renderNotes()`（按 key 判 qq-group / qq-owner / qq-private），
+  额度只认 `NOTES_SCENE_RULES`，两边不会分叉；顺带把 `latestDailyLine()` 的模板垃圾行（含「字内」「第三行」等
+  元话术）整条丢弃——`digests/2026-12-08-daily.json` 的 `line` 就是格式要求，被当摘要念了出来。
+- **教训**：「全局」要问一句**谁在拼这份 prompt**。桥接自拼的字符串是第二条装配线，
+  改注入面之前先定位那条路径的拼装函数，再决定是退掉还是两边都接。

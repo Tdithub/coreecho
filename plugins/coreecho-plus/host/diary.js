@@ -62,7 +62,7 @@ function diaryDir() {
  * 两支笔记在 jsonl 上，于是「她写的」和「注入读的」是两本不同的本子，写了她自己也看不见。
  * cliff 处理：没有 bili 层（旧布局/临时目录）就落到 `<memory>/whale-diary.md`，别再分叉第三处。
  */
-function diaryFileOf(memoryDir) {
+export function diaryFileOf(memoryDir) {
   const dir = String(memoryDir ?? '');
   if (!dir) return '';
   const base = path.basename(dir) === 'memory' ? path.dirname(dir) : dir;
