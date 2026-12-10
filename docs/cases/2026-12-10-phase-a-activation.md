@@ -116,3 +116,37 @@ T7  [rest] closed→rest=…ms observeMs=… rejected=… verdict=immediate|wait
 · 预算开启后，若人格卡仍是旧的长版本，persona 会被硬切到 3000 字：
   开启前确认人格卡是 2055 字那版（persona-lite）
 ```
+
+## 八、实测记录（2026-12-11 点火）
+
+点火当天抓到两个「代码里写对了、真机上是空的」缺陷，都在插件侧，与 core 无关：
+
+`	ext
+① [memory-correction] 注册失败： cannot get property "registerTool" without inject
+   → 第四支笔从没注册上（ctx.registerTool 摸容器代理必抛），改 ctx.get('tools').register()
+② 换契约后又撞第二道门： tool "correct_memory" must declare output { schema, render, … }
+   → tools.register 强制要渲染器，补 output:{schema:{},render}
+③ [stage] disabled（stage.enabled 不是 true）连打三天
+   → 配置一直是对的；插件壳 runMemoryCardMaintenance 手写 return 漏了 stage，
+     计时器拿到 undefined，stageDigest 把「字段没传出来」渲染成「开关没开」
+`
+
+重启后的真机首轮（`~/.dsh/surfcore/plugin.log`）：
+
+`	ext
+[18:41:21.302Z] [memory-correction] 已注册 correct_memory / recall_correction（第四支笔）
+[18:41:33.754Z] [stage] promoted=0 demoted=0 proposed=0 records=1331 staging=1252 long=79 quantum=0 archive=0
+`
+
+冒烟：`correct_memory` 拿一个不存在的 id 调用，返回
+`{ok:false, code:"MEMORY_NOT_FOUND", error:"记忆不存在"}` —— 注册、参数、错误路径全通（不是静默成功）。
+
+尚未出线的两条（都是「要发生一件事才会写」）：
+
+`	ext
+T1 [prompt]  state/bridge.log —— 重启后她还没构建过一次 prompt（安静时段，08:30 后才有）
+T7 [rest]    state/bridge.log —— 要她真收一次尾（说过「回头见」）才会写，逻辑已接
+`
+
+**教训**：A 阶段操作单原来写「若 [stage] 打 disabled → 配置没被读到」，
+错在把观测层的 bug 当配置问题排查；已改成先查插件壳有没有传字段（PITFALLS #178）。
