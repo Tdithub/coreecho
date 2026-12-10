@@ -237,6 +237,9 @@ const tests = [
   'test-working-wire.mjs',
   // [localpatch:prompt-volume] T1 验收：唤醒提示词的体积行（默认静默，超阈值才打）。
   'test-prompt-volume.mjs',
+  // [localpatch:t7-t9-observability] T7/T9 验收的**接线**层：收尾→安静耗时行 + 分层抖动行。
+  // 判据本身在 core（test-attend-gate / test-memory-stage），这条只管「事实喂进去了、打不打按 core」。
+  'test-digest-wiring.mjs',
   // [localpatch:memory-correction-tool] 第四支笔入口：注册 + QQ 白名单 + action 分支。
   'test-memory-correction-tool.mjs',
   'test-her-voice.mjs',

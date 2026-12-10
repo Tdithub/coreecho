@@ -274,6 +274,9 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
     buildWakePromptV2, buildWakeSnapshotV2, wakeFoldedNoticeV2, sendWakePromptV2, socialV2,
     // [localpatch:prompt-volume] 体积断言要能直接调那个纯函数（它只喂数据，判据在 core）。
     wakeVolumeLineV2,
+    // [localpatch:t7-observability] 收尾→安静的耗时行：同样只喂三类事实（收尾时刻/安静时刻/
+    //   观察窗），判据一律在 core 的 restDigest，桥接不重写阈值。
+    restLineForV2,
     currentRoleHint, currentRoleHintV2, adminPromptLine, ownerMessageTag,
     memoryCardPromptBlock, recordMemoryInboxEvent, recordSelfMemoryEvent,
     refreshMode, modeAllowed, trackTurnEvent, replayPendingWakeReasonsV2,

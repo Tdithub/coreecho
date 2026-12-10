@@ -197,3 +197,51 @@ test-memory-stage +1（stageDigest：真机量级不误报 / 抖动与激进各�
 test-attend-gate +1（restDigest：立刻安静不报 / observeMs=0 却久等要报 / 缺时间点不计）
 审计 core 207/208（+1 跳过 = 全绿）
 ```
+
+## 十、T7 / T9 的接线（2026-12-10 17:20，桥接 + 插件各一行）
+
+core 的三个 digest 就位后，**数据源齐了但日志里一个字都不会出现**——判据是纯函数，
+没人调它就等于没有。这一节记两个调用落点（跟 T1 那条同一个教训：§四 之前
+「体积无从验证」不是判据缺，是出口缺）。
+
+### T7（收尾→安静耗时）：`src/bridge.js` 的 `restLineForV2`
+
+「她真的安静下来了」取**有限潜水定时器真的挂上**那一刻（`setupSleepTimerV2` 的
+真定时分支，不是远未来续期分支）：
+
+```text
+closedAt     = st.closure.at                    // qq_close_conversation 落的收尾时刻
+restedAt     = 现在（定时器挂上）
+observeMs    = preSleepRestV2(st).canRest ? 0 : observeMs   // 与拦截/提示词同源
+rejectedStreak = st.rejectedStreak
+```
+
+- **同一个 closure 只记一次**（`st.restLoggedAt === st.closure.at` 就返回 null）：
+  定时器续期、进程重启后重挂、远未来分段续期都会再进这个函数，不去重就会每 100 秒刷一行。
+- 没有收尾记录的会话**天然不产生**这一行——restDigest 自己会说「缺时间点，这条不计」，
+  桥接不去猜一个 restedAt 出来（编一个等于把验收数据变成噪声）。
+- 落地形状：`[rest] private:1234567 [rest] closed→rest=1000ms observeMs=0 rejected=0 verdict=immediate`
+
+### T9（分层抖动）：`plugins/coreecho/lib/memory-card.js` 的 `startMemoryCardTimer.tick`
+
+```text
+stageDigest(result.stage, { records: 本轮落盘后的 records.length })
+超阈值立刻一行 / 平时每 20 轮维护采样一行（stageTicks）
+```
+
+两处必须一起改，否则这一行永远显示 `proposed=0`：
+
+1. `plugins/coreecho/lib/memory-card.js` 从 **core/index.js 门面**拿 `stageDigest`
+   （直连 `core/memory-stage.js` 会被 `test-core-rev-sync` 判跨层裸 import）；
+2. `core/memory-card.js` 的 `maintainMemoryCard` 返回值补 `proposed: stageStamp.proposed`
+   ——原来只带 `promoted/demoted/counts`，`stageDigest` 读 `st.proposed` 读不到就印 0，
+   看起来像「降档规则一次都没触发」，实际可能全挂起了（等她表态）。
+
+### 验证
+
+```text
+test-digest-wiring +8（T7 接线 5：缺时间点不计 / immediate 不误报 / 干等 200s 报警 /
+  同一收尾只记一次 / 没说收尾时 observeMs 仍按配置；T9 接线 3：插件真调 stageDigest 且带分母 /
+  core 返回值带 proposed / stage 关着说 disabled）
+审计 core 210/210 · golden-wake 6 场景逐字一致 · rev v22（core 指纹已重建）
+```
