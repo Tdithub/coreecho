@@ -99,3 +99,57 @@ B. 保留桥接内联，删掉 core 的 fromPendingThoughts 与其测试
 ```
 
 未定之前，两边都保留也不算错，但要记住：**改 expiresAt 规则时要同时改两处**。
+
+## 七、PC 侧落地（2026-12-10 16:35，桥接侧）
+
+两件事都按上面的建议落了，**没有第二套判据**：
+
+**① `fromPendingThoughts`（采纳 §六 的 A）**
+
+`src/bridge.js` 的 `formatMemoryV2` 改成：
+
+```js
+const pendingAsItems = fromPendingThoughts(
+  (st.pendingThoughts ?? []).filter(t => t && t.text)
+    .map(t => ({ ...t, text: String(t.text) + (t.motivation ? `（${t.motivation}）` : '') })),
+  { config: workingConfigV2() },
+);
+const workingSel = selectWorkingForInjection(pendingAsItems, { config: workingConfigV2() });
+```
+
+理由同建议：`expiresAt` 语义（重算 / TTL 取谁）是判据，收在 core；动机拼接是展示，留桥接。
+副作用记一笔：`fromPendingThoughts` 会给「缺 `expiresAt`」的旧条目按 `ttlHours` 补一个——
+这正是内联版没做的事，等于顺手补了个洞。
+
+**② 体积行（§三 的接线，但输入形状不同）**
+
+唤醒侧拿不到 `applyPromptBudget` 的 `result`：人格卡走 `personaOnly` 早退，预算根本不参与
+（`src/bridge.js` 的 `roleHintForMode(... { personaOnly: true })`）。所以桥接自己合一个同形状的
+`result` 喂给 core 的判据：
+
+```js
+{ allocations: { persona: meta.role, recent: meta.live, review: meta.review,
+                 memory: meta.memory + meta.recall },
+  used: meta.base.length, totalChars: config.promptBudget.totalChars }
+```
+
+块长映射刻意只取 T1 的三项口径：`recent` = 【刚才这一会儿】（`liveMemoryBlockV2`），
+`review` = 睡前候选，`memory` = 记忆卡 + 顺着眼前这句再翻的那层。
+
+**③ 撤回一份自写判据**
+
+第一版我在桥接里自己写了「total>14000 或 persona>30% 才打」，返回一行日志文本。
+rebase 到 `af486ec` 才发现上游已经在 core 做了同一件事（`promptBudgetDigest` +
+`shouldLogPromptBudget`）——于是整段撤掉，桥接退化成「喂数据 + 按 core 结论落盘」。
+
+口径差一笔（用户侧要知道）：core 是「超阈值立刻打 / 否则每 20 轮采样一行」，**不是纯静默**。
+纯静默在没超阈值时永远没有基线，「不知道平时多大」跟 T1 的目的相反。
+
+**④ 验证**
+
+```text
+test-prompt-volume    7 条（真机 5641/2055/610 不误报、人格绝对字数、总量、第 20 轮采样、recent 保底、坏输入、判据只此一处）
+test-working-wire     6 条（含端到端：只有最新一条进提示词）
+audit                209/209
+golden-wake          6 场景逐字一致
+```

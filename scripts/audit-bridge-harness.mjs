@@ -113,11 +113,11 @@ import * as notesModule from '../plugins/coreecho-plus/host/notes.js?rev=2026121
 // 提示词里静默少一段，测试看不出来。2026-12-10 实测踩到，一并补齐。
 import * as reviewAnchor from '../src/review-anchor.js';
 import { createReviewStore } from '../src/bridge/review-store.js';
-import { applyPromptBudget } from '../src/prompt-budget.js';
+import { applyPromptBudget, promptBudgetDigest, shouldLogPromptBudget } from '../src/prompt-budget.js';
 // [localpatch:working-wire] 工作台判据（2026-12-10 B）：桥接把 pendingThoughts 映射后交给
 // selectWorkingForInjection。同样是顶层 import、同样被 harness 剥掉 —— 漏注入就是
 // formatMemoryV2 里 ReferenceError，整段【没说出口的】消失。
-import { normalizeWorkingConfig, selectWorkingForInjection } from '../src/working-memory.js';
+import { normalizeWorkingConfig, selectWorkingForInjection, fromPendingThoughts } from '../src/working-memory.js';
 import * as qqAt from '../plugins/coreecho-plus/lib/qq-at.js';
 import * as modelOptions from '../src/model-options.js';
 import { createBiliMemory } from '../plugins/coreecho-plus/lib/bili-memory.js';
@@ -272,6 +272,8 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
     getSocialV2State, appendSocialV2Message, recordSentMessagesV2,
     fishChatWindows, evaluateConversationFishGuard, fishGuardSendBlock, recordFishWindow,
     buildWakePromptV2, buildWakeSnapshotV2, wakeFoldedNoticeV2, sendWakePromptV2, socialV2,
+    // [localpatch:prompt-volume] 体积断言要能直接调那个纯函数（它只喂数据，判据在 core）。
+    wakeVolumeLineV2,
     currentRoleHint, currentRoleHintV2, adminPromptLine, ownerMessageTag,
     memoryCardPromptBlock, recordMemoryInboxEvent, recordSelfMemoryEvent,
     refreshMode, modeAllowed, trackTurnEvent, replayPendingWakeReasonsV2,
@@ -350,8 +352,9 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
     ...notesModule,
     // [localpatch:review-wake] 见顶部同名注释：整理锚点/候选 + 注入预算的判据都在 core。
     ...reviewAnchor, reviewAnchor, createReviewStore, applyPromptBudget,
+    promptBudgetDigest, shouldLogPromptBudget,
     // [localpatch:working-wire] 工作台判据：全量给进去，桥接只用其中两个函数。
-    normalizeWorkingConfig, selectWorkingForInjection,
+    normalizeWorkingConfig, selectWorkingForInjection, fromPendingThoughts,
     // [localpatch:cognition-relation-slot] 关系档位口径（core 层唯一出口）+ 人物卡三件套。
     ...venueGate, ...personCard,
     ...stagePendingModule,

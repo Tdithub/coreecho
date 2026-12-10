@@ -235,6 +235,8 @@ const tests = [
   // [localpatch:working-wire] 工作台接线：pendingThoughts → selectWorkingForInjection，
   // 且端到端确认那条「没说出口的」真的进了唤醒提示词、只进一条。
   'test-working-wire.mjs',
+  // [localpatch:prompt-volume] T1 验收：唤醒提示词的体积行（默认静默，超阈值才打）。
+  'test-prompt-volume.mjs',
   // [localpatch:memory-correction-tool] 第四支笔入口：注册 + QQ 白名单 + action 分支。
   'test-memory-correction-tool.mjs',
   'test-her-voice.mjs',

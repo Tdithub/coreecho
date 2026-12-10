@@ -47,7 +47,7 @@ import { isSpamCommandText } from './command-spam.js?rev=20261211-v20';
 import { parseDiaryMarkdown } from './diary-md.js?rev=20261211-v20'; // [localpatch:diary-md] 日记一天一篇：注入按天读，不再只取最新一条
 import { renderDiaryDigest } from './self-memory.js?rev=20261211-v20'; // [localpatch:diary-md] 最近两天的日记摘要（新的在前、受字数预算）
 // [localpatch:working-wire] 工作台：把「没说出口的」这一路的判据收回 core（2026-12-10 B）
-import { normalizeWorkingConfig, selectWorkingForInjection } from './working-memory.js?rev=20261211-v20';
+import { normalizeWorkingConfig, selectWorkingForInjection, fromPendingThoughts } from './working-memory.js?rev=20261211-v20';
 import { discoverDshBaseUrl, isLoopbackBaseUrl, probeDshBaseUrl } from './dsh-port.js?rev=20261211-v20';
 // [localpatch:stage-pending-wire] 跨进程调插件 API 的凭据：离线铸造一个合法浏览器会话 Cookie
 // （签密钥在 ~/.dsh/.credentials.yaml，同一用户可签；不可用时返回 ''，调用方失败关闭）。
@@ -168,7 +168,7 @@ import { repairPromptText } from './text-repair.js?rev=20261211-v20';
 // [localpatch:prompt-budget] 注入预算分配（2026-12-09 接线）。判据住 core：
 // 每块有 weight/min/max，先满足保底、剩余按权重注水、满 max 的退出再分。
 // 开关在 config.json 的 promptBudget.enabled，默认关（见 roleHintForMode 里的说明）。
-import { applyPromptBudget } from './prompt-budget.js?rev=20261211-v20';
+import { applyPromptBudget, promptBudgetDigest, shouldLogPromptBudget } from './prompt-budget.js?rev=20261211-v20';
 // [localpatch:anchor-meta] 睡前整理的锚点块：判据取 core/review-anchor.js（经 src 转发 shim）
 import * as reviewAnchor from './review-anchor.js?rev=20261211-v20';
 import { createReviewStore } from './bridge/review-store.js?rev=20261211-v20';
@@ -9918,21 +9918,19 @@ async function describeImageForModel(buffer, mimeType) {
       }
     }
     // [localpatch:working-wire] 「没说出口的」改由工作台判据产出（2026-12-10 B）。
-    // 唯一来源：socialV2 状态里的 pendingThoughts（自带 expiresAt，直接透传）。
-    // 收窄后同为 unsaid → 同类覆盖只留最新一条（她定的：没说出口的就一句）；
-    // 条数与字数封顶在 core/working-memory.js，这里不再 slice(-10) 硬切。
-    const workingSel = selectWorkingForInjection(
+    // 唯一来源：socialV2 状态里的 pendingThoughts。
+    // [localpatch:working-from-core] 映射也不再自己写：core 有 `fromPendingThoughts`
+    //   （kind 默认 unsaid、expiresAt 原样透传、空文本丢弃）。第一版我在桥接里手拼了
+    //   一遍完全相同的映射，PC 端 af486ec 里也给了同一份——同一个判据写两处，
+    //   正是这条线一直在修的病（docs/cases/2026-12-10-prompt-observability.md §六）。
+    //   这里只补一件 core 不该知道的事：动机并进文本（【没说出口的】里要看得见「为什么」）。
+    const pendingAsItems = fromPendingThoughts(
       (Array.isArray(st.pendingThoughts) ? st.pendingThoughts : [])
         .filter((t) => t && t.text)
-        .map((t) => ({
-          id: t.id,
-          kind: 'unsaid',
-          text: String(t.text) + (t.motivation ? `（${t.motivation}）` : ''),
-          at: Number(t.at || t.createdAt) || 0,
-          expiresAt: Number(t.expiresAt) || 0,
-        })),
+        .map((t) => ({ ...t, text: String(t.text) + (t.motivation ? `（${t.motivation}）` : '') })),
       { config: workingConfigV2() },
     );
+    const workingSel = selectWorkingForInjection(pendingAsItems, { config: workingConfigV2() });
     if (workingSel.text) lines.push(workingSel.text);
     const impressions = st.memberImpressions && typeof st.memberImpressions === 'object' ? st.memberImpressions : {};
     const names = Object.keys(impressions);
@@ -13590,6 +13588,44 @@ const askWaiters = new Map(); // key -> { qq, at }
     return { userId: String(last.userId).trim(), isOwner: last.isOwner === true };
   }
 
+  // T1 采样用轮次序号：core 的 shouldLogPromptBudget 要它（超阈值打 / 否则每 20 轮一行）。
+  let promptTurnNo = 0;
+
+  // [localpatch:prompt-volume] T1 体积行（2026-12-10 用户点名要；同日改成对齐 core 判据）。
+  //
+  // 为什么需要：注入体积以前只能靠人肉量 `prompt` 文件——而那是记忆卡渲染，不是唤醒提示词；
+  // `lastWakePromptMeta` 每块字数都算好了却扔掉，于是「人格是不是又把纸条占满」只能靠猜。
+  //
+  // **判据不在这里**：总数上限 / 人格字数上限 / 采样频率全在 core/prompt-budget.js
+  // （`promptBudgetDigest` + `shouldLogPromptBudget`，PC 端 2026-12-10 落的 af486ec）。
+  // 这里只做两件事：把唤醒提示词的真实块长喂进去、把 core 判好的那一行交给日志。
+  // 第一版我自己在桥接里写了一套「total>14000 或 persona>30% 才打」——上线前 rebase 发现
+  // 上游已经在 core 里做了同一件事，撤掉（这条线栽过太多次：同一判据别写两处）。
+  //
+  // 口径差异要记住：core 判的是「超阈值立刻打 / 否则每 sampleEvery 轮采样一行」——**不是**纯静默。
+  // 纯静默在没超阈值时永远没有基线，等于「不知道平时多大」，跟 T1 的目的相反。
+  function wakeVolumeLineV2(meta, budgetCfg, turnNo) {
+    try {
+      if (!meta || !(Number(meta.base) > 0)) return { line: '', over: false, log: false };
+      const budget = (budgetCfg && typeof budgetCfg === 'object') ? budgetCfg : {};
+      // 块长映射：persona=角色卡正文；recent=「刚才这一会儿」（liveMemoryBlockV2）；
+      // review=睡前候选；memory=记忆卡 + 顺着眼前这句再翻的那层。工具/规则块不在 T1 三项口径里。
+      const allocations = {
+        persona: Number(meta.role) || 0,
+        recent: Number(meta.live) || 0,
+        review: Number(meta.review) || 0,
+        memory: (Number(meta.memory) || 0) + (Number(meta.recall) || 0),
+      };
+      const totalChars = Number(budget.totalChars) > 0 ? Number(budget.totalChars) : 0;
+      const result = { allocations, used: Number(meta.base) || 0, totalChars };
+      const digest = totalChars > 0
+        ? promptBudgetDigest(result, { alert: { maxTotal: totalChars } })
+        : promptBudgetDigest(result);
+      const decision = shouldLogPromptBudget(Number(turnNo) || 0, digest.over);
+      return { line: digest.line, violations: digest.violations, over: digest.over, log: decision.log, reason: decision.reason };
+    } catch { return { line: '', violations: [], over: false, log: false, reason: 'error' }; }
+  }
+
   function buildWakePromptV2(key, reason, vectorBlock = '', semanticScores = null, coreSender = null) {
     const roleState = readRoleState();
     const roleLine = personaWakeBlockV2(key);
@@ -13850,6 +13886,9 @@ const askWaiters = new Map(); // key -> { qq, at }
       preSleep: preSleepLine.length,
       base: base.length,
     };
+    // [localpatch:prompt-volume] T1：每轮一次体积行，默认静默、只在超阈值时打。
+    const volume = wakeVolumeLineV2(lastWakePromptMeta, cfg.promptBudget, ++promptTurnNo);
+    if (volume.log) log(volume.line);
     // [localpatch:cognition-observable] 认知块「出没出」得能看见：10 分钟一行，为空也记。
     // 之前只在 lastWakePromptMeta 里留了 cognitionChars，但不落日志 →
     // 「cognition 开了却没出块」只能靠猜（prompt 文件是记忆卡渲染，不是唤醒提示词）。
