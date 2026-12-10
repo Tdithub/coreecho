@@ -146,6 +146,17 @@ test('promptBudgetDigest：预算没开时自报 disabled，不制造假红', as
   assert.ok(on.violations.some((v) => v.includes('persona 3860>3000')));
 });
 
+test('promptBudgetDigest：alert 能只抬一项，剩下的默认判据还在', async () => {
+  const m = await import('../src/prompt-budget.js');
+  // 2026-12-11 真机：主人把总量抬到 20000、人格上限抬到 4000；
+  // 只传这两项，recent 保底（recentMin 500）必须仍按默认判——不能因为 alert 局部就丢默认。
+  const real = { allocations: { persona: 3860, recent: 155 }, used: 8501, totalChars: 20000 };
+  const d = m.promptBudgetDigest(real, { alert: { maxTotal: 20000, personaMaxChars: 4000 } });
+  assert.match(d.line, /total=8501\/20000/);
+  assert.ok(!d.violations.some((v) => v.includes('persona')), '人格 3860 ≤ 4000，不该再报');
+  assert.ok(d.violations.some((v) => v.includes('recent 155<500')), '没传的项按默认判');
+});
+
 test('shouldLogPromptBudget：超阈值 / 首轮基线 / 有变化 / 采样，四种触发', async () => {
   const m = await import('../src/prompt-budget.js');
   assert.equal(m.shouldLogPromptBudget(1, false).log, false, '普通轮次静默');

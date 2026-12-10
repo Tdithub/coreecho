@@ -13679,9 +13679,17 @@ const askWaiters = new Map(); // key -> { qq, at }
         memory: (Number(meta.memory) || 0) + (Number(meta.recall) || 0),
       };
       const totalChars = Number(budget.totalChars) > 0 ? Number(budget.totalChars) : 0;
+      // [localpatch:prompt-budget-alert] 两个上限各自是旋钮，别互相顶：
+      //   总量（totalChars）涨不代表人格块该跟着涨，人格块胖也不该用总量去盖。
+      //   config.json → promptBudget.{totalChars, personaMaxChars}；core 默认仍 12000/3000。
+      const personaMaxChars = Number(budget.personaMaxChars) > 0 ? Number(budget.personaMaxChars) : 0;
+      const alert = {
+        ...(totalChars > 0 ? { maxTotal: totalChars } : {}),
+        ...(personaMaxChars > 0 ? { personaMaxChars } : {}),
+      };
       const result = { allocations, used: Number(meta.base) || 0, totalChars };
-      const digest = totalChars > 0
-        ? promptBudgetDigest(result, { alert: { maxTotal: totalChars } })
+      const digest = (totalChars > 0 || personaMaxChars > 0)
+        ? promptBudgetDigest(result, { alert })
         : promptBudgetDigest(result);
       const decision = shouldLogPromptBudget(Number(turnNo) || 0, digest.over);
       return { line: digest.line, violations: digest.violations, over: digest.over, log: decision.log, reason: decision.reason };

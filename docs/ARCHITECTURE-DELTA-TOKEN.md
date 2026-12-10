@@ -146,6 +146,7 @@ delivered latency p50=3386ms p90=5272ms avg=6911ms
 | --- | --- | --- | --- |
 | `role.maxInjectChars` | 6000 | 人格总预算 | bridge/B站/桌宠 |
 | `promptBudget.totalChars` | 12000（core）/ 20000（本机） | 注入预算的**尺子**：只决定 `[prompt] total=X/N` 的告警线 | bridge |
+| `promptBudget.personaMaxChars` | 3000（core）/ 4000（本机） | 人格块自己的硬上限，**和总量分开**：抬总量不自动放宽人格，反之亦然 | bridge |
 | `persona.md` | 角色核心 | 身份/底线/风格 | 三端注入 |
 | `persona.daily.md` | 空 | 近期状态 | 三端注入 |
 | `persona.scenes/*.md` | 空 | 平台场景 | 按平台/会话选 |
@@ -162,6 +163,11 @@ delivered latency p50=3386ms p90=5272ms avg=6911ms
 > `enabled` + `blocks` 才是**刀**（真按权重分配字数）。
 > 2026-12-11 按主人要求把本机的尺子抬到 20000（"后期可能会不够"），
 > core 默认仍是 12000 —— 那是对齐 PC 侧的验收口径，别在 core 里改默认值来对付本机需求。
+>
+> 同一天把 `personaMaxChars` 也接成旋钮并抬到 4000：人格实测 3860，压在 3000 上限下
+> 会让 `[prompt]` **每轮**都算 `over`（"超阈值立刻打"变成每轮都打）。主人选的是
+> 「先不拿 3000 收她」，persona-lite（把人整理成核心 + 可裁层）那条债仍然欠着——
+> 抬上限只是不再用告警替她做决定。
 
 ---
 
