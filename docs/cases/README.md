@@ -6,6 +6,7 @@
 
 | 日期 | 案例 | 一句话 | 版本 |
 | --- | --- | --- | --- |
+| 2026-12-10 | [A 阶段操作单：点火与观测（2026-12-10）](2026-12-10-phase-a-activation.md) | 只改配置不改代码：memoryCard.stage + promptBudget 两段 JSON、开启分层只会挂起提议不会批量掉层的解释、重启验证关键词、T1/T9/T7 三段日志的判据与回滚方式 | 未发布 |
 | 2026-12-10 | [rebase 解冲突取错侧：bridge 被回退并推到远端（PITFALLS #169）](2026-12-10-rebase-wrong-side.md) | --theirs 在 rebase 里指自己的旧版、origin/main 引用过期、冲突未解完就 push——三错叠加把 PC 的 restLineForV2 冲掉，13 条 wiring 测试红；改正做法：跨提交取文件用显式 sha | 未发布 |
 | 2026-12-10 | [T1/T7/T9 的观测缺口：补可观测输出（2026-12-10）](2026-12-10-prompt-observability.md) | 「人格≤30%」判据在总量降到 5.6k 后失真（真机 36.4%）→ 改绝对字数 3000、比例降为观测；补 promptBudgetDigest + 采样（超阈值立刻/否则每20轮）；顺带补 fromPendingThoughts 适配 | 未发布 |
 | 2026-12-10 | [第四支笔的入口：correct_memory（2026-12-10）](2026-12-10-correct-memory-tool.md) | core 的 correctMemoryRecord 早写好但零消费者；补工具 + QQ 白名单 + action 分派三条链（白名单那条正是 PITFALLS #164「注册≠能用」）；与 keep/letgo 共用 agency.enabled 开关 | 未发布 |
