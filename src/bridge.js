@@ -537,9 +537,12 @@ function diaryPrivateLine() {
  * 清单由 purpose tick 里的 stagePending.refresh() 刷新（同步读缓存，零 IO）。
  */
 let __stagePendingLogAt = 0;
-function stagePendingPromptLine() {
+// [localpatch:stage-self-decide] 注意：清单对象是 buildWakePromptV2 外面那层闭包里的局部量，
+// 这里是顶层函数，**必须由调用方传进来**。第一版直接引用 stagePending → ReferenceError
+// 被下面的 catch 咽成空串，表现正是「tick 日志说 5 条，提示词里一个字没有」。
+function stagePendingPromptLine(pending = null) {
   try {
-    const items = stagePending.cached();
+    const items = pending && typeof pending.cached === 'function' ? pending.cached() : [];
     if (!items.length) return '';
     const block = renderPendingSelfPrompt(items);
     if (!block) return '';
@@ -13879,7 +13882,8 @@ const askWaiters = new Map(); // key -> { qq, at }
       if (notesBlock) notesLine = `\n\n${notesBlock}\n`;
     } catch (e) { notesWarnOnce(`[notes] 全局段拼装失败：${e?.message ?? e}`); }
     const diaryLine = isOwnerPrivate ? diaryPrivateLine() : '';
-    const base = roleLine + identityLine + conversationLine + provenanceLine + adminLine + biliLine + liveLine + personLine + routeGuardLine + memoryCardLine + recallLine + reviewLine + voiceLine + tokenLine + initialPromptLine + antiAiLine + proactiveLine + closureLine + stickerLine + stickerMatchLine + replyLine + statusLine + wakeLine + memoryLine + participationLine + fishGuardLine + preSleepLine + "\n\n【说不准就翻原文】细节记不清的时候，用 memory_find 按原话里的字 / 日期 / 谁说的翻**一次**就够；翻不到就直接说记不清——别反复搜，也别凭印象编。\n" + roomPromptLine() + moodPromptLine() + affectLine + coreLine + cognitionLine + digestPromptLine() + notesLine + diaryLine + leafPromptLine() + worldPromptLine() + stagePendingPromptLine(); // [localpatch:self-world-prompt][localpatch:stage-self-decide][localpatch:diary-share][localpatch:core-wiring][localpatch:bridge-cognition-line][localpatch:review-wake]
+    const pendingLine = stagePendingPromptLine(stagePending);
+    const base = roleLine + identityLine + conversationLine + provenanceLine + adminLine + biliLine + liveLine + personLine + routeGuardLine + memoryCardLine + recallLine + reviewLine + voiceLine + tokenLine + initialPromptLine + antiAiLine + proactiveLine + closureLine + stickerLine + stickerMatchLine + replyLine + statusLine + wakeLine + memoryLine + participationLine + fishGuardLine + preSleepLine + "\n\n【说不准就翻原文】细节记不清的时候，用 memory_find 按原话里的字 / 日期 / 谁说的翻**一次**就够；翻不到就直接说记不清——别反复搜，也别凭印象编。\n" + roomPromptLine() + moodPromptLine() + affectLine + coreLine + cognitionLine + digestPromptLine() + notesLine + diaryLine + leafPromptLine() + worldPromptLine() + pendingLine; // [localpatch:self-world-prompt][localpatch:stage-self-decide][localpatch:diary-share][localpatch:core-wiring][localpatch:bridge-cognition-line][localpatch:review-wake]
     lastWakePromptMeta = {
       role: roleLine.length,
       identity: identityLine.length,
@@ -13889,6 +13893,7 @@ const askWaiters = new Map(); // key -> { qq, at }
       bili: biliLine.length,
       diary: diaryLine.length,
       notes: notesLine.length,
+      pending: pendingLine.length,
       memory: memoryCardLine.length,
       recall: recallLine.length,
       recallPicks: recallOut.stats?.picks ?? 0,

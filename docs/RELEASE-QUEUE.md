@@ -33,6 +33,12 @@
      · `maybeAsk` / `handleReply` 保留（主人主动回「1 留着」仍能识别，不废路径）。
 - 验证：`test-stage-pending` **35 passed**（原 33 + 自身清单 2 条）；`node scripts/test-audit.mjs` → `210/210`。
 - 真机：12-10 22:31 已手动问过一轮 5 条（`state/stage-pending.json` 有记账）；这轮之后默认不再由桥接问她主人。
+- **补丁（23:13，真机哑了一轮才发现）**：`stagePendingPromptLine()` 写在模块顶层却引用了闭包里的
+  `stagePending`（`src/bridge.js:13523`）→ `ReferenceError` 被 `catch` 咽成空串：tick 日志每分钟打「刷新 5 条」，
+  唤醒提示词里一个字没有（PITFALLS **#174**）。改法：显式传参 `stagePendingPromptLine(stagePending)`；
+  段长记进 `lastWakePromptMeta.pending`（遥测里少一段能直接看见）；`cached()` 缓存空时补读一次 state
+  文件（tick 之前那次唤醒也看得见）。新增 `scripts/test-stage-prompt.mjs` 4 条，**从提示词端反查**
+  （在 / 超 max / 空 / 坏 JSON）——原来那种"只测模块渲染"的断言对这个坏法永远绿。
 
 ## 批次 2026-12-10 09:35 · 认知线收口：去重① / 日记一天一篇 / 候选清单 / loadConfig 白名单
 

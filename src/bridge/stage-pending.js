@@ -307,8 +307,16 @@ export function createStagePending(deps = {}) {
     }
   }
 
-  /** 提示词用：上一次 refresh 的清单（同步、零 IO）。 */
+  /** 提示词用：上一次 refresh 的清单（同步）。
+   *  refresh 由 purpose tick 驱动，但「第一次 tick 之前的那次唤醒」也要能看见清单，
+   *  所以缓存空时补读一次 state 文件（这就是当初 3e 真机写进去的那几行，不算新 IO）。 */
   function cached() {
+    if (!cache.length) {
+      try {
+        const items = readState().items;
+        if (Array.isArray(items) && items.length) cache = items.slice();
+      } catch { /* 读不到就当没有：提示词少一段，不影响链路 */ }
+    }
     return cache.slice();
   }
 
