@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { formatRecallReport, runRecallEval } from '../src/recall-eval.js';
+import { formatRecallReport, runRecallEval } from './lib/recall-eval.mjs';
 import { loadMemoryCard, renderMemoryCard, resolveMemoryCardPaths } from '../src/memory-card.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));

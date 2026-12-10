@@ -56,7 +56,8 @@ const MECHANISM = [
   // [localpatch:working-memory] 2026-12-10 工作台：临时状态不落长期库（纯函数零 IO）。
   'working-memory',
 ];
-const PENDING = ['memory-route', 'recall-eval'];          // 文稿里检索不到明确章节，Stage G 前清零
+// [2026-12-10] recall-eval 迁 scripts/lib/（测量工具，依赖两个机制、不能进 support），待定 2 → 1。
+const PENDING = ['memory-route'];          // 文稿里检索不到明确章节，Stage G 前清零
 // 文稿 场地/venue/脱敏/隐私/锁 = 0 命中；[localpatch:review-wiring] 2026-12-02 增 persona-review / context-continuity 两个对话工程模块
 // （审阅/角色卡/连续性/压缩/自述 同样 0 命中，且原住 src/ 实体违反 R1）
 // [localpatch:text-repair] 2026-12-08 增 text-repair（提示词文本修复：去重复/折标点/截断）。

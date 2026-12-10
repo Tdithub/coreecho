@@ -28,7 +28,7 @@ import {
   stubEmbed,
   summarizeRecall,
   validateRecallCase,
-} from '../src/recall-eval.js';
+} from './lib/recall-eval.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE = path.join(HERE, 'fixtures', 'recall-cases.jsonl');

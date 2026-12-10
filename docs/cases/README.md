@@ -6,6 +6,7 @@
 
 | 日期 | 案例 | 一句话 | 版本 |
 | --- | --- | --- | --- |
+| 2026-12-10 | [待定区减一 + 命名口径修正（2026-12-10）](2026-12-10-pending-cleared-naming.md) | decideWakeRhythm 只是别名调用（改用正名，行为零变化）；recall-eval 不是"欠接线"而是分类错误——它依赖两个机制所以进不了 support，迁 scripts/lib/ 后 CORE_PENDING 2→1 | 未发布 |
 | 2026-12-10 | [rev 指纹在 Windows clone 上恒红：CRLF（2026-12-10）](2026-12-10-rev-fingerprint-crlf.md) | 我误判成「push 前中间态」，PC 诊断对：指纹按工作区字节算，Windows worktree 是 CRLF；修法归一化换行 + 抽到 scripts/lib/rev-hash.mjs。第一版 import 了 CLI 脚本，导致把全仓 rev 刷空，靠 git checkout 回滚 | 未发布 |
 | 2026-12-10 | [注入块登记表补注：notes 全局段 + 工作台（2026-12-10）](2026-12-10-injection-register-notes.md) | 按「新块必须登记」规矩，把 PC 端新增的全局注入段（最近两天日记+整理稿锚点，场景感知）与工作台层登记进架构文档；并核实 PC 报的「origin rev-sync 红」已不成立 | 未发布 |
 | 2026-12-10 | [工作台：临时状态不落长期库（2026-12-10）](2026-12-10-working-memory-layer.md) | 她原话「临时状态别往长期库里塞，留着只会脏」→ 新增 working-memory 层：无 W/无分层/过期即弃、同类覆盖、独立 working 预算档；与记忆的分界写成表 | 未发布 |

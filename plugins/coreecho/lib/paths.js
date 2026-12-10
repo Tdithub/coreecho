@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findNodeExe } from '../../../src/node-path.js?rev=20261211-v14';
+import { findNodeExe } from '../../../src/node-path.js?rev=20261211-v15';
 
 export { findNodeExe };
 
