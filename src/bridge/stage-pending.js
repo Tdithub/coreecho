@@ -136,9 +136,9 @@ export function renderPendingSelfPrompt(items, { max = PENDING_MAX_PER_ROUND } =
     return `${i + 1}. ${gist}（${it?.id ?? ''}${left}）`;
   });
   return [
-    `【有 ${list.length} 件事在变模糊】分层正往下压，怎么处置你自己拿主意：`,
+    '【这几件我最近没怎么想起】正往下沉：',
     ...lines,
-    '想留着的用 keep_memory（id），想放下的用 letgo_memory（id）；拿不准就来找我问一句，别硬扛。',
+    '我要是还惦记着，就 keep_memory 把它按回上面；要是觉得已经过去了，letgo_memory 松一下手就行。真是拿不准，我再开口问一声。',
   ].join('\n');
 }
 
