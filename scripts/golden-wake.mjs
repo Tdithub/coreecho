@@ -52,6 +52,21 @@ const DIARY_PRIVATE_FIXTURE = {
 
 const BASE_FIXTURES = { ...DIGEST_FIXTURE, ...DIARY_PUBLIC_FIXTURE };
 
+/** 整理稿夹具（只在主人私聊：【我整理过的】只给标题）。
+ *  activeMin 压到 -1 是**为了锁住冷热档**：档位按真实 now 算分，不锁的话这页会随时间
+ *  翻成 archived，黄金样本天天漂（2026-12-10 加这段时踩过的同一个坑）。 */
+const REVIEW_OWNER_FIXTURE = {
+  [`${CHAR_ROOT}/memory/review-pages.json`]: {
+    version: 1,
+    pages: [{
+      id: 'rv-fixture-1', title: '修电脑那晚', period: '2026-11-19',
+      at: Date.parse('2026-11-19T20:00:00'), chars: 12, body: '正文不该进注入。',
+      memberIds: [], tags: [], scene: '', persons: [], relation: '', openCount: 1,
+      lastOpenedAt: Date.parse('2026-11-19T21:00:00'), affect: null,
+    }],
+  },
+};
+
 export const SCENARIOS = [
   {
     name: 'group-question',
@@ -60,9 +75,10 @@ export const SCENARIOS = [
   },
   {
     name: 'private-owner',
-    desc: '主人私聊 · question：覆盖 owner 专属段（管理员温柔、私密日记）',
-    key: 'private:10001', reason: 'question', config: { ownerQQ: '10001' },
-    files: { ...BASE_FIXTURES, ...DIARY_PRIVATE_FIXTURE },
+    desc: '主人私聊 · question：覆盖 owner 专属段（管理员温柔、私密日记、整理稿锚点）',
+    key: 'private:10001', reason: 'question',
+    config: { ownerQQ: '10001', review: { enabled: true, activeMin: -1 } },
+    files: { ...BASE_FIXTURES, ...DIARY_PRIVATE_FIXTURE, ...REVIEW_OWNER_FIXTURE },
   },
   {
     name: 'bootstrap',

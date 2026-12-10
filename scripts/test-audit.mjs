@@ -250,6 +250,9 @@ const tests = [
   // [localpatch:notes-global] 2026-12-10 收编：日记摘要 + 整理稿锚点改由 DSH 全局段注入
   // （host/notes.js），这一段是全端唯一来源，所以单独一支守它（顺序/空 config/坏文件/注册参数）。
   'test-notes.mjs',
+  // [localpatch:notes-qq] 2026-12-10：renderNotes 的单测证明不了「桥接真拼进唤醒提示词」，
+  //   QQ 那条路单独守次数（日记一份 / 锚点只在主人私聊一份 / 关了就整段不出现）。
+  'test-notes-qq.mjs',
   // [localpatch:memory-intent-wire] 3d 接线：预筛不拉卡、匹配到才动、群里不答盘点、失败可见。
   'test-memory-intent-wire.mjs',
   // 2026-12-07：掉层提示的功能断言（diffStageDemotions/stageCountsOf 真实调用，不是源码字符串）

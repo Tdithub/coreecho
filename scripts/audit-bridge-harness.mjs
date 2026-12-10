@@ -103,6 +103,10 @@ import * as stateAcl from '../src/state-acl.mjs';
 import { parseDiaryMarkdown } from '../src/diary-md.js';
 import { repairPromptText } from '../src/text-repair.js';
 import { renderDiaryDigest } from '../src/self-memory.js';
+// [localpatch:notes-qq] 2026-12-10：桥接在唤醒提示词里调 `renderNotes`（最近两天日记 + 整理稿锚点），
+// 它住在 coreecho-plus/host，桥接是跨插件 import；harness 剥掉 import 后不注入 → ReferenceError
+// 被那层 try/catch 吞成空串，golden 里两段计数恒 0（看着绿，其实那段从没渲染过）。
+import * as notesModule from '../plugins/coreecho-plus/host/notes.js?rev=20261211-v14';
 // [localpatch:review-wake] 睡前整理（锚点 + 候选）与注入预算这两块也是 bridge.js 顶层 import，
 // harness 会整段剥掉 import，漏注入就是 ReferenceError —— 而 reviewPromptBlock 把异常 catch
 // 成一行日志（"[review] 锚点块跳过：createReviewStore is not defined"）就继续跑了，
@@ -338,6 +342,8 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
     //   不注入 → digestPromptLine 一进【昨天】分支就 ReferenceError，
     //   golden-wake 从 12-09 起就一直红着（repairPromptText 也是同一类漏注入）。
     parseDiaryMarkdown, repairPromptText, renderDiaryDigest,
+    // [localpatch:notes-qq] 见顶部同名注释：renderNotes 是桥接唤醒提示词里那段的唯一渲染器。
+    ...notesModule,
     // [localpatch:review-wake] 见顶部同名注释：整理锚点/候选 + 注入预算的判据都在 core。
     ...reviewAnchor, reviewAnchor, createReviewStore, applyPromptBudget,
     // [localpatch:cognition-relation-slot] 关系档位口径（core 层唯一出口）+ 人物卡三件套。

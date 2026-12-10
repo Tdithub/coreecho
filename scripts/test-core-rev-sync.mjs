@@ -177,7 +177,13 @@ console.log('## 6. core 内容指纹：改了 core 没 bump rev 直接红（2026
       ok(false, '指纹基线为空（重跑 node scripts/bump-rev.mjs --fingerprint-only）');
     } else {
       const crypto = (await import('node:crypto')).default ?? await import('node:crypto');
-      const sha1 = (f) => crypto.createHash('sha1').update(fs.readFileSync(f)).digest('hex').slice(0, 16);
+      // 行尾归一：指纹要认「内容」，不认 checkout 的换行风格。基线是在 LF 工作区生成的；
+      // 在 core.autocrlf=true 的 clone 上按原始字节算，同一个 blob 会算成另一个 sha1，
+      // 于是「没人改 core」也报过期（2026-12-10 在 CRLF worktree 里实测踩到，一处误判
+      // 让整条 §6 看着像代码被改过）。bump-rev.mjs 用同一套归一，两边才可比。
+      const sha1 = (f) => crypto.createHash('sha1')
+        .update(fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n'))
+        .digest('hex').slice(0, 16);
       const cur = new Map();
       const walk = (dir) => {
         for (const name of fs.readdirSync(dir).sort()) {

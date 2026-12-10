@@ -1,0 +1,94 @@
+/**
+ * scripts/test-notes-qq.mjs — QQ 唤醒提示词里那段注入口的端到端护栏。
+ *
+ * 为什么单开一支：`renderNotes` 自己的单测（test-notes.mjs）只证明「函数会拼」，
+ * 证明不了「桥接真的把它拼进唤醒提示词、且只拼一次」。2026-12-10 实测踩到：
+ * 桥接那层的目录解析在测试/子进程里会掉到 legacy `<DSH_HOME>/coreecho/memory`，
+ * 日记文件找不到 → try/catch 吞成空串 → golden 六场景那段计数恒 0，看着绿其实没渲染过。
+ *
+ * 这里断言的是「出现几次」而不是逐字文本：逐字归 golden-wake，次数归这里。
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { bridgeHarness } from './audit-bridge-harness.mjs';
+
+const CHAR_ROOT = 'home/.dsh/coreecho/characters/char-mw5te5m9';
+const OWNER = '10001';
+
+const DIARY = {
+  [`${CHAR_ROOT}/bili/whale-diary.md`]:
+    '# 鲸鱼日记\n\n## 2026-11-19\n\n今天在评论区看到有人说夜里听雨声最安心，我也这么觉得。\n',
+};
+
+const PAGES = {
+  [`${CHAR_ROOT}/memory/review-pages.json`]: {
+    version: 1,
+    pages: [{
+      id: 'rv-fixture-1', title: '修电脑那晚', period: '11-19',
+      at: Date.parse('2026-11-19T20:00:00'), chars: 12, body: '正文不该出现在注入里。',
+      memberIds: [], tags: [], scene: '', persons: [], relation: '', openCount: 1,
+      lastOpenedAt: Date.parse('2026-11-19T21:00:00'), affect: null,
+    }],
+  },
+};
+
+/** 冷热档按 now 算分，真实时间会让夹具在不同日子翻档 → 测试里把 activeMin 压到 -1 锁住。 */
+const REVIEW_ON = { enabled: true, activeMin: -1 };
+
+const count = (text, needle) => String(text).split(needle).length - 1;
+
+async function promptFor({ key, reason = 'question', config, files }) {
+  const h = await bridgeHarness({ config, files });
+  try {
+    h.setMode('reserved2');
+    return String(h.buildWakePromptV2(key, reason));
+  } finally {
+    await h.close();
+  }
+}
+
+test('群聊：日记摘要进提示词，锚点不进（群不给整理稿）', async () => {
+  const text = await promptFor({
+    key: 'group:456',
+    config: { ownerQQ: OWNER, review: REVIEW_ON },
+    files: { ...DIARY, ...PAGES },
+  });
+  assert.equal(count(text, '【最近两天的日记】'), 1, '日记摘要该出现且只出现一次');
+  assert.ok(text.includes('夜里听雨声'), '日记正文该带出来');
+  assert.equal(count(text, '【我整理过的】'), 0, '群里不该出现整理稿锚点');
+  assert.ok(!text.includes('修电脑那晚'), '群的注入里连标题也不该有');
+});
+
+test('主人私聊：日记 + 锚点各一份，不重复', async () => {
+  const text = await promptFor({
+    key: `private:${OWNER}`,
+    config: { ownerQQ: OWNER, review: REVIEW_ON },
+    files: { ...DIARY, ...PAGES },
+  });
+  assert.equal(count(text, '【最近两天的日记】'), 1);
+  assert.equal(count(text, '【我整理过的】'), 1, '锚点只该有一份（reviewPromptBlock 不再拼它）');
+  assert.ok(text.includes('修电脑那晚'), '锚点该给标题');
+  assert.ok(!text.includes('正文不该出现在注入里'), '锚点只给标题，正文一个字都不进');
+});
+
+test('review.enabled 关着：日记照给，锚点整段不出现', async () => {
+  const text = await promptFor({
+    key: `private:${OWNER}`,
+    config: { ownerQQ: OWNER, review: { enabled: false } },
+    files: { ...DIARY, ...PAGES },
+  });
+  assert.equal(count(text, '【最近两天的日记】'), 1);
+  assert.equal(count(text, '【我整理过的】'), 0);
+});
+
+test('没有日记文件：两段都空，提示词照常出（注入失败不能弄坏唤醒）', async () => {
+  const text = await promptFor({
+    key: `private:${OWNER}`,
+    config: { ownerQQ: OWNER, review: REVIEW_ON },
+    files: {},
+  });
+  assert.equal(count(text, '【最近两天的日记】'), 0);
+  assert.equal(count(text, '【我整理过的】'), 0);
+  assert.ok(text.includes('【唤醒】'), '主体结构还在');
+});
