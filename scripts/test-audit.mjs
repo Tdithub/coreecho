@@ -224,6 +224,8 @@ const tests = [
   // [localpatch:text-repair] 提示词文本修复：重复压缩/标点折叠/截断。
   // [localpatch:cases-index] docs/cases 索引守卫：修完 bug 必须登记（README 的规矩）。
   'cases-index-check.mjs',
+  // [localpatch:pitfalls-index] PITFALLS 模式索引不许过期（否则新人按模式找不到新坑）。
+  'pitfalls-index.mjs',
   // [localpatch:rev-merge-driver] rev 冲突消解驱动：只消解仅差 rev 的冲突。
   // [localpatch:her-voice] 给她看的文本标准：禁止机器量/需求文档腔漏进注入。
   // [localpatch:working-memory] 工作台：临时状态不落长期库（过期即弃）。
