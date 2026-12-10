@@ -114,6 +114,10 @@ import * as notesModule from '../plugins/coreecho-plus/host/notes.js?rev=2026121
 import * as reviewAnchor from '../src/review-anchor.js';
 import { createReviewStore } from '../src/bridge/review-store.js';
 import { applyPromptBudget } from '../src/prompt-budget.js';
+// [localpatch:working-wire] 工作台判据（2026-12-10 B）：桥接把 pendingThoughts 映射后交给
+// selectWorkingForInjection。同样是顶层 import、同样被 harness 剥掉 —— 漏注入就是
+// formatMemoryV2 里 ReferenceError，整段【没说出口的】消失。
+import { normalizeWorkingConfig, selectWorkingForInjection } from '../src/working-memory.js';
 import * as qqAt from '../plugins/coreecho-plus/lib/qq-at.js';
 import * as modelOptions from '../src/model-options.js';
 import { createBiliMemory } from '../plugins/coreecho-plus/lib/bili-memory.js';
@@ -346,6 +350,8 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
     ...notesModule,
     // [localpatch:review-wake] 见顶部同名注释：整理锚点/候选 + 注入预算的判据都在 core。
     ...reviewAnchor, reviewAnchor, createReviewStore, applyPromptBudget,
+    // [localpatch:working-wire] 工作台判据：全量给进去，桥接只用其中两个函数。
+    normalizeWorkingConfig, selectWorkingForInjection,
     // [localpatch:cognition-relation-slot] 关系档位口径（core 层唯一出口）+ 人物卡三件套。
     ...venueGate, ...personCard,
     ...stagePendingModule,

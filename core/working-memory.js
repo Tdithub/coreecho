@@ -1,18 +1,20 @@
 // [localpatch:working-memory] 工作台（2026-12-10 用户提的第 ② 条）
 //
-// ⚠️ [2026-12-10 裁决] 本模块**未接线，是参考实现**——它要装的两类东西
-//   （unsaid 没说出口的 / pending 待接的话头）在实机上已经由 socialV2 状态承接：
-//   `state/social-v2.json` 里的 `pendingThoughts`（每条自带 expiresAt，20 条上限），
-//   由 `src/bridge.js` 的【你想说但还没说的】原样注入（L9908 附近）。
-//   所以「临时状态别往长期库里塞」这条**在线上早就成立**——它存在社交状态里，
-//   不进 memory-card、不衰减、过期即弃，正是这里描述的语义。
+// ⚠️ [2026-12-10 接线] 本模块**已接线**（用户确认后的 B 落地）。
+//   `src/bridge.js` 的 `formatMemoryV2` 不再自己 `slice(-10)` 直出「没说出口的」，
+//   而是把 socialV2 的 `pendingThoughts` 映射成 `{kind:'unsaid', text, at, expiresAt}`
+//   交给 `selectWorkingForInjection`（开关见 bridge.js 的 `workingConfigV2()`：默认开，
+//   只有 `config.working.enabled === false` 才关——多一道默认关的闸等于功能静默消失）。
 //
-//   那还留着这份代码干嘛：它是那套语义的**参照与单测口径**（预算封顶、
-//   同类覆盖、过期即弃、条数上限四条规则在这里写得最清楚）。
-//   **不要接线回去**：同一件事两份实现，上限值和注入格式立刻会漂
-//   （PITFALLS「双份口径」那一类；先例见 core/self-memory.js:173 的裁决）。
-//   真要收口，方向是反过来——让 bridge 的 pendingThoughts 段改调
-//   selectWorkingForInjection，而不是在别处再养一份状态文件。
+//   状态来源仍然**只有一处**：`state/social-v2.json` 的 `pendingThoughts`
+//   （每条自带 expiresAt，20 条上限）。本模块不另养状态文件。
+//   接线后桥接那一段的「条数上限 / 字数封顶 / 过期即弃 / 同类覆盖」全部收回这里，
+//   不再有两份口径（原来 bridge 侧是 max 10 条、无字数上限）。
+//
+//   收窄结论（2026-12-10 用户定）：pendingThoughts 全部映射为 unsaid，
+//   经同类覆盖后**只留最新一条**——「没说出口的就一句」。
+//   这也让 `pending`（待接的话头）暂时没有生产者；它留着是为了将来真有
+//   「答应过 / 想接着说的话头」这类可并存的事，别急着删。
 
 // 她原话：「临时状态别往长期库里塞。今天在聊什么、哪句没说出口，过两天就没用了，留着只会脏。」
 //

@@ -55,7 +55,7 @@
 | 【最近两天的日记 + 我整理过的】 | `plugins/coreecho-plus/host/notes.js` | review | 最近两天的日记 + 整理稿锚点（**全局段**：QQ/DSH 共用一个渲染器） | 场景感知：群聊短、群聊不给私密锚点、dispatch 场景不给；QQ 桥接调同一 `renderNotes`（单一来源，不许各拼一份） |
 | 【我整理过的】 | review anchors | review | 她整理的标题（一行一篇） | 只给标题；正文按需 review_open（现由上面的全局段统一出） |
 | 【昨天】/【这周】 | digest | misc | 系统摘要 | ⚠ 与日记重叠 → 应降级/退役（见日记定位文档）；2026-12-10 已丢弃 digests 模板垃圾行 |
-| 工作台（此刻在聊什么 / 没说出口的） | `core/working-memory.js` | working | 临时状态（**不是记忆**：无 W、无分层、过期即弃） | 不与日记/记忆重叠——它故意不入库 |
+| 工作台（没说出口的 / 待接的话头） | `core/working-memory.js` | working | 临时状态（**不是记忆**：无 W、无分层、过期即弃） | 来源只有 socialV2 的 `pendingThoughts`；同类覆盖后只留最新一条（2026-12-10 接线：bridge 的 `formatMemoryV2` 调 `selectWorkingForInjection`） |
 | 【最近常干的】 | leaves | misc | 行为频次统计 | 不是她的记忆，别当叙事项读 |
 | 【记忆卡】 | memory-card | memory | 原文记忆（按 stage→W→clarity 排） | 无 |
 | 【房间目录】 | bridge | misc | 有什么文件 | **正文绝不注入**（册子里有暗号答案） |
