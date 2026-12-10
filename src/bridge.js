@@ -13744,10 +13744,22 @@ const askWaiters = new Map(); // key -> { qq, at }
     //   两处的额度/开关都来自 notes.js 的 NOTES_SCENE_RULES，不会再各写一套。
     const isOwnerPrivate = /^private:/.test(key) && key === `private:${cfg.ownerQQ ?? ''}`;
     const notesScene = /^group:/.test(key) ? 'qq-group' : (isOwnerPrivate ? 'qq-owner' : 'qq-private');
+    // [localpatch:notes-qq] 目录：优先「当前角色」的 memory（生产环境就是这条）；
+    //   桥接在测试/子进程里没有当前角色时，activeMemoryPaths() 会退回 legacy
+    //   `<DSH_HOME>/coreecho/memory`，于是日记/锚点两个文件都找不到、整段静默消失
+    //   （2026-12-10 实测：golden 六场景那段计数恒 0，看着绿其实从没渲染过）。
+    //   退回 CHARACTER_ROOT_FOR_DIGEST 的角色根（它按 USERPROFILE 解析，夹具能伪造）。
+    const notesMemoryDir = () => {
+      try {
+        const cur = readCurrentCharacter();
+        if (cur?.id) return characterPaths(cur.id).memoryDir;
+      } catch { /* 没有角色不算错 */ }
+      try { return path.join(CHARACTER_ROOT_FOR_DIGEST(), 'memory'); } catch { return ''; }
+    };
     let notesLine = '';
     try {
       const notesBlock = renderNotes({
-        memoryDir: activeMemoryPaths().dir,
+        memoryDir: notesMemoryDir(),
         reviewConfig: (cfg.review && typeof cfg.review === 'object') ? cfg.review : {},
         scene: notesScene,
         now: Date.now(),
