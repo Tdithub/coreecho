@@ -357,6 +357,14 @@ function currentMoodValence(now = Date.now()) {
 // [localpatch:digest-line] 周/月摘要：给她一点"时间感"（≤120 字）
 const DIGEST_DIR = path.join(CHARACTER_ROOT_FOR_DIGEST(), 'memory', 'digests');
 let __digestCache = { at: 0, text: "" };
+// [localpatch:silent-degradation] #168：notes 段取不到东西必须留一行痕迹，同一条只报一次
+// （唤醒词每轮都拼，不去重会把日志刷成墙，反而没人看）。
+const NOTES_WARNED = new Set();
+function notesWarnOnce(msg) {
+  if (NOTES_WARNED.has(msg)) return;
+  NOTES_WARNED.add(msg);
+  try { log(msg); } catch { /* 日志失败不能再把拼装搞挂 */ }
+}
 function CHARACTER_ROOT_FOR_DIGEST() {
   // 取"用户主目录"时先看 env：夹具/子进程只能伪造 process.env，伪造不了 os.homedir()。
   // 直连 os.homedir() 会让真实的日记/自述/房间清单漏进测试与子进程（2026-12-09 实测踩到）。
@@ -13766,9 +13774,10 @@ const askWaiters = new Map(); // key -> { qq, at }
         reviewConfig: (cfg.review && typeof cfg.review === 'object') ? cfg.review : {},
         scene: notesScene,
         now: Date.now(),
+        log: notesWarnOnce,
       });
       if (notesBlock) notesLine = `\n\n${notesBlock}\n`;
-    } catch { /* 注入是锦上添花，读不到就不给 */ }
+    } catch (e) { notesWarnOnce(`[notes] 全局段拼装失败：${e?.message ?? e}`); }
     const diaryLine = isOwnerPrivate ? diaryPrivateLine() : '';
     const base = roleLine + identityLine + conversationLine + provenanceLine + adminLine + biliLine + liveLine + personLine + routeGuardLine + memoryCardLine + recallLine + reviewLine + voiceLine + tokenLine + initialPromptLine + antiAiLine + proactiveLine + closureLine + stickerLine + stickerMatchLine + replyLine + statusLine + wakeLine + memoryLine + participationLine + fishGuardLine + preSleepLine + "\n\n【说不准就翻原文】细节记不清的时候，用 memory_find 按原话里的字 / 日期 / 谁说的翻**一次**就够；翻不到就直接说记不清——别反复搜，也别凭印象编。\n" + roomPromptLine() + moodPromptLine() + affectLine + coreLine + cognitionLine + digestPromptLine() + notesLine + diaryLine + leafPromptLine() + worldPromptLine(); // [localpatch:self-world-prompt][localpatch:diary-share][localpatch:core-wiring][localpatch:bridge-cognition-line][localpatch:review-wake]
     lastWakePromptMeta = {

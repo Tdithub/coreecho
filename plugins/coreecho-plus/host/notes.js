@@ -67,10 +67,15 @@ const ANCHOR_HEADER = '【我整理过的】想细看就说要打开哪一篇（
 
 /**
  * 拼全局段正文。失败一律返回空串（注入是锦上添花，不能因为读不到日记把轮次搞挂）。
- * @param {{memoryDir?: string, reviewConfig?: object, scene?: string, now?: number}} opts
+ *
+ * [localpatch:silent-degradation] 但**降级不等于静默**（docs/PITFALLS.md #168）：
+ *   `log` 是给「本该有、却取不到」那类失败留痕的通道（读失败 / JSON 坏 / 目录不对）；
+ *   「本来就没有」（文件不存在）仍然一句话不说——这两件事必须能分开，否则又退回到
+ *   「日记段消失了但日志干净」的老坑。
+ * @param {{memoryDir?: string, reviewConfig?: object, scene?: string, now?: number, log?: (m: string) => void}} opts
  * @returns {string}
  */
-export function renderNotes({ memoryDir, reviewConfig = {}, scene = SCENES.DSH, now = Date.now() } = {}) {
+export function renderNotes({ memoryDir, reviewConfig = {}, scene = SCENES.DSH, now = Date.now(), log = () => {} } = {}) {
   const rule = sceneRule(scene);
   if (rule.skip) return '';
   const dir = String(memoryDir ?? '');
@@ -88,7 +93,7 @@ export function renderNotes({ memoryDir, reviewConfig = {}, scene = SCENES.DSH, 
       });
       if (digest?.text) blocks.push(`${DIARY_HEADER}\n${digest.text}`);
     }
-  } catch { /* 读不到就当没写，不猜 */ }
+  } catch (e) { log(`[notes] 日记取不到（dir=${dir}）：${e?.message ?? e}`); }
 
   // 2) 整理稿锚点：只有标题/日期/人物，正文一个字不进（群里不给）
   if (rule.anchors) {
@@ -104,7 +109,7 @@ export function renderNotes({ memoryDir, reviewConfig = {}, scene = SCENES.DSH, 
           if (lines.length) blocks.push(`${ANCHOR_HEADER}\n${lines.join('\n')}`);
         }
       }
-    } catch { /* 同上 */ }
+    } catch (e) { log(`[notes] 整理稿取不到（${path.join(dir, REVIEW_STORE_FILE)}）：${e?.message ?? e}`); }
   }
 
   return blocks.join('\n\n');
@@ -131,6 +136,13 @@ export function registerNotes(ctx, { enabled = true, log = () => {}, getReviewCo
     log('[notes] 未找到 systemPrompt 服务，全局段未挂');
     return () => {};
   }
+  // #168：同一条失败只报一次——注入文本每轮都拼，去重后才不会把日志刷成墙。
+  const warned = new Set();
+  const warnOnce = (msg) => {
+    if (warned.has(msg)) return;
+    warned.add(msg);
+    log(msg);
+  };
   try {
     const dispose = systemPrompt.section({
       name: 'coreecho:notes',
@@ -141,6 +153,7 @@ export function registerNotes(ctx, { enabled = true, log = () => {}, getReviewCo
         reviewConfig: typeof getReviewConfig === 'function' ? (getReviewConfig?.() ?? {}) : {},
         scene: readPromptScene(sessionIdOf(context), sceneFile ? { file: sceneFile } : {}),
         now: Date.now(),
+        log: warnOnce,
       }),
     });
     log('[notes] 已挂全局段：最近两天的日记 + 整理稿锚点（按场景分：群聊短/无私密锚点，dispatch 不给）');

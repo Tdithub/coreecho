@@ -10,8 +10,12 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 import { bridgeHarness } from './audit-bridge-harness.mjs';
+import { renderNotes } from '../plugins/coreecho-plus/host/notes.js';
 
 const CHAR_ROOT = 'home/.dsh/coreecho/characters/char-mw5te5m9';
 const OWNER = '10001';
@@ -91,4 +95,34 @@ test('没有日记文件：两段都空，提示词照常出（注入失败不�
   assert.equal(count(text, '【最近两天的日记】'), 0);
   assert.equal(count(text, '【我整理过的】'), 0);
   assert.ok(text.includes('【唤醒】'), '主体结构还在');
+});
+
+// [localpatch:silent-degradation] #168：降级可以，静默不行——这两种「空」必须能分开。
+test('整理稿文件坏了：仍然给空串，但必须留一行痕迹', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'notes-bad-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'review-pages.json'), '{ 这不是 JSON', 'utf8');
+    const logs = [];
+    const out = renderNotes({
+      memoryDir: dir, scene: 'private', now: Date.parse('2026-11-19T22:00:00'),
+      log: (m) => logs.push(m),
+    });
+    assert.equal(out, '', '坏文件不能把整段注入搞挂');
+    assert.equal(logs.length, 1, '「本该有但取不到」必须留痕');
+    assert.match(logs[0], /整理稿取不到/, '痕迹要能看出是哪一段');
+    assert.ok(logs[0].includes(dir), '痕迹要带目录，否则不知道该去哪找');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('本来就没写日记/整理稿：一句日志都不该有（静默属于正常）', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'notes-empty-'));
+  try {
+    const logs = [];
+    const out = renderNotes({
+      memoryDir: dir, scene: 'private', now: Date.parse('2026-11-19T22:00:00'),
+      log: (m) => logs.push(m),
+    });
+    assert.equal(out, '');
+    assert.deepEqual(logs, [], '没数据不是故障，别在日志里制造噪音');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
