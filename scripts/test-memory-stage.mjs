@@ -3,6 +3,9 @@
 // longMinW 1.6 / downW 1.36 / sinkW 0.8。
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   MEMORY_STAGES, DEFAULT_STAGE_CONFIG, normalizeStageConfig, stageOf, silenceAgeDays,
   effectiveAgeDays, resolveStage, replayCeilingFor, settleCardStages, demotionNotices, stageInventory, pendingDemotions,
@@ -11,6 +14,7 @@ import { decayWeight } from '../src/forgetting-curve.js';
 import { createEmptyCard, addMemoryRecord, refreshMemoryStages, refreshForgetting, normalizeMemoryCardConfig, keepMemoryRecord, letGoMemoryRecord, postponeDemotion } from '../src/memory-card.js';
 import { sleepConsolidate } from '../src/memory-consolidation.js';
 
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const DAY = 86_400_000;
 const NOW = Date.parse('2026-10-01T12:00:00+08:00');
 const ON = { stage: { enabled: true } };
@@ -508,4 +512,22 @@ test('stageDigest：真机量级不误报；抖动与激进降档各自能触发
   const off = m.stageDigest({ enabled: false, promoted: 0, demoted: 0, proposed: 0, counts: null });
   assert.match(off.line, /disabled/);
   assert.equal(off.over, false);
+});
+
+// ── [localpatch:t9-observability] 「返回值漏字段」这个坑 ──
+// 2026-12-11 点火时抓到：core 的 maintainMemoryCard 明明返回了 stage（enabled:true），
+// 插件壳 runMemoryCardMaintenance 的返回对象里**漏了** stage，于是计时器那侧
+// stageDigest(undefined) 天天打「[stage] disabled（stage.enabled 不是 true）」——
+// 看着像配置没开，实际是字段在传输层掉了。两个断言：① undefined 也要说 disabled（症状）；② 传输层必须带 stage。
+test('stageDigest：传 undefined 与「返回对象漏 stage」都要能被抓住', async () => {
+  const m = await import('../src/memory-stage.js');
+  const undef = m.stageDigest(undefined, { records: 1331 });
+  assert.match(undef.line, /disabled/, 'undefined 会被当成 disabled：所以漏字段看起来像没开');
+
+  const src = fs.readFileSync(path.join(ROOT, 'plugins/coreecho/lib/memory-card.js'), 'utf8');
+  const at = src.lastIndexOf('export function runMemoryCardMaintenance');
+  assert.ok(at > 0, '找不到 runMemoryCardMaintenance');
+  const body = src.slice(at, src.indexOf("\n}\n", at));
+  assert.match(body, /stage:\s*result\.stage/, 'runMemoryCardMaintenance 的返回对象必须带 stage（否则 T9 永远零行）');
+  assert.match(body, /stageNotices:\s*result\.stageNotices/, 'notices 也要带出去：认知块/掉层落盘靠它');
 });

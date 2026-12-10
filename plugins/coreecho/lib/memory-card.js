@@ -1042,6 +1042,16 @@ export function runMemoryCardMaintenance({ forceDecay = false, config = memoryCa
       userModel,
       orchestration,
       card: result.card,
+      // [localpatch:t9-observability] 分层结算必须**带出**返回值：以前这里漏了 stage，
+      //   计时器那侧 `stageDigest(result.stage)` 永远拿到 undefined → 日志天天写
+      //   「[stage] disabled（stage.enabled 不是 true）」，看着像配置没开，实际是字段没传出来。
+      //   2026-12-11 点火时抓到：core 明明返回了 stage（enabled:true），插件这层把它丢了。
+      stage: result.stage ?? { enabled: false },
+      stageNotices: result.stageNotices ?? [],
+      stageCounts: result.stageCounts ?? null,
+      stageCountsSnapshot: result.stageCountsSnapshot ?? null,
+      // 观测落盘失败也别静默（#168）：失败原因要能顺管道回到日志/返回值。
+      stageNoticesError: result.stageNoticesError ?? null,
     };
   });
 }

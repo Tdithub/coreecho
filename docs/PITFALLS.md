@@ -105,7 +105,7 @@ _本机能跑、Windows 或另一端不能跑_
 - #148 · pwsh 脚本里「易败捕获」后面紧跟破坏性恢复 = 一把没抓住就把改动甩了（2026-12-01）
 - #158 · 仓库搬家后，`~/.dsh/surfcore` 里的脚本还在找旧路径：每晚 22:30 静默失败，直到「永远记住」报 `MODULE_NOT_FOUND`（2026-12-07）
 
-### 模块实例 / 缓存 / 热重载（35 条）
+### 模块实例 / 缓存 / 热重载（36 条）
 
 _代码改了但进程里跑的还是旧实例_
 
@@ -144,6 +144,7 @@ _代码改了但进程里跑的还是旧实例_
 - #165 仓库改了插件 ≠ 进程里生效；但同步之后**不用重启**（2026-12-10）
 - #166 全局注入段必须 `interpolate: false`，`text` 要写成函数（2026-12-10）
 - #175 写死的时间戳会在零点跳红：候选的 since 只认「今天 00:00 之后」（2026-12-11）
+- #178 中间层漏一个字段 = 观测永远「关闭」：`[stage] disabled` 骗了三天（2026-12-11）
 
 ### 测试自身不可靠（时间依赖 / 断言过时 / 夹具缺数据）（23 条）
 
@@ -187,7 +188,7 @@ _名字说的一回事，代码做的是另一回事_
 - #152 · 注释里写 `eValence*/eIntensity`：`*/` 提前闭合块注释，整个 core 模块加载失败（2026-12-06）
 - #176 JSON 里写注释 = 当场把配置文件写坏（2026-12-11）
 
-### 能力未接 / UI 未接（38 条）
+### 能力未接 / UI 未接（39 条）
 
 _功能写好了，但没人调、或界面里根本进不去_
 
@@ -229,6 +230,7 @@ _功能写好了，但没人调、或界面里根本进不去_
 - #134（2026-11-30）产物中文被转成 `\uXXXX`：文本钉必须先 unescape，否则改读取目标也照样假红
 - #164 「工具已注册」不等于「她能调」：QQ 执行期白名单没跟着加（2026-12-10）
 - #169 「判据做完了」不等于「有数据」：三个 digest 都在 core，没人调就是零行（2026-12-10）
+- #177 工具注册要 `ctx.get('tools').register()`，摸 `ctx.registerTool` 会静默注册失败（2026-12-11）
 
 ### 其它（未归类）（3 条）
 
@@ -5739,3 +5741,30 @@ JSON 标准不支持注释，文件当场非法；而我是"先落盘、再 pars
 **顺带**：诊断这类"日志说没跑"时，先分清**哪份配置**——桥接读仓库根 `config.json`，
 插件宿主读 `~/.dsh/coreecho/config.json`（本机是指向 `~/.dsh/surfcore` 的 junction）。
 两份都改过之后仍报 disabled，就是进程里跑的还是旧模块（#165）。
+
+## #178 中间层漏一个字段 = 观测永远「关闭」：`[stage] disabled` 骗了三天（2026-12-11）
+
+**症状**：A 阶段点火时真机日志每 20 分钟一行
+`[stage] disabled（stage.enabled 不是 true，分层没在跑）`——但 `~/.dsh/coreecho/config.json`
+里 `memoryCard.stage.enabled` 早就是 `true`（12-09 就开着），core 也确实在升降（
+`memory/stage-demotions.json` 里 staging 1252 / long 79 一直在动）。
+
+**根因**：core 的 `maintainMemoryCard` 返回对象里有 `stage`（含 `enabled:true`），
+但插件壳 `plugins/coreecho/lib/memory-card.js` 的 `runMemoryCardMaintenance` 最后那个
+`return { ok, changed, addedBili, …, card }` **漏了 `stage`**。于是计时器那侧
+`stageDigest(result.stage)` 拿到 `undefined`，而 `stageDigest` 对 `undefined` 的第一条就是
+`st.enabled !== true → 'disabled'`——「字段没传出来」被渲染成了「开关没开」。
+
+**抓法**：在真机上直接跑一次维护，把返回值打出来对比：
+`await runMemoryCardMaintenance({config: memoryCardConfig()})` → `r.stage === undefined`，
+而同一份 config 手工喂 `refreshMemoryStages` 却得到 `enabled:true`。差值就在中间那一层。
+
+**规矩**：
+- 任何「core 算完 → 插件壳再包一层」的返回值，**新字段要在壳里显式列出来**；
+  别指望 `...result` 兜底（这次就是手写对象）。
+- 观测行打印「disabled/0」时，先确认是**真的关着**还是**字段没到**：两者在这行日志里长得一模一样。
+- 回归钉子：`scripts/test-memory-stage.mjs` 末尾的用例直接断言
+  `runMemoryCardMaintenance` 返回对象必须带 `stage: result.stage` / `stageNotices`。
+
+**教训**：三层（core → 插件壳 → 计时器）传字段，最容易丢的永远是中间那层，
+而它丢得**不报错**——最后表现成「配置没生效」，把排查引到配置和进程重启上（#165），白绕一大圈。
