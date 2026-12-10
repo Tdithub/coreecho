@@ -12161,9 +12161,13 @@ function roleHintForMode(mode, key = '', personaMode = '', opts = {}) {
     const scene = split && sceneId ? readPersonaLayerText('scene', sceneId) : '';
     const daily = split ? readPersonaLayerText('daily') : '';
     const tone = split ? readPersonaLayerText('tone') : '';
+    // [localpatch:persona-detail] 细节层只喂「一个人面前」的场景（QQ 私聊）。
+    //   群里人多、篇幅要短，细节层那点分寸（好感档位怎么落、怎么称呼、记得名字、隐私边界）
+    //   在群里既用不上又占字；私聊才需要她「记得你是谁、到什么程度说什么话」。
+    const detail = split && sceneId === 'qq-private' ? readPersonaLayerText('detail') : '';
     const identity = personaIdentityText();
     const composed = composePersonaLayers({
-      core, scene, daily, tone, identity, personaMode: resolvedMode, mode, maxChars: roleInjectMaxChars, sceneId,
+      core, scene, detail, daily, tone, identity, personaMode: resolvedMode, mode, maxChars: roleInjectMaxChars, sceneId,
     });
     // [localpatch:diary-share] 日记也进通用前缀（QQ / 桌宠都能看到她写在 B站 的那本）
     // [localpatch:prompt-budget] 2026-12-09 接线：改成「先收集 → 后分配」。

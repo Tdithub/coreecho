@@ -151,4 +151,33 @@ assert.ok(scheduler.includes("personaMode: split ? 'tone' : 'full'") && schedule
   assert.ok(client2.includes('人格注入方式') && client2.includes('整个人格卡注入') && client2.includes('拆分人格卡（省 token）'), '角色页必须有整卡/拆分两个 Tab 和通道选择');
 }
 
+// 细节层（2026-12-11）：只在「一个人面前」的场景注入——群聊留空省字，私聊才带。
+{
+  const withDetail = composePersonaLayers({
+    core: 'CORE', scene: 'SCENE', detail: 'DETAIL', identity: 'ID', maxChars: 20000, sceneId: 'qq-private',
+  });
+  assert.ok(withDetail.text.includes('【人格细节】'), '私聊必须能带细节层');
+  assert.equal(withDetail.layers.detail, '【人格细节】\nDETAIL'.length, '细节层字数必须计入 layers.detail');
+  // 顺序：场景之后、日常之前（预算不够时先丢日常，再丢细节，核心最后）。
+  const idsInOrder = ['身份底座', '人格核心', '场景人格', '人格细节'].map((label) => withDetail.text.indexOf(`【${label}`));
+  assert.deepEqual([...idsInOrder].sort((a, b) => a - b), idsInOrder, '层顺序必须是 身份→核心→场景→细节');
+
+  const withoutDetail = composePersonaLayers({ core: 'CORE', scene: 'SCENE', identity: 'ID', maxChars: 20000, sceneId: 'qq-group' });
+  assert.ok(!withoutDetail.text.includes('【人格细节】'), '群聊不许出现细节层');
+  assert.equal(withoutDetail.layers.detail, 0);
+
+  // 只给核心时仍保持旧行为：不加任何标题（细节层为空不能改变这一点）。
+  const coreOnly = composePersonaLayers({ core: 'CORE', detail: '', maxChars: 0 });
+  assert.equal(coreOnly.text, 'CORE');
+
+  const bridge = readBridgeSource();
+  assert.ok(
+    bridge.includes("sceneId === 'qq-private' ? readPersonaLayerText('detail')")
+      && bridge.includes('core, scene, detail, daily, tone, identity'),
+    '桥接必须只在私聊读细节层，并把它交给组合器',
+  );
+  const cp = fs.readFileSync(path.resolve('src/character-persona.js'), 'utf8');
+  assert.ok(cp.includes("persona.detail.md") && cp.includes('detail: p.personaDetail'), '角色路径必须包含 persona.detail.md');
+}
+
 console.log('✅ 人格卡分层通过');

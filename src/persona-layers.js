@@ -46,6 +46,8 @@ function section(id, label, text) {
  * @param {object} opts
  * @param {string} opts.core 核心
  * @param {string} [opts.scene] 场景
+ * @param {string} [opts.scene] 场景层
+ * @param {string} [opts.detail] 细节层（只有私聊这类「一个人面前」的场景才传；群聊留空省字）
  * @param {string} [opts.daily] 日常
  * @param {string} [opts.tone] 语气
  * @param {string} [opts.identity] 身份底座（无论 tone/full 都带：我是谁、主人是谁）
@@ -55,12 +57,13 @@ function section(id, label, text) {
  * @param {string} [opts.sceneId] 场景 ID（用于标题）
  */
 export function composePersonaLayers({
-  core = '', scene = '', daily = '', tone = '', identity = '', personaMode = 'full', mode = 'v2', maxChars = 6000, sceneId = '',
+  core = '', scene = '', detail = '', daily = '', tone = '', identity = '', personaMode = 'full', mode = 'v2', maxChars = 6000, sceneId = '',
 } = {}) {
   const budget = Math.max(0, Math.round(Number(maxChars) || 0));
   const coreText = selectRoleText(core, mode);
   const toneText = selectRoleText(tone, mode);
   const sceneText = selectRoleText(scene, mode);
+  const detailText = selectRoleText(detail, mode);
   const dailyText = selectRoleText(daily, mode);
   // tone 模式不加载核心；只有旧角色既没有语气也没有场景/日常时，才回退核心，避免“没卡”。
   const identityText = String(identity ?? '').trim();
@@ -78,10 +81,11 @@ export function composePersonaLayers({
     ...coreSection,
     section('tone', '人格语气', duplicateTone ? '' : toneText),
     section('scene', `场景人格${PERSONA_SCENE_LABELS[sceneId] ? `｜${PERSONA_SCENE_LABELS[sceneId]}` : ''}`, sceneText),
+    section('detail', '人格细节', detailText),
     section('daily', '人格日常', dailyText),
   ].filter((x) => x.text);
 
-  const counts = { identity: 0, core: 0, tone: 0, scene: 0, daily: 0 };
+  const counts = { identity: 0, core: 0, tone: 0, scene: 0, detail: 0, daily: 0 };
   const omitted = [];
   if (!selected.length && personaMode === 'tone' && coreText) {
     const fallback = coreText;

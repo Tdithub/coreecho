@@ -266,6 +266,9 @@ delivered latency p50=3386ms p90=5272ms avg=6911ms
 - 人格语气：`persona.tone.md`；`qq_get_prompt` 群聊默认 `mode=tone`，私聊默认 `full`；`mode=full` 显式加载核心。
 - 智能拆分：`/persona/classify` 一次低强度模型调用，只返回草稿；用户逐层保存。
 - 回滚：删除 `state/group-policy.json`；清空 `persona.tone.md`。
+- 细节层（2026-12-11）：`persona.detail.md` 只喂「一个人面前」的场景（`src/bridge.js` `roleHintForMode` 里 `sceneId === 'qq-private'` 才读），群聊留空省字。组合顺序 `身份 → 核心 → 语气 → 场景 → 细节 → 日常`，预算不够时从后往前整段丢（`src/persona-layers.js`），核心永远最后掉。
+  实测（本机角色包）：群聊 11408 字里人格 3863（33.8%）；私聊 10452 字里人格 4693（44.9%，其中细节层 1991）。「群短私长」靠的就是这一层，不再靠把同一份核心重复注入。
+  阈值：`promptBudget.personaMaxChars` 是**尺子**（超了在 `[prompt]` 行告警，不裁剪），本机抬到 6000 才容得下私聊；`totalChars` 同理（本机 20000）。
 
 ### 7. 快照 / 工具面 / step guard
 

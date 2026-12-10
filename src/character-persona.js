@@ -142,6 +142,10 @@ export function characterPaths(id) {
     personaFull: path.join(dir, 'persona.full.md'),
     personaDaily: path.join(dir, 'persona.daily.md'),
     personaTone: path.join(dir, 'persona.tone.md'),
+    // [localpatch:persona-detail] 私聊专用的「细节层」：把只在一个人面前才用得上的
+    //   分寸（人际档位怎么落、怎么称呼、记得名字、隐私边界）单独放一份，
+    //   只往私聊注入，群聊不占字。没有这个文件就是零开销。
+    personaDetail: path.join(dir, 'persona.detail.md'),
     personaScenesDir: path.join(dir, 'persona.scenes'),
     // [localpatch:skill-panel] 技能目录：她把「知识怎么用」写成的经验卡（按场景/能力选注入）。
     //   与人格分离：人格是她是谁，技能是这件事怎么做。
@@ -244,7 +248,9 @@ export function readPersonaLayerText(kind = 'core', scene = '') {
     ? (layers.full || layers.core)
     : kind === 'daily'
       ? layers.daily
-      : kind === 'scene'
+      : kind === 'detail'
+        ? layers.detail
+        : kind === 'scene'
         ? (layers.scenes?.[scene] || '')
         : kind === 'tone'
           ? layers.tone
@@ -289,6 +295,7 @@ export function activePersonaLayers() {
     full: p.personaFull,
     daily: p.personaDaily,
     tone: p.personaTone,
+    detail: p.personaDetail,
     scenesDir: p.personaScenesDir,
     scenes: p.personaScenes,
     // [localpatch:skill-catalog] 技能层（叶）：读盘侧在 src/skill-catalog.js，
