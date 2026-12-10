@@ -7,21 +7,33 @@
 //   工作台        **无 W、不分层、不衰减、过期即弃** —— 只服务于「此刻在干嘛」
 //
 // 所以工作台里的东西**绝不写进 memory-card**：
-//   今天在聊什么 → 过期就没意义
 //   哪句没说出口 → 是当下的犹豫，不是长期事实
-//   临时情绪     → 过去了就过去
+//   待接的话头   → 过了这阵就没意义
+// （「在聊什么」与「临时情绪」不在此列：前者由【刚才这一会儿】的原话覆盖，
+//   后者由【此刻的心气】覆盖——2026-12-10 收窄）
 // 把它们塞进卡里只会稀释真记忆，还会被检索当成「发生过的事」。
 //
 // 纯函数零 IO：条目存哪（内存 / state 文件）由宿主决定。
 
 export const WORKING_MEMORY_VERSION = 1;
 
-/** 工作台条目种类——决定注入优先级与默认 TTL。 */
+/**
+ * 工作台条目种类——只留两类（2026-12-10 收窄）。
+ *
+ * 为什么砍掉 topic / mood（曾经设计过，被否）：
+ *   · topic「在聊什么」 已被桥接的【刚才这一会儿】覆盖——原话比标签准，
+ *     再贴一个话题标签就是两份「刚才在聊什么」。
+ *   · mood「临时情绪」  已被【此刻的心气】覆盖——它自带强度与时限，
+ *     再做一份只会出现两个情绪值打架。
+ *
+ * 留下的两类是**没有别处承接**的：
+ *   unsaid   她当时没说出口的那句（过了这阵就没意义，所以过期即弃）
+ *   pending  答应过 / 想接着说的话头
+ * 来源唯一：桥接 socialV2 状态里的 pendingThoughts（自带 expiresAt，直接透传）。
+ */
 export const WORKING_KINDS = Object.freeze({
-  topic: '在聊什么',      // 当前话题，最短命
-  unsaid: '没说出口的',   // 当下犹豫，过了这阵就没意义
-  mood: '临时情绪',      // 此刻感受
-  pending: '待接的话头',  // 答应过/想接着说的
+  unsaid: '没说出口的',
+  pending: '待接的话头',
 });
 
 export const DEFAULT_WORKING_CONFIG = Object.freeze({
@@ -60,7 +72,7 @@ export function normalizeWorkingItem(input, { now = Date.now(), config = {} } = 
   const src = input && typeof input === 'object' ? input : {};
   const text = String(src.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
   if (!text) return { ok: false, item: null, reason: 'empty' };
-  const kind = Object.prototype.hasOwnProperty.call(WORKING_KINDS, src.kind) ? src.kind : 'topic';
+  const kind = Object.prototype.hasOwnProperty.call(WORKING_KINDS, src.kind) ? src.kind : 'unsaid';
   const at = Number(src.at) > 0 ? Number(src.at) : now;
   const ttl = Number(src.ttlHours) > 0 ? Number(src.ttlHours) : cfg.ttlHours;
   return {
@@ -124,7 +136,7 @@ export function selectWorkingForInjection(items = [], { now = Date.now(), config
   if (!cfg.enabled) return { text: '', items: [], chars: 0, dropped: [], block: cfg.budgetBlock };
   const { kept } = pruneWorkingItems(items, { now, config: cfg });
   const collapsed = collapseWorkingByKind(kept);
-  const order = { topic: 0, unsaid: 1, pending: 2, mood: 3 };
+  const order = { unsaid: 0, pending: 1 };
   collapsed.sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9));
   const picked = [];
   let used = 0;

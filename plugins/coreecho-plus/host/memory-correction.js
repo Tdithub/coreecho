@@ -21,7 +21,7 @@
  *
  * 失败必须可见（PITFALLS #168「降级可以，静默不行」）：返回 {ok:false, code, error, hint}。
  */
-import { applyMemoryCardAction } from '../../coreecho/lib/memory-card.js?rev=20261211-v16';
+import { applyMemoryCardAction } from '../../coreecho/lib/memory-card.js?rev=20261211-v17';
 
 const CORRECT_DESCRIPTION =
   '改正一条记错的记忆：原文会留下（以后能翻回来），但它会被标成"这条我当时记错了"、可信度降低；'

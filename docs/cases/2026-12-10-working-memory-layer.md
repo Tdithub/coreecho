@@ -78,3 +78,42 @@ test-working-memory 6/6：
 · 清理时机：每轮注入前 prune 一次（过期即弃）
 · 注入：selectWorkingForInjection().text 走 working 预算档
 ```
+
+## 收窄：只留 unsaid / pending（2026-12-10 追加）
+
+PC 端指出一个真问题：`working` 档**从来没被喂过**（0 消费者，比 review 档严重一档），
+而它想放的东西，桥接那边已经有零散来源：
+
+```text
+【此刻】         她正在做什么、在哪         ← self-world，已有
+【此刻的心气】    当前情绪 + 强度 + 时限     ← 已有
+【刚才这一会儿】  最近对话原话               ← recent 块，已有
+pendingThoughts  待接的话头（带 expiresAt）  ← socialV2 状态里已有，且已过滤过期
+```
+
+所以不是「谁来产出」二选一，而是**`topic` 与 `mood` 这两个 kind 本身多余**：
+
+```text
+topic 「在聊什么」 → 被【刚才这一会儿】的原话覆盖（原话比标签准）
+mood  「临时情绪」 → 被【此刻的心气】覆盖（且它自带强度与时限）
+```
+
+收窄后：
+
+```text
+WORKING_KINDS = { unsaid: '没说出口的', pending: '待接的话头' }
+默认 kind：未知 → unsaid（原来是 topic）
+优先级：unsaid > pending（原来 topic > unsaid > pending > mood）
+来源唯一：桥接的 pendingThoughts（expiresAt 直接透传，不另设计过期策略）
+```
+
+测试里显式钉住 `'topic' in WORKING_KINDS === false` 与 `'mood' === false`，
+防止以后有人又把它们加回来变成两份。
+
+### 待接（PC）
+
+```text
+把 pendingThoughts 映射成 { kind:'unsaid'|'pending', text, at, expiresAt }
+→ selectWorkingForInjection({ items, config:{enabled:true} })
+一个来源，不产生第二份「刚才在聊什么」。
+```

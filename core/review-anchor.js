@@ -15,7 +15,7 @@
 //
 // 纯函数零 IO：整理稿正文存在哪（jsonl / md / sqlite）由宿主决定，这里只给结构与判据。
 
-import { stageOf } from './memory-stage.js?rev=20261211-v16';
+import { stageOf } from './memory-stage.js?rev=20261211-v17';
 
 export const REVIEW_ANCHOR_VERSION = 1;
 

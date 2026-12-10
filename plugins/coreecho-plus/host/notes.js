@@ -26,12 +26,12 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261211-v16';
-import { parseDiaryMarkdown } from '../../../src/diary-md.js?rev=20261211-v16';
-import { renderDiaryDigest } from '../../../core/self-memory.js?rev=20261211-v16';
-import { selectReviewAnchors } from '../../../core/review-anchor.js?rev=20261211-v16';
-import { REVIEW_STORE_FILE } from '../../../src/bridge/review-store.js?rev=20261211-v16';
-import { readPromptScene, SCENES } from '../lib/prompt-scenes.js?rev=20261211-v16';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261211-v17';
+import { parseDiaryMarkdown } from '../../../src/diary-md.js?rev=20261211-v17';
+import { renderDiaryDigest } from '../../../core/self-memory.js?rev=20261211-v17';
+import { selectReviewAnchors } from '../../../core/review-anchor.js?rev=20261211-v17';
+import { REVIEW_STORE_FILE } from '../../../src/bridge/review-store.js?rev=20261211-v17';
+import { readPromptScene, SCENES } from '../lib/prompt-scenes.js?rev=20261211-v17';
 // 日记本真身的口径只有一份（`<char>/bili/whale-diary.md`，没有 bili 层落 memory），
 // 这里复用 host/diary.js 的实现，避免第三处分叉。
 import { diaryFileOf } from './diary.js';
