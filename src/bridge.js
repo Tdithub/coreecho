@@ -10860,18 +10860,20 @@ async function describeImageForModel(buffer, mimeType) {
   }
 
   async function purposeTick() {
-    if (purposeEvaluating || purposeRun || purposeWarming) return;
-    // 机器模式没有主动性；峰时把主动搭话顺延到谷时（用户可关）。
-    if (!backgroundTasksAllowed()) return;
     // [localpatch:stage-pending-wire] 3e：掉档提议不再「攒批发给主人等他表态」，
     // 改成刷新清单塞进她自己的提示词（主人 2026-12-10 拍板：让她自己决定，拿不准再来问）。
     // 这里只读不写消息：没有待问项时零副作用。
+    // 2026-12-11 挪到**峰时/评估闸之前**：这是记账（谁第一次进清单、seenAt），不是主动搭话。
+    //   留在闸后面的话，白天峰时一整天不刷新 → 新条目拿不到 seenAt → 「静 2 小时就推」永远起不了表。
     try {
       const items = await stagePending.refresh();
       if (items.length) log(`[分层] 挂起清单已刷新：${items.length} 条（交给她自己处置）`);
     } catch (error) {
       try { appendBridgeLog(`[stage-pending] 刷新失败（不影响搭话）：${error?.message ?? error}`); } catch {}
     }
+    if (purposeEvaluating || purposeRun || purposeWarming) return;
+    // 机器模式没有主动性；峰时把主动搭话顺延到谷时（用户可关）。
+    if (!backgroundTasksAllowed()) return;
     // 2026-11-25 桌宠板块拆除：载体只剩 QQ，也没有专注模式了，这里不再有暂停条件。
     try {
       await runPurpose({});
