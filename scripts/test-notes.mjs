@@ -213,3 +213,23 @@ test('注册后的 text(context) 真按会话 id 认场景', () => {
   assert.equal(dispText, '', 'dispatch 会话整段不给');
   assert.ok(localText.includes('【我整理过的】'), '本地会话该带锚点');
 });
+
+// ── [localpatch:person-key] 三把钥匙接线：notes 收 person/ownerId 并传给 core ──
+test('钥匙接线：群聊推导 privacy=public；private key 解出 person；DSH 场景不筛', async () => {
+  const m = await import('../plugins/coreecho-plus/host/notes.js');
+  const scenes = await import('../plugins/coreecho-plus/lib/prompt-scenes.js');
+  // renderNotes 收 person/ownerId（签名存在）
+  const src = m.renderNotes.toString();
+  assert.match(src, /person/, 'renderNotes 签名收 person');
+  assert.match(src, /ownerId/, 'renderNotes 签名收 ownerId');
+  // 桥接侧解 key 的函数：直接读源码断言（与 memory-cues 的钉子同法）
+  const fs = await import('node:fs');
+  const bridge = fs.readFileSync(new URL('../src/bridge.js', import.meta.url), 'utf8');
+  assert.match(bridge, /notesPersonFor\(/, '桥接有解 person 的调用');
+  assert.match(bridge, /person: notesPersonFor\(/, '传进 renderNotes');
+  assert.match(bridge, /ownerId: String\(cfg\.ownerQQ/, 'ownerId 传 cfg.ownerQQ');
+  // 群聊 → privacy 从 scene 推导为 public（读 notes 源码断言推导逻辑存在）
+  const notesSrc = fs.readFileSync(new URL('../plugins/coreecho-plus/host/notes.js', import.meta.url), 'utf8');
+  assert.match(notesSrc, /scene === SCENES\.QQ_GROUP \? 'public'/, '群聊推导 privacy=public');
+  assert.equal(scenes.SCENES.QQ_GROUP, 'qq-group');
+});

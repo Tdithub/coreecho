@@ -26,17 +26,17 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261212-v21';
-import { parseDiaryMarkdown } from '../../../src/diary-md.js?rev=20261212-v21';
-import { renderDiaryDigest } from '../../../core/self-memory.js?rev=20261212-v21';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261212-v22';
+import { parseDiaryMarkdown } from '../../../src/diary-md.js?rev=20261212-v22';
+import { renderDiaryDigest } from '../../../core/self-memory.js?rev=20261212-v22';
 // [localpatch:anchors-unified] 2026-12-11 用户拍板「都分开吧，全局统一，要不每个都得改」：
 //   内容只由 core 的 composeAnchorLines 一处生成（两个块、两个抬头都由它给），
 //   这里和桥接都只是**采纳点**——以后改口径/改阈值只动 core，不用逐场景改。
 //   selectReviewAnchors 保留：dev 侧用它挑「整理稿」这一半，勾子那半走 composeAnchorLines。
-import { selectReviewAnchors, composeAnchorLines, normalizeReviewConfig, anchorDensityDigest } from '../../../core/review-anchor.js?rev=20261212-v21';
-import { resolveMemoryCardPaths } from '../../../src/memory-card.js?rev=20261212-v21';
-import { REVIEW_STORE_FILE } from '../../../src/bridge/review-store.js?rev=20261212-v21';
-import { readPromptScene, SCENES } from '../lib/prompt-scenes.js?rev=20261212-v21';
+import { selectReviewAnchors, composeAnchorLines, normalizeReviewConfig, anchorDensityDigest } from '../../../core/review-anchor.js?rev=20261212-v22';
+import { resolveMemoryCardPaths } from '../../../src/memory-card.js?rev=20261212-v22';
+import { REVIEW_STORE_FILE } from '../../../src/bridge/review-store.js?rev=20261212-v22';
+import { readPromptScene, SCENES } from '../lib/prompt-scenes.js?rev=20261212-v22';
 // 日记本真身的口径只有一份（`<char>/bili/whale-diary.md`，没有 bili 层落 memory），
 // 这里复用 host/diary.js 的实现，避免第三处分叉。
 import { diaryFileOf } from './diary.js';
@@ -86,7 +86,7 @@ const DIARY_HEADER = '【最近两天的日记】';
  * @param {{memoryDir?: string, reviewConfig?: object, scene?: string, now?: number, log?: (m: string) => void}} opts
  * @returns {string}
  */
-export function renderNotes({ memoryDir, reviewConfig = {}, scene = SCENES.DSH, now = Date.now(), log = () => {} } = {}) {
+export function renderNotes({ memoryDir, reviewConfig = {}, scene = SCENES.DSH, now = Date.now(), log = () => {}, person = null, ownerId = '' } = {}) {
   const rule = sceneRule(scene);
   if (rule.skip) return '';
   const dir = String(memoryDir ?? '');
@@ -131,9 +131,14 @@ export function renderNotes({ memoryDir, reviewConfig = {}, scene = SCENES.DSH, 
       // 开关关着就别算了（读文件已经做过、坏文件已经留痕）
       if (!normalizeReviewConfig(reviewConfig).enabled) return blocks.join('\n\n');
       // 注意：config 必须原样传，`{}` 会被 normalizeReviewConfig 判成 enabled:false → 永远空
+      // [localpatch:person-key] 2026-12-11 三把钥匙：认人 + 私密（场景这把已由 NOTES_SCENE_RULES 承担）。
+      //   privacy 从 scene 推导：qq-group 是公开场合，其余（私聊/DSH/桌宠）不过筛不标记。
+      //   她知道但不说（不是硬筛）——私事单独一组带规则句，主人例外（身份全局公开）。
+      const privacy = scene === SCENES.QQ_GROUP ? 'public' : '';
       const out = composeAnchorLines({
         pages, records: reviewConfig?.hooks === false ? [] : records,
         config: reviewConfig, now, maxChars: NOTES_ANCHOR_CHARS,
+        person, privacy, ownerId,
       });
       const lines = Array.isArray(out?.lines) ? out.lines : [];
       // [localpatch:anchor-density] 密度观测跟着出生地走（以前在桥接里打，
