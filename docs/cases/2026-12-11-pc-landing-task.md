@@ -121,3 +121,25 @@ log(anchorDensityDigest({ lines, chars, used, omitted }).line);
 · 三个提示判据的去重条件（已整理 / 太频繁 / 日上限 / 同日只提一次）
 · 所有阈值与口径
 ```
+
+## 补充（2026-12-11 晚）：T9 阈值之争 → 等一周的数字
+
+```text
+PC 真机：staging 稳态压在 1.55~1.59，门槛 1.6 永远差 0.011。
+两种选择（降门槛 1.5 / 加回放）都有代价：
+  降门槛 → 立刻放 ~124 条，其中可能混着低信息闸拦剩的存量垃圾
+  加回放 → stagingCeilMult 已=2，有顶穿 W0=2.0 风险
+而低信息闸 + 分层刚开都会动这个分布——现在调 = 拿旧分布校准新系统。
+
+拍板：加 countReadyToRise(card)（纯读不写），
+  [stage] 行新增 ready=N（真够格晋升的条数，趋势指标不报警）
+  一周后看走势：稳定 0~2 → 降门槛；缓慢上升 → 自愈（不动）；忽大忽小 → 继续等。
+
+⚠️ 实现里踩的坑（记下来）：
+  第一版把 effectiveAgeDays(rec, now) 的 now 当 ageDays 传——
+  毫秒时间戳当天数，年龄恒为天文数字，「太新」永远判不出来。
+  正确口径与 resolveStage 完全一致：effectiveAgeDays(rec, silenceAgeDays(rec, now), cfg)。
+  测试里专门钉了「太新不算 ready」这条回归。
+```
+
+PC 接线：结算后 `readyToRise: countReadyToRise(card, { now }).ready` 塞进 stageDigest 的 stamp 即可。

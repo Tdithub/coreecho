@@ -18,7 +18,7 @@
 export const MEMORY_STAGE_VERSION = 2; // v2：加量子层（感时在中间的枢纽结构）
 
 // [localpatch:schema-lowinfo] 2026-12-11：低信息记录不进「一直记得」盘点（判据与入卡闸同口径，单一来源）
-import { isLowInfoRecord } from './schema.js?rev=20261212-v22';
+import { isLowInfoRecord } from './schema.js?rev=20261212-v23';
 
 export const MEMORY_STAGES = Object.freeze(['staging', 'long', 'quantum', 'archive']);
 
@@ -292,6 +292,9 @@ export function stageDigest(stamp, { records = 0, alert = STAGE_ALERT, headW = n
   const parts = [`promoted=${promoted}`, `demoted=${demoted}`, `proposed=${proposed}`];
   if (n > 0) parts.push(`records=${n}`);
   if (st.counts) parts.push(`staging=${c.staging ?? 0} long=${c.long ?? 0} quantum=${c.quantum ?? 0} archive=${c.archive ?? 0}`);
+  // [localpatch:t9-ready] 趋势指标（不报违规）：真够格晋升的条数
+  const ready = Number(st.readyToRise);
+  if (Number.isFinite(ready)) parts.push(`ready=${ready}`);
   if (hasHead) {
     parts.push(`head=${head.toFixed(2)}/${longMinW}`);
     if (hasHeadAge) parts.push(`headAge=${headAge.toFixed(1)}d`);
@@ -305,6 +308,39 @@ export function stageDigest(stamp, { records = 0, alert = STAGE_ALERT, headW = n
  * 批量结算一张卡的 stage（纯计算，返回要写回的记录列表）。
  * @returns {{changed: Array<{record, from, to, reason}>, counts: {staging,long,archive}}}
  */
+/**
+ * [localpatch:t9-ready] 2026-12-11 拍板：阈值调不调，等一周的数字。
+ *
+ * PC 真机：staging 稳态压在 1.55~1.59，门槛 1.6 永远差 0.011——
+ *   是参数校准问题（longMinW 1.6→1.5 会立刻放 124 条，其中可能混着
+ *   低信息闸拦剩的存量垃圾；加回放有顶穿 W0=2.0 风险）。
+ *   两个变化（低信息闸、分层刚开）都会动这个分布——现在调 = 拿旧分布
+ *   校准新系统。所以加一个只读计数，一周后按走势拍板：
+ *
+ *   readyToRise 稳定 0~2   → 确实压死，届时降门槛
+ *   readyToRise 缓慢上升   → 系统在自愈（什么都不用做）
+ *   readyToRise 忽大忽小   → 稳态还在晃，继续等
+ *
+ * 纯读不写、不进 violations（它是趋势指标，不是报警）。
+ */
+export function countReadyToRise(card, { now = Date.now(), cfg } = {}) {
+  const c = normalizeStageConfig(cfg);
+  const list = card?.records || [];
+  let ready = 0;
+  let near = 0;   // 1.2~1.6 桶（差一点够格的）
+  for (const rec of list) {
+    if (!rec || stageOf(rec) !== 'staging') continue;
+    const w = Math.max(0, Number(rec.weight) || 0);
+    // 与 resolveStage 完全同口径：silenceAgeDays(record, now) 再套 satiation。
+    // [2026-12-11 实测修正] 第一版写成 effectiveAgeDays(rec, now)——
+    //   把毫秒时间戳当 ageDays 传进去，年龄恒为天文数字，「太新」永远判不出来。
+    const age = effectiveAgeDays(rec, silenceAgeDays(rec, now), c);
+    if (w >= c.longMinW && age >= c.minAgeDays) ready += 1;
+    else if (w >= 1.2) near += 1;
+  }
+  return { ready, near, longMinW: c.longMinW, minAgeDays: c.minAgeDays };
+}
+
 export function settleCardStages(card, { now = Date.now(), cfg } = {}) {
   const changed = [];
   const counts = { staging: 0, long: 0, quantum: 0, archive: 0 };

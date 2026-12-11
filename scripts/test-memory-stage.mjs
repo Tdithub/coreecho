@@ -565,3 +565,30 @@ test('stageDigest：传 undefined 与「返回对象漏 stage」都要能被抓�
   assert.match(body, /stage:\s*result\.stage/, 'runMemoryCardMaintenance 的返回对象必须带 stage（否则 T9 永远零行）');
   assert.match(body, /stageNotices:\s*result\.stageNotices/, 'notices 也要带出去：认知块/掉层落盘靠它');
 });
+
+// ── [localpatch:t9-ready] readyToRise：阈值调不调，等一周的数字 ──
+test('countReadyToRise：够格=1（太新不算、差一点不算、低权重不算）', async () => {
+  const m = await import('../src/memory-stage.js');
+  const now = Date.now();
+  const D = 86_400_000;
+  const card = { records: [
+    { id: 'a', text: '够格的旧记忆', weight: 1.8, stage: 'staging', createdAt: new Date(now - 5 * D).toISOString() },
+    { id: 'b', text: 'W 够但太新', weight: 1.8, stage: 'staging', createdAt: new Date(now - 0.1 * D).toISOString() },
+    { id: 'c', text: '差一点', weight: 1.45, stage: 'staging', createdAt: new Date(now - 5 * D).toISOString() },
+    { id: 'd', text: '低权重', weight: 0.9, stage: 'staging', createdAt: new Date(now - 5 * D).toISOString() },
+  ] };
+  const r = m.countReadyToRise(card, { now });
+  assert.equal(r.ready, 1, '只有 a 真够格（W≥1.6 且 age≥0.5d）');
+  assert.equal(r.near, 2, '1.2+ 桶：c 与 b（太新的也在桶里）');
+  // 年龄口径修正的回归钉子：effectiveAgeDays(rec, silenceAgeDays(rec, now))——
+  // 第一版误传毫秒时间戳当 ageDays，「太新」永远判不出
+  const tooFresh = m.countReadyToRise({ records: [card.records[1]] }, { now });
+  assert.equal(tooFresh.ready, 0, '太新的一条不算 ready');
+});
+
+test('stageDigest 行里带 ready（趋势指标，不报违规）', async () => {
+  const m = await import('../src/memory-stage.js');
+  const out = m.stageDigest({ enabled: true, promoted: 0, demoted: 0, proposed: 0, counts: { staging: 4, long: 0 }, readyToRise: 2 }, { records: 4 });
+  assert.match(out.line, /ready=2/);
+  assert.equal(out.over, false, 'ready 是趋势指标不是报警');
+});
