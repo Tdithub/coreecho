@@ -6,7 +6,7 @@
 // 所以 identity.role 恒为「伙伴」。
 //
 // 默认关：本模块只提供 buildSelfModel，不自己接线；宿主要在注入块/决策里用，需显式接（shadow 先观测）。
-import { DEFAULT_STANCE, STANCE_LABELS } from '../core/stance.js?rev=20261212-v13';
+import { DEFAULT_STANCE, STANCE_LABELS } from '../core/stance.js?rev=20261212-v15';
 
 export const SELF_MODEL_VERSION = 1;
 

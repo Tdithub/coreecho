@@ -9,7 +9,7 @@
 //     bonus 垫底；只有成员数跌破 schemaNMin（成员被淘汰到 forgotten）图式才会消失。
 //     这等价于 §7「衰减 = 情节 × SCHEMA_DECAY_FACTOR」的语义（图式比情节存活更久）。
 //   · 知识来源：图式一旦形成，knowledgeSource = schema（0.8），对齐 P1 元认知预留的 schema 来源。
-import { textSimilarity, bigrams } from './associative-network.js?rev=20261212-v13';
+import { textSimilarity, bigrams } from './associative-network.js?rev=20261212-v15';
 
 export const SCHEMA_VERSION = 2; // v2：新增 filterSchemasByVisible（注入块按场地过滤图式）
 
@@ -104,6 +104,24 @@ function stableHash(str) {
 }
 
 /**
+ * [localpatch:schema-lowinfo] 低信息判据（与入卡闸 low-info-gate 同一口径）：
+ * 正文短于 8 个有效字（去空白/标点/markdown 符号后）且情绪弱。
+ * 用于下游过滤（聚类、锚点、检索展示）——存量垃圾拦在消费端，不占也不污染。
+ */
+export function isLowInfoRecord(record, { minChars = 8 } = {}) {
+  const rec = record && typeof record === 'object' ? record : {};
+  const raw = String(rec.text ?? rec.gist ?? '');
+  // 有效字：去空白、markdown 符号、纯标点与分隔符（— · * # > ` 空格等）
+  const effective = raw.replace(/[\s\p{P}\p{N}₊*#>`~—·\-]+/gu, '');  // 数字也排除：纯日期时间戳行没有语义
+  if (effective.length === 0) return true;                    // 纯符号/分隔符行
+  if (effective.length >= minChars) return false;
+  // 短但情绪强 → 不算低信息（「想你」两个字也值得记）
+  const strongEmotion = Math.max(Number(rec.eValencePos) || 0, Number(rec.eValenceNeg) || 0) >= 0.3
+    || Number(rec.eIntensity ?? 0.5) >= 0.6;
+  return !strongEmotion;
+}
+
+/**
  * 聚类（贪心单遍）：把「高相似」记录聚成图式节点。返回按 weight 降序的图式列表。
  *
  * [localpatch:schema-on2] 2026-12-08 倒排索引版：旧实现每条记录 × 每个簇心算一次
@@ -115,8 +133,13 @@ function stableHash(str) {
  * 复杂度：近似 Σ(每 bigram 的倒排命中数)，真实语料下每 bigram 只出现在少数簇心。
  */
 export function buildSchemas(records, cfg = DEFAULT_SCHEMA_CONFIG) {
+  // [localpatch:schema-lowinfo] 2026-12-11 低信息记录不参与聚类：
+  //   实机注入出现【一直以来的印象】和土豆：嗯嗯、和土豆：好——
+  //   去重窗口只有 2 天，「嗯嗯」隔两天又是新记录，3 条就聚成"反复经历的印象"。
+  //   入卡闸（minInfoChars）只拦新增；这条拦存量对下游的污染。
   const list = (Array.isArray(records) ? records : [])
-    .filter((r) => r && r.clarity !== 'forgotten' && Number(r.weight) > 0);
+    .filter((r) => r && r.clarity !== 'forgotten' && Number(r.weight) > 0)
+    .filter((r) => !isLowInfoRecord(r));
   const sorted = [...list].sort((a, b) => (Number(b.weight) || 0) - (Number(a.weight) || 0));
   const clusters = []; // { centroidBody, centroid, members, grams: Set }
   const inverted = new Map(); // bigram -> 簇下标列表

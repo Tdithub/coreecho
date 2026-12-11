@@ -17,6 +17,9 @@
 
 export const MEMORY_STAGE_VERSION = 2; // v2：加量子层（感时在中间的枢纽结构）
 
+// [localpatch:schema-lowinfo] 2026-12-11：低信息记录不进「一直记得」盘点（判据与入卡闸同口径，单一来源）
+import { isLowInfoRecord } from './schema.js?rev=20261212-v15';
+
 export const MEMORY_STAGES = Object.freeze(['staging', 'long', 'quantum', 'archive']);
 
 export const DEFAULT_STAGE_CONFIG = Object.freeze({
@@ -365,6 +368,8 @@ export function stageInventory(card, { stage = 'long', maxItems = 20, maxChars =
   const list = card?.records || [];
   for (const rec of list) {
     if (stageOf(rec) !== stage) continue;
+    // [2026-12-11 实机]「一直记得」里出现 nihao／你还记得我是谁不——低信息不该占这个位
+    if (isLowInfoRecord(rec)) continue;
     items.push({
       id: rec.id ?? null,
       gist: String(rec.gist ?? rec.text ?? '').trim().slice(0, maxChars),

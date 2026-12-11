@@ -169,10 +169,12 @@ test('queryCore 只读：不修改输入的 card', () => {
 });
 
 test('queryCore schema 默认复用 card.schemas（不现场 buildSchemas）', () => {
+  // [2026-12-11] 夹具文本改 8+ 字：buildSchemas 现在会拦低信息短句（isLowInfoRecord），
+  //   「火锅」这类短文本在 live 分支会被全部过滤 → 0 图式，测试自己红。
   const records = [
-    { id: '1', text: '火锅', weight: 5, clarity: 'vivid' },
-    { id: '2', text: '火锅好吃', weight: 6, clarity: 'vivid' },
-    { id: '3', text: '又吃火锅', weight: 7, clarity: 'vivid' },
+    { id: '1', text: '土豆最喜欢吃的就是火锅', weight: 5, clarity: 'vivid' },
+    { id: '2', text: '土豆说火锅是他最爱的', weight: 6, clarity: 'vivid' },
+    { id: '3', text: '火锅是土豆最爱吃的东西', weight: 7, clarity: 'vivid' },
   ];
   const persisted = [{
     id: 'sch_1',

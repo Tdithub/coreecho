@@ -75,17 +75,17 @@ test('schema: normalizeSchemaList 归一 source/confidence', () => {
 
 test('schema: buildSchemas 不足 schemaNMin 不成图式', () => {
   const records = [
-    { id: 'r1', title: '土豆喜欢吃辣', text: '土豆喜欢吃辣', weight: 2, clarity: 'vivid' },
-    { id: 'r2', title: '土豆喜欢吃辣', text: '土豆喜欢吃辣', weight: 3, clarity: 'vivid' },
+    { id: 'r1', title: '土豆最喜欢吃辣的了', text: '土豆最喜欢吃辣的了', weight: 2, clarity: 'vivid' },
+    { id: 'r2', title: '土豆最喜欢吃辣的了', text: '土豆最喜欢吃辣的了', weight: 3, clarity: 'vivid' },
   ];
   assert.deepEqual(buildSchemas(records, { ...DEFAULT_SCHEMA_CONFIG, enabled: true }), []);
 });
 
 test('schema: buildSchemas weight=(均值+bonus)×成员数（旧版漏乘成员数）', () => {
   const records = [
-    { id: 'r1', title: '土豆喜欢吃辣', text: '土豆喜欢吃辣', weight: 1, clarity: 'vivid' },
-    { id: 'r2', title: '土豆喜欢吃辣', text: '土豆喜欢吃辣', weight: 1, clarity: 'vivid' },
-    { id: 'r3', title: '土豆喜欢吃辣', text: '土豆喜欢吃辣', weight: 1, clarity: 'vivid' },
+    { id: 'r1', title: '土豆最喜欢吃辣的了', text: '土豆最喜欢吃辣的了', weight: 1, clarity: 'vivid' },
+    { id: 'r2', title: '土豆最喜欢吃辣的了', text: '土豆最喜欢吃辣的了', weight: 1, clarity: 'vivid' },
+    { id: 'r3', title: '土豆最喜欢吃辣的了', text: '土豆最喜欢吃辣的了', weight: 1, clarity: 'vivid' },
   ];
   const out = buildSchemas(records, { ...DEFAULT_SCHEMA_CONFIG, enabled: true });
   assert.equal(out.length, 1);
@@ -97,11 +97,11 @@ test('schema: buildSchemas weight=(均值+bonus)×成员数（旧版漏乘成员
 
 test('schema: buildSchemas 忽略 forgotten 与 weight<=0 的记录', () => {
   const records = [
-    { id: 'r1', title: '土豆喜欢吃辣', text: '土豆喜欢吃辣', weight: 2, clarity: 'vivid' },
-    { id: 'r2', title: '土豆喜欢吃辣', text: '土豆喜欢吃辣', weight: 3, clarity: 'vivid' },
-    { id: 'r3', title: '土豆喜欢吃辣', text: '土豆喜欢吃辣', weight: 4, clarity: 'vivid' },
-    { id: 'r4', title: '土豆喜欢吃辣', text: '土豆喜欢吃辣', weight: 5, clarity: 'forgotten' },
-    { id: 'r5', title: '土豆喜欢吃辣', text: '土豆喜欢吃辣', weight: 0, clarity: 'vivid' },
+    { id: 'r1', title: '土豆最喜欢吃辣的了', text: '土豆最喜欢吃辣的了', weight: 2, clarity: 'vivid' },
+    { id: 'r2', title: '土豆最喜欢吃辣的了', text: '土豆最喜欢吃辣的了', weight: 3, clarity: 'vivid' },
+    { id: 'r3', title: '土豆最喜欢吃辣的了', text: '土豆最喜欢吃辣的了', weight: 4, clarity: 'vivid' },
+    { id: 'r4', title: '土豆最喜欢吃辣的了', text: '土豆最喜欢吃辣的了', weight: 5, clarity: 'forgotten' },
+    { id: 'r5', title: '土豆最喜欢吃辣的了', text: '土豆最喜欢吃辣的了', weight: 0, clarity: 'vivid' },
   ];
   const out = buildSchemas(records, { ...DEFAULT_SCHEMA_CONFIG, enabled: true });
   assert.equal(out[0].memberCount, 3);
@@ -109,7 +109,7 @@ test('schema: buildSchemas 忽略 forgotten 与 weight<=0 的记录', () => {
 
 test('schema: buildSchemas 不相似记录各自成簇，不足 schemaNMin 不成图式', () => {
   const records = [
-    { id: 'r1', title: '土豆喜欢吃辣', text: '土豆喜欢吃辣', weight: 2, clarity: 'vivid' },
+    { id: 'r1', title: '土豆最喜欢吃辣的了', text: '土豆最喜欢吃辣的了', weight: 2, clarity: 'vivid' },
     { id: 'r2', title: '今天天气很好', text: '今天天气很好', weight: 3, clarity: 'vivid' },
     { id: 'r3', title: '家里养了只猫', text: '家里养了只猫', weight: 4, clarity: 'vivid' },
   ];
@@ -125,9 +125,9 @@ test('schema: refreshSchemas 关闭时零变化', () => {
 
 test('schema: refreshSchemas 重建并保留 createdAt 连续性', () => {
   const records = [
-    { id: 'r1', title: '土豆喜欢吃辣', text: '土豆喜欢吃辣', weight: 2, clarity: 'vivid' },
-    { id: 'r2', title: '土豆喜欢吃辣', text: '土豆喜欢吃辣', weight: 3, clarity: 'vivid' },
-    { id: 'r3', title: '土豆喜欢吃辣', text: '土豆喜欢吃辣', weight: 4, clarity: 'vivid' },
+    { id: 'r1', title: '土豆最喜欢吃辣的了', text: '土豆最喜欢吃辣的了', weight: 2, clarity: 'vivid' },
+    { id: 'r2', title: '土豆最喜欢吃辣的了', text: '土豆最喜欢吃辣的了', weight: 3, clarity: 'vivid' },
+    { id: 'r3', title: '土豆最喜欢吃辣的了', text: '土豆最喜欢吃辣的了', weight: 4, clarity: 'vivid' },
   ];
   const cfg = { ...DEFAULT_SCHEMA_CONFIG, enabled: true };
   const card = { records, schemas: [] };
@@ -199,7 +199,7 @@ test('schema: 图式条目 weight 地板 = W_FLOOR（无效 weight 也抬起来�
 
 test('schema: buildSchemas weight 随成员数增加、封顶 W_MAX', () => {
   const mk = (n, w) => Array.from({ length: n }, (_, i) => ({
-    id: `r${i}`, title: '土豆喜欢吃辣', text: '土豆喜欢吃辣', weight: w, clarity: 'vivid',
+    id: `r${i}`, title: '土豆最喜欢吃辣的了', text: '土豆最喜欢吃辣的了', weight: w, clarity: 'vivid',
   }));
   const cfg = { ...DEFAULT_SCHEMA_CONFIG, enabled: true };
   const w3 = buildSchemas(mk(3, 1), cfg)[0].weight; // (1+0.5)*3 = 4.5
@@ -214,8 +214,8 @@ test('schema: >=3 成员门槛在 normalizeSchemaList 与 buildSchemas 一致', 
   assert.equal(normalizeSchemaList([{ id: 's', centroid: 'x', memberIds: ['a', 'b'] }]).length, 0, '2 成员被 normalizeSchemaList 拒绝');
   assert.equal(normalizeSchemaList([{ id: 's', centroid: 'x', memberIds: ['a', 'b', 'c'] }]).length, 1, '3 成员通过');
   const two = [
-    { id: 'r1', title: '土豆喜欢吃辣', text: '土豆喜欢吃辣', weight: 1, clarity: 'vivid' },
-    { id: 'r2', title: '土豆喜欢吃辣', text: '土豆喜欢吃辣', weight: 1, clarity: 'vivid' },
+    { id: 'r1', title: '土豆最喜欢吃辣的了', text: '土豆最喜欢吃辣的了', weight: 1, clarity: 'vivid' },
+    { id: 'r2', title: '土豆最喜欢吃辣的了', text: '土豆最喜欢吃辣的了', weight: 1, clarity: 'vivid' },
   ];
   assert.deepEqual(buildSchemas(two, { ...DEFAULT_SCHEMA_CONFIG, enabled: true }), [], '2 成员也不成图式');
 });
@@ -250,4 +250,28 @@ test('schema: 整理稿（source=review）1 条成员也留，source 不被洗�
     0,
     '机器图式仍是 3 条门槛（放宽只对 review 生效）',
   );
+});
+
+// ── [localpatch:schema-lowinfo] 低信息记录不参与聚类（2026-12-11 实机）──
+test('schema: 低信息短句（嗯嗯/好/nihao/纯时间戳）不聚成「反复经历的印象」', async () => {
+  const m = await import('../src/schema.js');
+  const now = Date.now();
+  // 实机事故形态：「嗯嗯」「好」因去重窗口只有 2 天各攒了 3+ 条 → 聚成图式
+  const junk = [
+    { id: 'a1', title: '嗯嗯', text: '嗯嗯', weight: 4, clarity: 'vivid' },
+    { id: 'a2', title: '嗯嗯', text: '嗯嗯', weight: 4, clarity: 'vivid' },
+    { id: 'a3', title: '嗯嗯', text: '嗯嗯', weight: 4, clarity: 'vivid' },
+    { id: 'b1', title: 'nihao', text: 'nihao', weight: 4, clarity: 'vivid' },
+    { id: 'b2', title: 'nihao', text: 'nihao', weight: 4, clarity: 'vivid' },
+    { id: 'b3', title: 'nihao', text: 'nihao', weight: 4, clarity: 'vivid' },
+    { id: 'c1', title: '', text: '— — 2026-12-9 — — 17:11', weight: 4, clarity: 'vivid' },
+  ];
+  assert.equal(m.buildSchemas(junk).length, 0, '垃圾不聚成「反复经历的印象」');
+  // 情绪强的短句照常参与（「想你」两个字）
+  const emo = [
+    { id: 'e1', title: '想你', text: '想你', weight: 4, clarity: 'vivid', eValencePos: 0.8, eIntensity: 0.7 },
+    { id: 'e2', title: '想你', text: '想你', weight: 4, clarity: 'vivid', eValencePos: 0.8, eIntensity: 0.7 },
+    { id: 'e3', title: '想你', text: '想你', weight: 4, clarity: 'vivid', eValencePos: 0.8, eIntensity: 0.7 },
+  ];
+  assert.equal(m.buildSchemas(emo).length, 1, '情绪强的短句仍可聚类');
 });

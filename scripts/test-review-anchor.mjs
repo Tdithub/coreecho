@@ -603,3 +603,21 @@ test('密度观测：正常量级不报；太少/太多/超字数各自触发', 
   assert.match(dt.line, /omitted=\d+/);
   assert.ok(tight.omitted > 0, '被挤掉的要计数');
 });
+
+
+// ── [localpatch:full-time] 钩子时间统一为完整本地时间（2026-12-11 用户拍板）──
+test('stampOf：完整时间 2026-12-01 18:00（本地时区，不是 UTC 月日）', async () => {
+  const m = await import('../src/review-anchor.js');
+  // 本地 18:00 的事，UTC 是 10:00——旧 slice(5,10) 会把凌晨的事标成前一天
+  const ts = Date.parse('2026-12-01T18:00:00');   // 按本机时区解析
+  const stamped = m.stampOf(ts);
+  assert.match(stamped, /^2026-12-01 18:00$/, '完整日期+时刻');
+  assert.equal(m.stampOf(0), '', '没有时间就空串');
+  // 钩子行里的时间也应是完整格式
+  const now = Date.now();
+  const r = m.composeAnchorLines({
+    pages: [], records: [{ id: 'm1', text: '他半夜还在弄我的桥接没停手', weight: 6, stage: 'long', platform: 'qq', conversationKey: 'private:1', createdAt: new Date(now).toISOString() }],
+    now,
+  });
+  assert.match(r.lines[1] ?? r.lines[0], /\d{4}-\d{2}-\d{2} \d{2}:\d{2} /, '行内时间是完整格式');
+});

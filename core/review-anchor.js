@@ -15,7 +15,7 @@
 //
 // 纯函数零 IO：整理稿正文存在哪（jsonl / md / sqlite）由宿主决定，这里只给结构与判据。
 
-import { stageOf } from './memory-stage.js?rev=20261212-v13';
+import { stageOf } from './memory-stage.js?rev=20261212-v15';
 
 export const REVIEW_ANCHOR_VERSION = 1;
 
@@ -585,6 +585,32 @@ export const HOOK_DEFAULTS = Object.freeze({
   sceneTag: true,      // 是否带场景标签
 });
 
+/**
+ * [localpatch:full-time] 完整时间格式（2026-12-11 用户拍板）：`2026-12-01 18:00`。
+ *
+ * 为什么不用 toISOString().slice(5,10)：
+ *   · 那是 **UTC** 的月日——本地 01:00 的事会标成前一天
+ *   · 只有月日没有时刻，看不出先后（用户原话：按完整的时间来）
+ *   · 多处各写一份 slice 就会像旧「去重窗口」那样漂成几套口径
+ * 用本地时区（与 dayKeyOf 同口径），所有「给人看的时间」共用这一个。
+ */
+export function stampOf(ts) {
+  const at = Number(ts) || 0;
+  if (!at) return '';
+  const d = new Date(at);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/** 钩子文本清洗：剥 markdown 残留与分隔符，压空白。 */
+export function cleanHookText(raw) {
+  return String(raw ?? '')
+    .replace(/\*{1,2}|`{1,3}|^#{1,6}\s?|>\s?/g, '')      // markdown 残留
+    .replace(/^[\s—·\-|_=~]+|[\s—·\-|_=~]+$/g, '')    // 首尾分隔符串
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /** 记忆 → 场景标签（QQ私聊 / QQ群 / B站 / 桌宠 / 共用）。 */
 export function sceneLabelOf(record) {
   const platform = String(record?.platform ?? '').trim();
@@ -632,9 +658,22 @@ export function memoryHooks(records = [], { now = Date.now(), config = {}, ...op
     const w = Math.max(0, Number(rec.weight) || 0);
     if (w < Number(o.minWeight)) continue;
     if (!stages.has(stageOf(rec))) continue;
-    const text = String(rec.text ?? rec.gist ?? '').replace(/\s+/g, ' ').trim();
-    if (text.length < minChars) continue;  // 短到认不出是哪件事，不占一行
-    const hook = text.length > maxChars ? `${text.slice(0, maxChars - 1)}…` : text;
+    // [2026-12-11 实机] 垃圾文本清洗：
+    //   · 剥 markdown 残留（** ` > 等）与分隔符行（— — 2026-12-9 — —）
+    //   · 有效字（去空白/标点/符号）≥ minChars 才算有信息
+    //   · 截断按词边界回退，不把「没 t」这种半个词留在一行里
+    const text = cleanHookText(String(rec.text ?? rec.gist ?? ''));
+    // 有效字排除数字：纯日期/时间戳行（— — 2026-12-9 — — 17:11）剥掉数字就什么都不剩
+    const effective = text.replace(/[\s\p{P}\p{N}]+/gu, '');
+    if (effective.length < minChars) continue;
+    let hook = text;
+    if (text.length > maxChars) {
+      let cut = maxChars - 1;
+      // 词边界回退：切点若落在词中间（前一个字符是字母/数字/汉字且切点是字母数字），往后找分隔
+      const wordy = /[\p{L}\p{N}]/u;
+      while (cut > maxChars - 5 && wordy.test(text[cut - 1] ?? '') && wordy.test(text[cut] ?? '')) cut -= 1;
+      hook = `${text.slice(0, cut)}…`;
+    }
     out.push({
       id: String(rec.id ?? ''),
       hook,
@@ -664,7 +703,7 @@ export function composeAnchorLines({ pages = [], records = [], config = {}, now 
     if (!pg || !String(pg.title ?? '').trim()) continue;
     const st = reviewAnchorScore(pg, { config: cfg, now });
     const at = Number(pg.createdAt ? Date.parse(pg.createdAt) : 0) || Number(pg.at) || 0;
-    const day = at > 0 ? new Date(at).toISOString().slice(5, 10) : '';
+    const day = stampOf(at);
     const affect = pg.affect && typeof pg.affect === 'object' ? pg.affect.label ?? '' : '';
     items.push({
       source: 'page', id: String(pg.id ?? ''), at,
@@ -673,7 +712,7 @@ export function composeAnchorLines({ pages = [], records = [], config = {}, now 
     });
   }
   for (const hk of memoryHooks(records, { now, config: cfg })) {
-    const day = hk.at > 0 ? new Date(hk.at).toISOString().slice(5, 10) : '';
+    const day = stampOf(hk.at);
     const meta = ['原文', hk.affect?.label, hk.scene].filter(Boolean).join('·');
     items.push({
       source: 'record', id: hk.id, at: hk.at, score: hk.score,
