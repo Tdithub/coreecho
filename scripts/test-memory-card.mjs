@@ -2122,3 +2122,30 @@ test('纠正史能落盘（白名单）：读写一轮不丢', () => {
   const rev = back.records.find((x) => x.source === 'correction');
   assert.equal(rev.corrects, id, 'corrects 穿过归一化');
 });
+
+// ── [localpatch:low-info-gate] 无信息短句入卡闸（staging 628/1305 条 <8 字）──
+test('低信息闸：「好」「晚安」不生成记录；情绪强的短句照常入卡；默认关', () => {
+  const cfgOn = normalizeMemoryCardConfig({ minInfoChars: 8 });
+  const base = { source: 'qq-owner', platform: 'qq', scope: 'qq', isOwner: true, isPrivate: true, direct: true, senderId: '10001', conversationKey: 'private:10001' };
+
+  const card = createEmptyCard(NOW);
+  assert.equal(addMemoryRecord(card, { ...base, text: '好' }, cfgOn, NOW).skipped, 'low-info', '「好」被拦');
+  assert.equal(addMemoryRecord(card, { ...base, text: '晚安' }, cfgOn, NOW + 1).skipped, 'low-info', '「晚安」被拦');
+  assert.equal(card.stats.skippedLowInfo, 2, '被拦的留痕计数（不存正文）');
+  assert.equal(card.records.length, 0, '没占条目没占位次');
+
+  // 情绪强的短句照常入卡——「想你」两个字也值得记
+  const miss = addMemoryRecord(card, { ...base, text: '想你', eValencePos: 0.8, eIntensity: 0.7 }, cfgOn, NOW + 2);
+  assert.equal(miss.added, true, '情绪强不入闸');
+  // 正常长句
+  assert.equal(addMemoryRecord(card, { ...base, text: '他说明天要早点来' }, cfgOn, NOW + 3).added, true);
+  assert.equal(card.records.length, 2);
+
+  // 空文本不受此闸（另有空文本校验）
+  assert.notEqual(addMemoryRecord(card, { ...base, text: '' }, cfgOn, NOW + 4).skipped, 'low-info');
+
+  // 默认关：不拦
+  const card2 = createEmptyCard(NOW);
+  const cfgOff = normalizeMemoryCardConfig({});
+  assert.equal(addMemoryRecord(card2, { ...base, text: '好' }, cfgOff, NOW).added, true, '默认关（minInfoChars 0）');
+});
