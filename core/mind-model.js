@@ -8,13 +8,13 @@
  * 纯逻辑、零 IO、零副作用（cognize 不改入参，只读 memories）。
  */
 
-import { recallFor, DEFAULT_PURPOSE_CONFIG } from './recall-purpose.js?rev=20261212-v20';
-import { liking, likingByLabel, targetOf } from './liking.js?rev=20261212-v20';
-import { leanWithStance, deriveStanceFromPersona, composeDynamicStance } from './stance.js?rev=20261212-v20';
+import { recallFor, DEFAULT_PURPOSE_CONFIG } from './recall-purpose.js?rev=20261212-v21';
+import { liking, likingByLabel, targetOf } from './liking.js?rev=20261212-v21';
+import { leanWithStance, deriveStanceFromPersona, composeDynamicStance } from './stance.js?rev=20261212-v21';
 
 const clamp01 = (v) => (Number.isFinite(Number(v)) ? Math.min(1, Math.max(0, Number(v))) : 0);
 // [localpatch:valence-consistency] 净效价口径统一走 liking.js 的 valenceNet（全仓唯一真相源）。
-import { valenceNet } from './liking.js?rev=20261212-v20';
+import { valenceNet } from './liking.js?rev=20261212-v21';
 
 // ══════════════════════════════════════════════════════════════════════════
 // 知识（世界模型）：三元组 (subj, rel, obj) + 传递推理。图是本地纯计算（可证伪），

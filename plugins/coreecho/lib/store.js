@@ -18,11 +18,11 @@ import {
 import { DEFAULT_BILI_FISH_GUARD, normalizeBiliFishGuard } from '../../coreecho-plus/tools/lib/fish-guard.mjs';
 import { DEFAULT_LIMITS, normalizeLimits } from '../../coreecho-plus/tools/lib/limits.mjs';
 import { dynamicDefaults, normalizeDynamics } from '../../coreecho-plus/tools/lib/kinds.mjs';
-import { DEFAULT_QQ_FISH_GUARD, normalizeQqFishGuard } from '../../coreecho-plus/lib/fish-guard.js?rev=20261212-v20';
-import { adminFromSources, normalizeAdmin } from '../../../src/admin-identity.js?rev=20261212-v20';
-import { DEFAULT_MEMORY_CARD_CONFIG, normalizeMemoryCardConfig } from '../../../core/index.js?rev=20261212-v20';
-import { DEFAULT_VECTOR_MEMORY_CONFIG, normalizeVectorMemoryConfig } from '../../../core/index.js?rev=20261212-v20';
-import { normalizeCardMode } from '../../../src/share-mode.js?rev=20261212-v20';
+import { DEFAULT_QQ_FISH_GUARD, normalizeQqFishGuard } from '../../coreecho-plus/lib/fish-guard.js?rev=20261212-v21';
+import { adminFromSources, normalizeAdmin } from '../../../src/admin-identity.js?rev=20261212-v21';
+import { DEFAULT_MEMORY_CARD_CONFIG, normalizeMemoryCardConfig } from '../../../core/index.js?rev=20261212-v21';
+import { DEFAULT_VECTOR_MEMORY_CONFIG, normalizeVectorMemoryConfig } from '../../../core/index.js?rev=20261212-v21';
+import { normalizeCardMode } from '../../../src/share-mode.js?rev=20261212-v21';
 import { normalizeClockText, normalizeWindow } from '../../coreecho-plus/tools/lib/time-window.mjs';
 
 export const MASK = '********';
