@@ -49,6 +49,20 @@
   · `test-stage-prompt.mjs` 扩到 **8 条**（攒够 / 没攒够 / 念过不再念 / 有新提议 / 到窗口 / 超 8 条 / 空 / 坏 JSON）。
   附带修真红：`test-review-inject.mjs` 的 fixture 写死 12-08/12-09 时间戳，**过零点后**候选被
   「今天 00:00 之后」的 since 挡掉 → 两条例假红；改成相对 now（PITFALLS **#175**）。
+- **补丁（12-11 08:52，主人改攒批口径）**：原话「改为3~5条吧，3条够了2小时没有新的就推，不要堆积太久」。
+  旧口径是「够 3 条 + 有一条新的 → 立刻摆 8 条」——等于每来一条新提议就打断她一次，8 条也难读完。
+  · 新判据（`src/bridge/stage-pending.js` `pickForPrompt`）：未念过 ≥ **5** → 立刻推（`full`）；
+    未念过 ≥ **3** 且**最新一条**进清单已过 **2h** → 推（`held`）；未念过 1~2 条 → 攒着（`below-min`，
+    不再「一有新的就摆」）；全念过且过 24h → 整批重提（`resurface`）；
+  · `state/stage-pending.json` 新增 `seenAt`（id → 第一次进清单的时刻）：2 小时按**最新那条**算，
+    不是按最早那条（否则永远推不出去）；
+  · 渲染上限 8 → 5，抬头报**真实总数**，「另外还有 N 条」= 总数 − 摆出来的条数（否则她以为清单只有 5 件）；
+  · `promptBlock()` 落盘改成存**全量** `items`（旧版会被裁成「这次摆的 5 条」，剩下几条直接从 state 消失）；
+  · 旋钮扩成 `memoryCard.stagePending.{minItems, maxShown, holdHours, resurfaceHours}`（真机已写 3/5/2/24）；
+  · `test-stage-prompt.mjs` 10 条：新增「只来 1 条新的先攒着」「攒够 3 条且静 2h 才推」「新的刚进来不满 2h 压着」，
+    并把「超 8 条」改成「超 5 条」。
+  附带修 T7 守卫的时钟 bug：`closedAt < PROCESS_STARTED_AT` 单条件会把假时钟夹具（`NOW`=2023）整条挡掉，
+  改成**两个条件同时成立**才跳过（PITFALLS **#179**），`test-digest-wiring.mjs` 三条 T7 用例恢复。
 
 ## 批次 2026-12-10 09:35 · 认知线收口：去重① / 日记一天一篇 / 候选清单 / loadConfig 白名单
 
