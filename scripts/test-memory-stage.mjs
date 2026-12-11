@@ -514,6 +514,27 @@ test('stageDigest：真机量级不误报；抖动与激进降档各自能触发
   assert.equal(off.over, false);
 });
 
+test('stageDigest：head 让「安静」和「推不动」分得开（2026-12-11 真机第二天）', async () => {
+  const m = await import('../src/memory-stage.js');
+  // 真机：promoted=0 demoted=0 一整天，staging 最高 W 只有 1.589，门槛 1.6。
+  // 没有 head 时这行只能读成「很稳」；有 head 才看得出「差 0.011 就过线」。
+  const quiet = { enabled: true, promoted: 0, demoted: 0, proposed: 0, counts: { staging: 1285, long: 80, quantum: 0, archive: 0 } };
+  const d = m.stageDigest(quiet, { records: 1365, headW: 1.589 });
+  assert.equal(d.over, false, '够不着门槛 + 没有升降 = 安静，不是违规');
+  assert.match(d.line, /head=1\.59\/1\.6/, 'head 要和门槛一起显示，否则读者还得自己查阈值');
+  // 真的过线却一条没晋升 → 晋升链路断了，必须报
+  const broken = m.stageDigest(quiet, { records: 1365, headW: 1.62 });
+  assert.equal(broken.over, true);
+  assert.ok(broken.violations.some((v) => v.includes('过线没晋升')));
+  // 过线但确实晋升了 → 正常，不报
+  const ok = m.stageDigest({ ...quiet, promoted: 3 }, { records: 1365, headW: 1.62 });
+  assert.equal(ok.over, false);
+  // 没喂 head → 不加字段、不判（老调用方零成本）
+  const legacy = m.stageDigest(quiet, { records: 1365 });
+  assert.doesNotMatch(legacy.line, /head=/);
+  assert.equal(legacy.over, false);
+});
+
 // ── [localpatch:t9-observability] 「返回值漏字段」这个坑 ──
 // 2026-12-11 点火时抓到：core 的 maintainMemoryCard 明明返回了 stage（enabled:true），
 // 插件壳 runMemoryCardMaintenance 的返回对象里**漏了** stage，于是计时器那侧

@@ -248,7 +248,7 @@ export const STAGE_ALERT = Object.freeze({
  * @param {{records:number}} [ctx] 卡里记录总数（算比例用）
  * @returns {{line, violations, over}}
  */
-export function stageDigest(stamp, { records = 0, alert = STAGE_ALERT } = {}) {
+export function stageDigest(stamp, { records = 0, alert = STAGE_ALERT, headW = null } = {}) {
   const st = stamp && typeof stamp === 'object' ? stamp : {};
   const cfg = { ...STAGE_ALERT, ...(alert && typeof alert === 'object' ? alert : {}) };
   const n = Math.max(0, Number(records) || 0);
@@ -265,10 +265,21 @@ export function stageDigest(stamp, { records = 0, alert = STAGE_ALERT } = {}) {
   if (n > 0 && demoted / n > Number(cfg.demoteMaxRatio)) {
     violations.push(`demoted ${demoted}/${n}>${(Number(cfg.demoteMaxRatio) * 100).toFixed(0)}%（规则可能太激进）`);
   }
+  // [localpatch:t9-head] 2026-12-11 真机第二天：promoted/demoted 全 0 看着像「很稳」，
+  //   也可能是「阈值永远够不着」——两种都没法从 present 的字段区分。补一个 head：
+  //   staging 里最高的 W（距晋升门槛多远），一行就能分清「安静有理由」和「根本推不动」。
+  //   而且这里必须配一条真违规：**head 已经过线却一条没晋升** = 晋升链路断了，不是稳。
+  const head = Number(headW);
+  const longMinW = Number(cfg.longMinW ?? DEFAULT_STAGE_CONFIG.longMinW);
+  const hasHead = Number.isFinite(head) && head > 0 && Number.isFinite(longMinW) && longMinW > 0;
+  if (hasHead && head >= longMinW && promoted === 0) {
+    violations.push(`head ${head.toFixed(2)}≥${longMinW} 但 promoted=0（过线没晋升，像链路断了）`);
+  }
   const c = st.counts && typeof st.counts === 'object' ? st.counts : {};
   const parts = [`promoted=${promoted}`, `demoted=${demoted}`, `proposed=${proposed}`];
   if (n > 0) parts.push(`records=${n}`);
   if (st.counts) parts.push(`staging=${c.staging ?? 0} long=${c.long ?? 0} quantum=${c.quantum ?? 0} archive=${c.archive ?? 0}`);
+  if (hasHead) parts.push(`head=${head.toFixed(2)}/${longMinW}`);
   const over = violations.length > 0;
   return { line: `[stage] ${parts.join(' ')}${over ? ` ⚠ ${violations.join(', ')}` : ''}`, violations, over };
 }

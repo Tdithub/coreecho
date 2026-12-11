@@ -1357,7 +1357,14 @@ export function startMemoryCardTimer({ log = () => {}, callBridge, onIngested } 
       //   验收窗口里等于还是没有数据。改成「启动后第一轮给一条基线 + 有升降立刻打 + 其余每 20 轮」。
       try {
         stageTicks += 1;
-        const digest = stageDigest(result.stage, { records: (result.card?.records || []).length });
+        // [localpatch:t9-head] staging 里最高的 W（离晋升门槛多远）也喂进去：
+        //   promoted=0 有两种可能——「安静，没人够得着 1.6」和「过线了却没晋升」。
+        //   只有 head 在场才分得清；真机上 head=1.589/1.6 那一行说明是前者（2026-12-11）。
+        const cardRecords = result.card?.records || [];
+        const headW = cardRecords.reduce((max, r) => (
+          r && r.stage === 'staging' ? Math.max(max, Number(r.weight) || 0) : max
+        ), 0);
+        const digest = stageDigest(result.stage, { records: cardRecords.length, headW });
         const moved = result.stage?.changed === true
           || Number(result.stage?.promoted) > 0
           || Number(result.stage?.demoted) > 0;

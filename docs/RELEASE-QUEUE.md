@@ -17,6 +17,23 @@
 
 ## 待发布
 
+## 批次 2026-12-11 13:05 · A 阶段数据源收尾（T1 假红 / 两份 config / T9 head）
+
+- 覆盖提交：`5d75888`（T1 假红 + resolvePromptBudget）、`30a78b9`（stage 字段漏传）、本批次提交（T9 head）
+- 建议版本：**patch**（判据/日志层；可见变化只有 `[prompt]` 的 `recent=` 换成 `live=`、`[stage]` 多一个 `head=`）
+- 改了什么：
+  1. **T1 假红**：`promptBudgetDigest` 在 `allocations.recent` 缺失时不再当 0 判
+     （`(Number(a.recent) || 0) < recentMin` 让「没拼这块」显示成「这块太薄」，真机连着 11 行 ⚠ recent 243<500）；
+     桥接改喂 `live`（「刚才这一会儿」），只有真带了最近聊天记录才喂 `recent`。PITFALLS **#180**。
+  2. **两份 config.json**：桥接只读仓库 `config.json`，统一配置在 `~/.dsh/surfcore/config.json`——
+     `promptBudget` 写错地方就静默不生效（T1 一直按 14000 跑）。新增 `resolvePromptBudget(repo, unified)`：
+     统一优先、两份不一致时 `log()` 一句 note；unified 的 `promptBudget` 已对齐真机（20000 / persona 6000 / skills 3000 / misc 1200）。
+  3. **T9 head**：`stageDigest(stamp, { records, alert, headW })` 多打印 `head=1.59/1.6`。真机 `promoted=0 demoted=0`
+     一整天，光看这行分不清「安静」和「推不动」；现在 `head ≥ 门槛却 promoted=0` 直接报「过线没晋升，像链路断了」。
+- 验证：`test-prompt-budget` + `test-prompt-volume` 22 通过；`test-memory-stage` + `test-digest-wiring` 全绿；
+  审计 `211/211`；真机 `[prompt] total=14658/20000 persona=32.0% live=200 review=0 memory=3931`（无 ⚠）。
+
+
 ## 批次 2026-12-10 22:40 · 降档处置权交给她自己（3e 语义反转 + kind 回归）
 
 - 覆盖提交：`9cb0217`（kind 回归修复）+ 本批次提交（自身清单接线）

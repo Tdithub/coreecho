@@ -48,7 +48,7 @@
     },
     {
       "file": "core/memory-stage.js",
-      "hash": "85e412f7a52188e8"
+      "hash": "b4c53bfa63ca5a42"
     },
     {
       "file": "core/metacognition.js",
@@ -72,7 +72,7 @@
     },
     {
       "file": "core/prompt-budget.js",
-      "hash": "f3d18e9a9d35ce75"
+      "hash": "591a8fd1f96267d7"
     },
     {
       "file": "core/recall-purpose.js",
