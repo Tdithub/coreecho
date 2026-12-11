@@ -263,6 +263,10 @@ const tests = [
   // [localpatch:review-wake] 锚点+候选到底进没进提示词：从 roleHint / 唤醒提示词反查，
   // 顺带锁住 loadConfig 的透传段（漏一段 = 配置写了也没用，还可能静默少一段）。
   'test-review-inject.mjs',
+  // [localpatch:pasted-structure] 2026-12-11：粘贴物（整段日记/聊天记录）入库时会被当成
+  // 一条记忆，正文与标题都以日记表头开场（钩子里长出一条日记残片）。守两件事：
+  // 剥结构要留下内容；注入块过期（卡比投影新）要自愈，否则「卡里干净了提示词还是旧的」。
+  'test-pasted-structure.mjs',
   // [localpatch:notes-global] 2026-12-10 收编：日记摘要 + 整理稿锚点改由 DSH 全局段注入
   // （host/notes.js），这一段是全端唯一来源，所以单独一支守它（顺序/空 config/坏文件/注册参数）。
   'test-notes.mjs',

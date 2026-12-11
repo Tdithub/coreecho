@@ -1053,6 +1053,30 @@ function asObject(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 }
 
+// [localpatch:pasted-structure] 2026-12-11「钩子里混进一条日记残片」的成因层：
+//   不是索引脏，是**入库**脏——主人把一段日记/聊天记录整段粘进 QQ，一条长消息整条变成一条记忆，
+//   于是 `— — 2026-12-9 — —` 这种表头和它后面的裸时间行成了正文开头，还被照抄进标题。
+//   这里只剥「粘贴物的结构壳」（表头行 / 裸时间行 / 行内表头），**留内容**：
+//   真内容往往是壳里的唯一东西（「土豆 17:14 嗯」剥完不能变成空白）。
+//   阈值不做（minChars/minWeight 管不到 long 档 60 字的残片，那是判据问题不是结构问题）。
+const PASTED_HEADER_LINE_RE = /^[—–－-]{1,3}(?:[ \t]+[—–－-]{1,3})*[ \t]*\d{4}[-\/.]\d{1,2}[-\/.]\d{1,2}/;
+// 行内表头（压平成一行的那种）：`— — 2026-12-9 — —`——破折号之间有空格，所以不能要求连续 ≥2 个。
+const PASTED_HEADER_INLINE_RE = /(?:[—–－-][ \t]*){2}\d{4}[-\/.]\d{1,2}[-\/.]\d{1,2}(?:[ \t]*[—–－-]){1,}/g;
+const PASTED_TIME_LINE_RE = /^\d{1,2}:\d{2}(?::\d{2})?$/;
+
+/** 剥粘贴物结构壳：表头行、裸时间行、行内表头；保留正文。 */
+export function scrubPastedStructure(text, { stripTimes = true } = {}) {
+  const lines = String(text ?? '').replace(/\r\n?/g, '\n').split('\n');
+  const kept = [];
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (PASTED_HEADER_LINE_RE.test(line)) continue;
+    if (stripTimes && PASTED_TIME_LINE_RE.test(line)) continue;
+    kept.push(raw.replace(PASTED_HEADER_INLINE_RE, ' ').replace(/[ \t]{2,}/g, ' ').trimEnd());
+  }
+  return kept.join('\n').trim();
+}
+
 /** 脱敏：密钥/令牌/手机号/身份证/银行卡/链接。QQ scope 保留 QQ 号（本地记忆）；共享出去的不保留。 */
 export function redactForMemory(text, { scope = 'qq', maxChars = 600 } = {}) {
   let s = String(text ?? '')
@@ -2812,9 +2836,18 @@ export function scoreMemory(input = {}, config = {}) {
 
 function makeRecord(input, config, now) {
   const cfg = normalizeMemoryCardConfig(config);
-  const cleanText = redactForMemory(input.text, { scope: input.scope ?? 'qq', maxChars: 600 });
-  const cleanTitle = redactForMemory(input.title ?? '', { scope: input.scope ?? 'qq', maxChars: 100 });
+  // [localpatch:pasted-structure] 2026-12-11：先剥粘贴物的结构壳再脱敏（顺序不能反：
+  //   脱敏会折叠空白，表头就认不出来了）。标题同样剥（`和土豆：— — 2026-12-9 — —` → `和土豆：`）。
+  const cleanText = redactForMemory(scrubPastedStructure(input.text), {
+    scope: input.scope ?? 'qq', maxChars: 600,
+  });
+  const cleanTitle = redactForMemory(scrubPastedStructure(input.title ?? '', { stripTimes: true }), {
+    scope: input.scope ?? 'qq', maxChars: 100,
+  });
   if (!cleanText && !cleanTitle) return null;
+  // [localpatch:pasted-structure] 有正文、剥完却空了（`14:00` 这种纯时间戳）→ 不编码。
+  //   否则卡里会出现一条「什么都没说」却被 minChars 放过的记录。
+  if (String(input.text ?? '').trim() && !cleanText) return null;
   const scored = scoreMemory({ ...input, text: cleanText }, cfg);
   const createdAt = timeOf(input.createdAt, now);
   const id = `mem_${hash(`${input.source}|${input.sourceId ?? ''}|${createdAt}|${cleanTitle}|${cleanText}`, 14)}`;
@@ -5783,6 +5816,38 @@ export function readPromptBlock(paths, platform) {
     return text;
   } catch {
     return '';
+  }
+}
+
+// [localpatch:prompt-render-stale] 注入块过期自愈（PITFALLS #180）：
+//   历史数据被 repair 脚本清干净了、但投影（prompt-qq.txt / prompt-bili.txt）还是旧的——
+//   「卡里干净了，注入的还是残片」。读侧不该自己判 mtime（读侧只读文件），
+//   于是加一个矫章 stamp：投影渲染时记 cardMtime，卡变新而 stamp 没跟上 → 就地重渲染一次。
+//   注意：**不能用「投影 mtime 比卡旧」判**——saveMemoryCardOutputs 自己也写卡，
+//   那样每轮维护都会变成重渲染 4.7MB 投影（第一版真踩过）。
+//   投影文件**不存在**时返回 missing 且**不造文件**：读侧本来就会把缺失当「没有卡」，
+//   凭空造一份反而让「没启用」变成「启用了」（test-review-inject 的夹具就是这么被污染的）。
+export function ensurePromptBlocksFresh(paths, config = {}, now = Date.now()) {
+  let cardStat = null;
+  try { cardStat = fs.statSync(paths.json); } catch { return { refreshed: false, reason: 'no-card' }; }
+  const stampFile = path.join(paths.dir, 'memory-card-prompt.stamp.json');
+  let stamp = null;
+  try { stamp = JSON.parse(fs.readFileSync(stampFile, 'utf8')); } catch { stamp = null; }
+  let missing = false;
+  for (const file of [paths.promptQq, paths.promptBili]) {
+    try { fs.statSync(file); } catch { missing = true; break; }
+  }
+  if (missing) return { refreshed: false, reason: 'missing' };
+  if (stamp && stamp.cardMtime === cardStat.mtimeMs) return { refreshed: false, reason: 'fresh' };
+  try {
+    const card = loadMemoryCard(paths);
+    saveMemoryCardOutputs(paths, card, config, now, {}, null, { changed: true });
+    let newMtime = cardStat.mtimeMs;
+    try { newMtime = fs.statSync(paths.json).mtimeMs; } catch { /* keep old */ }
+    fs.writeFileSync(stampFile, JSON.stringify({ cardMtime: newMtime, at: now }), 'utf8');
+    return { refreshed: true, reason: stamp ? 'stale' : 'init' };
+  } catch {
+    return { refreshed: false, reason: 'error' };
   }
 }
 

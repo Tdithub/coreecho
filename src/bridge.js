@@ -112,7 +112,7 @@ import { buildPersonaIdentity, personaNameFromCard } from './persona-identity.js
 import { createBiliMemory } from '../plugins/coreecho-plus/lib/bili-memory.js?rev=20261212-v17';
 import {
   DEFAULT_MEMORY_CARD_CONFIG, appendMemoryInboxEvent, looksNoteworthyMessage, resolveMemoryCardPaths, recallFullMemory,
-  normalizeMemoryCardConfig, selectVisibleRecords, ruleEmotion,
+  normalizeMemoryCardConfig, selectVisibleRecords, ruleEmotion, ensurePromptBlocksFresh,
 } from './memory-card.js?rev=20261212-v17';
 // [localpatch:memory-stage-keep] 3b：认知块里的分层状态（长期层盘点）。纯函数，只读卡。
 import { stageInventory } from './memory-stage.js?rev=20261212-v17';
@@ -11778,6 +11778,12 @@ async function describeImageForModel(buffer, mimeType) {
       if (currentMode === 'reserved2') return '';
     }
     try {
+      // [localpatch:prompt-render-stale] 卡变了、投影没跟上 → 先就地重渲染再读（PITFALLS #180：
+      //   repair 脚本清了卡、投影还是残片；读侧只 stat 文件自己发现不了）。
+      try {
+        const fresh = ensurePromptBlocksFresh(MEMORY_CARD_PATHS, readUnifiedMemorySettings()?.memoryCard ?? {});
+        if (fresh?.refreshed) log(`[memory] 注入块过期（卡比投影新），已重渲染`);
+      } catch (e2) { log(`[memory] 注入块自愈跳过：${e2?.message ?? e2}`); }
       const stat = fs.statSync(MEMORY_CARD_PATHS.promptQq);
       const sig = `${stat.mtimeMs}:${stat.size}`;
       if (memoryCardPromptCache.key === sig) return withDiaryHint(memoryCardPromptCache.text);
