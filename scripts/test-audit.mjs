@@ -205,6 +205,8 @@ const tests = [
   'test-intent-detect.mjs',
   // [localpatch:memory-stage] 记忆分层状态机：感时→长期→归档 + 90 天模拟。
   'test-memory-stage.mjs',
+  // [localpatch:t7-observability] 收尾→安静那一行必须收尾当刻就写（无限期潜水也要有）。
+  'test-rest-wire.mjs',
   // [localpatch:schema-on2] 图式聚类倒排索引：一致性逐位对照 + 性能基准。
   'test-schema-on2.mjs',
   // [localpatch:memory-intent] 记忆操作意图识别：keep/letGo/盘点 规则 + 目标匹配。

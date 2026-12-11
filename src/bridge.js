@@ -9145,6 +9145,18 @@ async function describeImageForModel(buffer, mimeType) {
     return { line: digest.line, violations: digest.violations, over: digest.over, closedAt };
   }
 
+  // [localpatch:t7-observability] 把「收尾→安静」这一行落下来。
+  //   2026-12-11 真机教训：第一版只在 setupSleepTimerV2 里发，可收尾之后 wakeConfig 通常是
+  //   无限期（`wc.infinite === true`），那里第 14947 行就 return 了 —— 于是收了一次尾
+  //   （08:08:21 真机日志）却一行 [rest] 都没有。现在两个入口都调它，靠 restLoggedAt 去重。
+  function logRestLineV2(key, st) {
+    const restLine = restLineForV2(st);
+    if (!restLine) return null;
+    st.restLoggedAt = restLine.closedAt;
+    log(`[rest] ${key} ${restLine.line}`);
+    return restLine;
+  }
+
   function preSleepWaitBlockedV2(st) {
     if (!st) return false;
     const w = cfg.socialV2?.wake ?? {};
@@ -10094,6 +10106,7 @@ async function describeImageForModel(buffer, mimeType) {
     st.lastActionAt = Date.now();
     st.wakeConfig.noActionCount = 0;
     ensureWakeableV2(st, { key });
+    logRestLineV2(key, st); // T7：收尾这一刻就该有一条 [rest]（restDigest 的 closed→rest）
     // 复用「本轮已收尾」标记：回合结束检查看到它就不会再发「你还没设置唤醒」的提醒。
     markReadCalledKeys.add(key);
     // 刚收尾就别再安排 30 秒后的「回复检查」——那等于自己把自己叫醒。
@@ -14937,6 +14950,7 @@ const askWaiters = new Map(); // key -> { qq, at }
     if (cfg.socialV2?.enabled === false) return;
     if (!isSessionAllowedInCurrentMode(key)) return;
     const st = getSocialV2State(key);
+    logRestLineV2(key, st); // 收尾后无论挂哪种定时器，这一行都该有（去重在函数里）
     cancelReplyCheckV2(key); // 有限睡眠配置已接管，取消回复检查
     if (st.sleepTimer) {
       clearTimeout(st.sleepTimer);
@@ -14955,16 +14969,8 @@ const askWaiters = new Map(); // key -> { qq, at }
     // Node setTimeout 超过 2^31-1ms 会按 1ms 触发；远未来定时器先等一小段后重新续期，
     // 而不是提前唤醒。这里刻意用 100 秒级的小步长（而不是 24 天的上限）：
     // 每次续期都会用 Date.now() 重新算剩余时间，系统时钟被校正/跳变时能很快纠正过来。
-    // [localpatch:t7-observability] 「她真的安静下来了」= 本轮潜水定时器挂上这一刻。
-    //   落点在这里、不在下面任何一条分支里：真机收尾后冷却 20 分钟（1.2M ms）> 100 秒步长，
-    //   只挂远未来续期分支——第一版落在「有限分支」末尾，结果真机一行都不出（2026-12-10 实测）。
-    //   续期每一百秒都会重新走到这里，靠 st.restLoggedAt 去重，同一次收尾只记一行；
-    //   没有收尾记录（没跟她说过回头见）的会话天然不产生这一行（restDigest 会说缺时间点）。
-    const restLine = restLineForV2(st);
-    if (restLine) {
-      st.restLoggedAt = restLine.closedAt;
-      log(`[rest] ${key} ${restLine.line}`);
-    }
+    // [localpatch:t7-observability] 这一行已经在函数开头由 logRestLineV2 发过了
+    //   （收尾之后 wakeConfig 多半是无限期，走到下面早退分支就发不出来）。
     const MAX_TIMEOUT_MS = 100009;
     if (delay > MAX_TIMEOUT_MS) {
       st.sleepTimer = setTimeout(() => {
