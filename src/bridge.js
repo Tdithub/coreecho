@@ -12297,25 +12297,13 @@ function reviewPromptBlock(opts = {}) {
         config: reviewCfg, now, preSleep,
       });
       block = cand.text || '';
-      // [localpatch:memory-hooks] 2026-12-11 开发侧任务 4：钩子行**并行跑**（旧的【我整理过的】
-      //   标题墙还在 notes 全局段里，没替换）——先跑几天看密度，再决定收编谁。
-      //   为什么要有：聊天里真实缺的是「那件事我还记得」，不是「我有很多稿子」。
-      //   pages 用原始整本、records 用整张卡：这里要的是「能想起的事」，不是「今天该整理的」。
-      if (reviewCfg.hooks !== false) {
-        try {
-          const hookRecords = (() => { try { return readMemoryCardForRecall()?.records ?? []; } catch { return []; } })();
-          // [2026-12-11 修正] pages 不传：她的整理稿标题（【我整理过的】）由 notes 全局段出，
-          //   这里再传就成两份。core 的 composeAnchorLines 现在自己分组抬头
-          //   （records 段带【这几件还记得】），所以这里不再手写抬头。
-          const hooks = reviewAnchor.composeAnchorLines({ pages: [], records: hookRecords, now, maxChars: 1200 });
-          anchorDensityTicks += 1;
-          const dens = reviewAnchor.anchorDensityDigest(hooks, {});
-          if (dens.over || anchorDensityTicks % 20 === 1) log(dens.line);
-          if (hooks.lines?.length) block += `\n\n${hooks.lines.join('\n')}`;
-        } catch (e) {
-          log(`[review] 钩子行跳过：${e?.message ?? e}`);
-        }
-      }
+      // [localpatch:memory-hooks → 收编 2026-12-11] 钩子行 / 整理稿标题**不再在这里拼**。
+      //   用户原话：「都分开吧，全局统一，要不每个都得改」——桥接和 DSH 会话各写一份
+      //   同口径的东西，改一处漏一处（这正是这轮真机上「群里没有【我整理过的】」的根因：
+      //   那份只在 notes 全局段里生成，而 QQ 群不走全局段）。
+      //   现在两个块只有**一个出生地**：plugins/coreecho-plus/host/notes.js 的 renderNotes()
+      //   （它调 core 的 composeAnchorLines，抬头与阈值都在 core）。
+      //   桥接这侧留下的只有「睡前候选清单」——那是桥接独占的东西（要在睡前那一刻摆）。
     }
   } catch (e) {
     log(`[review] 锚点块跳过：${e?.message ?? e}`);

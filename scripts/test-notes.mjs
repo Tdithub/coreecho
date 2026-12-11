@@ -123,7 +123,7 @@ test('注册：没有 systemPrompt 服务 / 关着 → 不炸、不挂', () => {
 
 // ── 分场景（用户 m01917「记得我们要分场景」/ m01979 选 A） ──────────────────
 
-test('分场景：群聊 → 只有日记，没有「我整理过的」', () => {
+test('分场景：群聊 → 日记 + 记忆索引都给（2026-12-11 全局统一）', () => {
   const { charDir, mem } = tmpMemory();
   writeDiary(charDir, [[day(0), '今天他洗澡去了。'], [day(1), '聊了聊记忆。']]);
   writePages(mem, [{
@@ -131,7 +131,10 @@ test('分场景：群聊 → 只有日记，没有「我整理过的」', () => 
   }]);
   const text = renderNotes({ memoryDir: mem, reviewConfig: { enabled: true }, scene: 'qq-group', now: NOW });
   assert.ok(text.includes('【最近两天的日记】'), '群里也该记得日记');
-  assert.ok(!text.includes('【我整理过的】'), '群里不该带锚点（没人会 review_open，白花 token）');
+  // [2026-12-11] 用户拍板「都分开吧，全局统一，要不每个都得改」：
+  //   以前群里不给整理稿（怕白花 token），现在两个块各场景一律给——
+  //   内容只由 core 一处生成，场景层面只剩「给不给」这一个开关。
+  assert.ok(text.includes('【我整理过的】'), '群里也给她看得见自己的稿子（全局统一）');
 });
 
 test('分场景：主人私聊 → 日记 + 锚点都在', () => {
@@ -205,7 +208,8 @@ test('注册后的 text(context) 真按会话 id 认场景', () => {
   const dispText = captured.text({ agent: { id: 'sess-disp' }, scope: {} });
   const localText = captured.text({ agent: { id: 'sess-local' }, scope: {} });
   assert.ok(groupText.includes('【最近两天的日记】'));
-  assert.ok(!groupText.includes('【我整理过的】'), '群会话不该带锚点');
+  // [2026-12-11 全局统一] 群会话也带记忆索引（以前是「群里不给」）
+  assert.ok(groupText.includes('【我整理过的】'), '群会话也带记忆索引（全局统一）');
   assert.equal(dispText, '', 'dispatch 会话整段不给');
   assert.ok(localText.includes('【我整理过的】'), '本地会话该带锚点');
 });

@@ -12,13 +12,16 @@
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import { renderNotes } from '../plugins/coreecho-plus/host/notes.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const HOUR = 3_600_000;
 const BRIDGE = fs.readFileSync(path.join(ROOT, 'src/bridge.js'), 'utf8');
+const NOTES = fs.readFileSync(path.join(ROOT, 'plugins/coreecho-plus/host/notes.js'), 'utf8');
 
 // ── 任务 2：会话收尾提示 ──
 test('sessionCloseReviewCue：收尾且没写过才提；写过了/刚提过/到上限都不提', async () => {
@@ -137,13 +140,39 @@ test('anchorDensityDigest：密度行可读，太多太少都报', async () => {
   assert.equal(good.over, false, 'records 15 ≤ 16，在判据区间内');
 });
 
-test('接线：钩子行进 review 档，且密度行会打日志', async () => {
+test('接线：记忆索引只有一个出生地（notes），桥接不再自己拼', async () => {
+  // [2026-12-11 全局统一] 用户原话「都分开吧，全局统一，要不每个都得改」：
+  //   两个块（【我整理过的】/【这几件还记得】）此前各写一份（桥接一份 + notes 一份），
+  //   真机后果就是「群里没有【我整理过的】」——那份只在 notes 里生成，而 QQ 群不走全局段。
+  //   现在只有 notes 出生，桥接只留睡前候选。
   const fn = BRIDGE.indexOf('function reviewPromptBlock(');
   assert.ok(fn > 0);
   const body = BRIDGE.slice(fn, BRIDGE.indexOf('\n}\n', fn));
-  assert.match(body, /composeAnchorLines\(/, '钩子行要拼进 review 档（任务 4）');
-  assert.match(body, /anchorDensityDigest\(/, '密度行要算');
-  assert.match(body, /【这几件还记得】/, '钩子行的抬头');
-  // 并行而不是替换：旧锚点仍在 notes 全局段
-  assert.match(BRIDGE, /renderNotes\(\{/, 'notes 全局段（旧锚点）必须还在，任务 4 是并行跑');
+  assert.doesNotMatch(body, /composeAnchorLines\(/, '桥接不该再拼记忆索引（会与 notes 重复）');
+  assert.match(body, /candidates\(/, '桥接这侧留下的只有睡前候选清单');
+  assert.match(BRIDGE, /renderNotes\(\{/, 'notes 在唤醒提示词里必须被调用（QQ 场景靠它，不是靠全局段）');
+
+  // 出生地断言：notes 里既算两块又打密度行
+  assert.match(NOTES, /composeAnchorLines\(/, '两块由 notes 一处生成');
+  assert.match(NOTES, /anchorDensityDigest\(/, '密度行跟着出生地打');
+
+  // 行为断言：pages + records 同时给，两块都在且各一份
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'notes-idx-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'review-pages.json'), JSON.stringify({
+      pages: [{ id: 'rv-1', title: '修电脑那晚', body: '正文不该出现', createdAt: new Date().toISOString() }],
+    }), 'utf8');
+    fs.writeFileSync(path.join(dir, 'memory-card.json'), JSON.stringify({
+      records: [{
+        id: 'mem_1', text: '他说桥接是他自己的事，叫我别管', stage: 'staging', weight: 2.5,
+        at: Date.now() - 3600_000, platform: 'qq', conversationKey: 'private:1',
+      }],
+    }), 'utf8');
+    const out = renderNotes({ memoryDir: dir, reviewConfig: { enabled: true }, scene: 'qq-group', now: Date.now() });
+    assert.equal(out.split('【我整理过的】').length - 1, 1, '整理稿块只一份');
+    assert.equal(out.split('【这几件还记得】').length - 1, 1, '钩子块只一份（群里也给）');
+    assert.ok(out.includes('修电脑那晚'));
+    assert.ok(out.includes('他说桥接是他自己的事'));
+    assert.ok(!out.includes('正文不该出现'), '整理稿正文一个字都不进');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

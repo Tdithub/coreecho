@@ -52,7 +52,7 @@ async function promptFor({ key, reason = 'question', config, files }) {
   }
 }
 
-test('群聊：日记摘要进提示词，锚点不进（群不给整理稿）', async () => {
+test('群聊：日记摘要 + 记忆索引都给（2026-12-11 全局统一）', async () => {
   const text = await promptFor({
     key: 'group:456',
     config: { ownerQQ: OWNER, review: REVIEW_ON },
@@ -60,8 +60,9 @@ test('群聊：日记摘要进提示词，锚点不进（群不给整理稿）',
   });
   assert.equal(count(text, '【最近两天的日记】'), 1, '日记摘要该出现且只出现一次');
   assert.ok(text.includes('夜里听雨声'), '日记正文该带出来');
-  assert.equal(count(text, '【我整理过的】'), 0, '群里不该出现整理稿锚点');
-  assert.ok(!text.includes('修电脑那晚'), '群的注入里连标题也不该有');
+  // [2026-12-11] 用户拍板「都分开吧，全局统一」：群里也给，且只给一份
+  assert.equal(count(text, '【我整理过的】'), 1, '群里也给她看得见自己的稿子（且只一份）');
+  assert.ok(text.includes('修电脑那晚'), '群的注入里也该有标题');
 });
 
 test('主人私聊：日记 + 锚点各一份，不重复', async () => {

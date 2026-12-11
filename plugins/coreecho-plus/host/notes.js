@@ -29,7 +29,12 @@ import path from 'node:path';
 import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261212-v13';
 import { parseDiaryMarkdown } from '../../../src/diary-md.js?rev=20261212-v13';
 import { renderDiaryDigest } from '../../../core/self-memory.js?rev=20261212-v13';
-import { selectReviewAnchors } from '../../../core/review-anchor.js?rev=20261212-v13';
+// [localpatch:anchors-unified] 2026-12-11 用户拍板「都分开吧，全局统一，要不每个都得改」：
+//   内容只由 core 的 composeAnchorLines 一处生成（两个块、两个抬头都由它给），
+//   这里和桥接都只是**采纳点**——以后改口径/改阈值只动 core，不用逐场景改。
+//   selectReviewAnchors 保留：dev 侧用它挑「整理稿」这一半，勾子那半走 composeAnchorLines。
+import { selectReviewAnchors, composeAnchorLines, normalizeReviewConfig, anchorDensityDigest } from '../../../core/review-anchor.js?rev=20261212-v13';
+import { resolveMemoryCardPaths } from '../../../src/memory-card.js?rev=20261212-v13';
 import { REVIEW_STORE_FILE } from '../../../src/bridge/review-store.js?rev=20261212-v13';
 import { readPromptScene, SCENES } from '../lib/prompt-scenes.js?rev=20261212-v13';
 // 日记本真身的口径只有一份（`<char>/bili/whale-diary.md`，没有 bili 层落 memory），
@@ -44,15 +49,22 @@ export const NOTES_DIARY_DAYS = 2;
 export const NOTES_DIARY_CHARS = 600;
 /** 公开场合（群聊 / 非主人私聊）的压缩额度：每次醒来都带一份，不能太长。 */
 export const NOTES_DIARY_CHARS_PUBLIC = 420;
+/** 记忆索引块（两个块合计）的字数上限：与桥接 review 档同口径。 */
+export const NOTES_ANCHOR_CHARS = 1200;
+/** 密度日志采样：第 1 次 + 每 20 次（与 promptBudget / stage 同一套「超阈值立打 + 平时采样」）。 */
+let NOTES_ANCHOR_TICKS = 0;
 
 /**
  * 每个场景给什么。改动这里就等于改「她在哪个地方看得见什么」，动之前先看设计稿 §四。
- * `anchors: false` = 不出现【我整理过的】（群里没人会 review_open，白花 token）。
+ * `anchors: false` = 不出现记忆索引块（整理稿标题 + 原文钩子）。
  * `skip: true`     = 整段不出。
+ * [2026-12-11 全局统一] 用户要「都分开吧，全局统一，要不每个都得改」：
+ *   两个块在各场景**一律都给**（群里也给，她自己看得见自己的稿子），
+ *   不再按场景各写一套口径；差异只留在「给不给」这一个布尔上。
  */
 export const NOTES_SCENE_RULES = Object.freeze({
-  [SCENES.QQ_GROUP]: { diaryDays: NOTES_DIARY_DAYS, diaryChars: NOTES_DIARY_CHARS_PUBLIC, anchors: false },
-  [SCENES.QQ_PRIVATE]: { diaryDays: NOTES_DIARY_DAYS, diaryChars: NOTES_DIARY_CHARS_PUBLIC, anchors: false },
+  [SCENES.QQ_GROUP]: { diaryDays: NOTES_DIARY_DAYS, diaryChars: NOTES_DIARY_CHARS_PUBLIC, anchors: true },
+  [SCENES.QQ_PRIVATE]: { diaryDays: NOTES_DIARY_DAYS, diaryChars: NOTES_DIARY_CHARS_PUBLIC, anchors: true },
   [SCENES.QQ_OWNER]: { diaryDays: NOTES_DIARY_DAYS, diaryChars: NOTES_DIARY_CHARS, anchors: true },
   [SCENES.DSH]: { diaryDays: NOTES_DIARY_DAYS, diaryChars: NOTES_DIARY_CHARS, anchors: true },
   [SCENES.DISPATCH]: { skip: true },
@@ -63,7 +75,6 @@ export function sceneRule(scene) {
 }
 
 const DIARY_HEADER = '【最近两天的日记】';
-const ANCHOR_HEADER = '【我整理过的】想细看就说要打开哪一篇（review_open 按标题即可）';
 
 /**
  * 拼全局段正文。失败一律返回空串（注入是锦上添花，不能因为读不到日记把轮次搞挂）。
@@ -95,21 +106,46 @@ export function renderNotes({ memoryDir, reviewConfig = {}, scene = SCENES.DSH, 
     }
   } catch (e) { log(`[notes] 日记取不到（dir=${dir}）：${e?.message ?? e}`); }
 
-  // 2) 整理稿锚点：只有标题/日期/人物，正文一个字不进（群里不给）
+  // 2) 记忆索引（两个块，都由 core 一处生成）：
+  //    【我整理过的】她的稿子标题 / 【这几件还记得】原文钩子。
+  //    [2026-12-11 全局统一] 以前整理稿只有 DSH 会话看得见、钩子只有 QQ 看得见，
+  //    两边各写一套口径和抬头——同一个需求要改两处（用户原话：「要不每个都得改」）。
+  //    现在两处都调 composeAnchorLines，区别只剩「给不给」这一个开关。
+  // [2026-12-11] 读文件在开关之前：坏了要留痕（#168），开关关着也不能把坏文件咽掉
   if (rule.anchors) {
+    const pagesFile = path.join(dir, REVIEW_STORE_FILE);
     try {
-      const file = path.join(dir, REVIEW_STORE_FILE);
-      if (fs.existsSync(file)) {
-        const body = JSON.parse(fs.readFileSync(file, 'utf8'));
-        const pages = Array.isArray(body?.pages) ? body.pages : [];
-        if (pages.length) {
-          // 注意：config 必须原样传，`{}` 会被 normalizeReviewConfig 判成 enabled:false → 永远空
-          const out = selectReviewAnchors({ pages, records: [], config: reviewConfig, now });
-          const lines = Array.isArray(out?.lines) ? out.lines : [];
-          if (lines.length) blocks.push(`${ANCHOR_HEADER}\n${lines.join('\n')}`);
-        }
+      let pages = [];
+      if (fs.existsSync(pagesFile)) {
+        const body = JSON.parse(fs.readFileSync(pagesFile, 'utf8'));
+        pages = Array.isArray(body?.pages) ? body.pages : [];
       }
-    } catch (e) { log(`[notes] 整理稿取不到（${path.join(dir, REVIEW_STORE_FILE)}）：${e?.message ?? e}`); }
+      let records = [];
+      try {
+        const cardFile = resolveMemoryCardPaths(dir).json;
+        if (fs.existsSync(cardFile)) {
+          const card = JSON.parse(fs.readFileSync(cardFile, 'utf8'));
+          records = Array.isArray(card?.records) ? card.records : [];
+        }
+      } catch (e) { log(`[notes] 记忆卡取不到（${resolveMemoryCardPaths(dir).json}）：${e?.message ?? e}`); }
+      // 开关关着就别算了（读文件已经做过、坏文件已经留痕）
+      if (!normalizeReviewConfig(reviewConfig).enabled) return blocks.join('\n\n');
+      // 注意：config 必须原样传，`{}` 会被 normalizeReviewConfig 判成 enabled:false → 永远空
+      const out = composeAnchorLines({
+        pages, records: reviewConfig?.hooks === false ? [] : records,
+        config: reviewConfig, now, maxChars: NOTES_ANCHOR_CHARS,
+      });
+      const lines = Array.isArray(out?.lines) ? out.lines : [];
+      // [localpatch:anchor-density] 密度观测跟着出生地走（以前在桥接里打，
+      //   现在两块都从这儿出，就该在这儿打；否则 DSH 会话没有任何密度数字）。
+      NOTES_ANCHOR_TICKS += 1;
+      const dens = anchorDensityDigest(out, {});
+      if (dens.over || NOTES_ANCHOR_TICKS % 20 === 1) log(`[notes] ${dens.line}`);
+      if (lines.length) blocks.push(lines.join('\n'));
+    } catch (e) {
+      // 痕迹要能看出是哪一段、去哪找（#168：降级可以，静默不行）
+      log(`[notes] 整理稿取不到（${pagesFile}）：${e?.message ?? e}`);
+    }
   }
 
   return blocks.join('\n\n');
@@ -156,7 +192,7 @@ export function registerNotes(ctx, { enabled = true, log = () => {}, getReviewCo
         log: warnOnce,
       }),
     });
-    log('[notes] 已挂全局段：最近两天的日记 + 整理稿锚点（按场景分：群聊短/无私密锚点，dispatch 不给）');
+    log('[notes] 已挂全局段：最近两天的日记 + 记忆索引（两个块，按场景只开关不重写）');
     return () => {
       try { dispose?.(); } catch { /* ignore */ }
     };
