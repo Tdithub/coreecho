@@ -16,12 +16,12 @@ import path from 'node:path';
 import { BACKUP_DIR, QQ_CONFIG, QQ_STATE_DIR, STATE_DIR, maskPath } from './paths.js';
 import {
   activeMemoryPaths, activePlatformStateDir,
-} from '../../../src/character-persona.js?rev=20261212-v18';
+} from '../../../src/character-persona.js?rev=20261212-v19';
 // [localpatch:self-model] 伙伴「自我」shadow：tick 里算一份（只算不注入），落观测行看「她对自己的认知」。
-import { buildSelfModel } from '../../../src/self-model.js?rev=20261212-v18';
+import { buildSelfModel } from '../../../src/self-model.js?rev=20261212-v19';
 // [localpatch:review-schema] 她的整理稿并进「稳定认知」再预生成 prompt（交接单 §3，路线 D）
-import { withReviewSchemas } from '../../../src/review-schema.js?rev=20261212-v18';
-import { REVIEW_STORE_FILE } from '../../../src/bridge/review-store.js?rev=20261212-v18';
+import { withReviewSchemas } from '../../../src/review-schema.js?rev=20261212-v19';
+import { REVIEW_STORE_FILE } from '../../../src/bridge/review-store.js?rev=20261212-v19';
 import { backupFile, listBackups, readJson, readUnified, writeJsonAtomic, writeTextAtomic } from './store.js';
 import {
   DEFAULT_MEMORY_CARD_CONFIG, addManualMemory, addMemoryRecord, archiveDecayedToFull, clearFirstMeeting,
@@ -29,21 +29,21 @@ import {
   markOwnerNotified, memoryCardStatus, mergeMemories, normalizeMemoryCardConfig,
   readAllFullRecords, recallFullMemory, refreshInitialState, renderFullMemoryCard, renderMemoryCard,
   saveFullMemoryCard, saveMemoryCardOutputs, shouldNotifyOwner,
-} from '../../../core/index.js?rev=20261212-v18';
-import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.js?rev=20261212-v18';
-import { readMoodValence } from '../../../core/index.js?rev=20261212-v18';
-import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261212-v18';
-import { mineUserEntries } from '../../../src/user-model-miner.js?rev=20261212-v18';
-import { diaryImpulse, diaryPromptHint } from '../../../src/diary.js?rev=20261212-v18';
-import { emergencyState } from '../../../src/emergency-switch.js?rev=20261212-v18';
-import { recentDegradations } from '../../../src/degradation-log.js?rev=20261212-v18';
-import { orchestrateMemory, securityRecordFilter, tierRecordFilter } from '../../../src/memory-orchestration.js?rev=20261212-v18';
+} from '../../../core/index.js?rev=20261212-v19';
+import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.js?rev=20261212-v19';
+import { readMoodValence } from '../../../core/index.js?rev=20261212-v19';
+import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261212-v19';
+import { mineUserEntries } from '../../../src/user-model-miner.js?rev=20261212-v19';
+import { diaryImpulse, diaryPromptHint } from '../../../src/diary.js?rev=20261212-v19';
+import { emergencyState } from '../../../src/emergency-switch.js?rev=20261212-v19';
+import { recentDegradations } from '../../../src/degradation-log.js?rev=20261212-v19';
+import { orchestrateMemory, securityRecordFilter, tierRecordFilter } from '../../../src/memory-orchestration.js?rev=20261212-v19';
 // [localpatch:memory-stage-keep] 记忆自主权（keep / letGo）与分层盘点：一律走 core/index.js 门面
 // （直连 src/memory-*.js 会被 test-core-rev-sync 判为跨层裸 import）。
-import { keepMemoryRecord, letGoMemoryRecord, postponeDemotion } from '../../../core/index.js?rev=20261212-v18';
+import { keepMemoryRecord, letGoMemoryRecord, postponeDemotion } from '../../../core/index.js?rev=20261212-v19';
 // [localpatch:memory-correction] 第四支笔：纠正（保留原文 + 记正确说法 + 降可信度）
-import { correctMemoryRecord, listMemoryCorrections } from '../../../core/index.js?rev=20261212-v18';
-import { stageInventory, stageOf, pendingDemotions, stageDigest } from '../../../core/index.js?rev=20261212-v18';
+import { correctMemoryRecord, listMemoryCorrections } from '../../../core/index.js?rev=20261212-v19';
+import { stageInventory, stageOf, pendingDemotions, stageDigest } from '../../../core/index.js?rev=20261212-v19';
 import { createCoreRuntime } from '../../../runtime/index.js';
 import { DSH_HOME } from './paths.js';
 

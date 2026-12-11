@@ -8,9 +8,9 @@
 //     丢不丢由 brainline 决定。
 //   · 原文先过脱敏闸门（与 shadow 同口径），severe 命中 text 置空仍往下走——事件本身要留痕。
 
-import { normalizeEnvelope } from './core-contract.js?rev=20261212-v18';
+import { normalizeEnvelope } from './core-contract.js?rev=20261212-v19';
 import { sanitizeText } from '../core/support/privacy.js';
-import { textSimilarity } from './associative-network.js?rev=20261212-v18';
+import { textSimilarity } from './associative-network.js?rev=20261212-v19';
 
 export const PERCEIVE_VERSION = 1;
 
