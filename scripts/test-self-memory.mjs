@@ -119,7 +119,9 @@ test('跨天提示：昨天没写 → 提示补写；写了就不提；同一天
   const miss = m.dayRolloverDiaryCue({ now, entries: [] });
   assert.equal(miss.cue, true);
   assert.equal(miss.day, '2026-12-10', '补的是昨天那篇');
-  assert.match(miss.line, /一天一篇/);
+  // [2026-12-11] 不列条目、不下命令
+  assert.match(miss.line, /想起什么写什么/);
+  assert.doesNotMatch(miss.line, /谁说了什么|我做了什么/, '不许把日记写成填空');
   // 昨天写了 → 不提
   assert.equal(m.dayRolloverDiaryCue({ now, entries: [{ at: '2026-12-10T20:00:00+08:00', text: '记了' }] }).reason, 'all-written');
   // 今天已经提过一次 → 不再提（避免每轮刷）

@@ -486,7 +486,9 @@ test('会话结束提示：没整理过才提示；已整理/太频繁/没收尾
   const cue = m.sessionCloseReviewCue({ closedAt: now - 60_000, now });
   assert.equal(cue.cue, true);
   assert.equal(cue.reason, 'session-closed');
-  assert.match(cue.line, /用自己的话记一条/);
+  // [2026-12-11] 提示语不列条目：她要写感受，不是填清单
+  assert.match(cue.line, /写两句/);
+  assert.doesNotMatch(cue.line, /聊了什么|明白了什么|没说出口/, '不许列成任务清单');
   // 收尾之后已经整理过 → 不提示（避免同一段反复唠叨）
   assert.equal(m.sessionCloseReviewCue({ closedAt: now - 60_000, lastReviewAt: now - 30_000, now }).reason, 'already-reviewed');
   // 30 分钟内刚提示过 → 不提示

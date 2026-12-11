@@ -146,9 +146,10 @@ export function dayRolloverDiaryCue({ now = Date.now(), entries = [], lastCueAt 
       cue: true,
       reason: 'missing-day',
       day,
-      line: `【${day} 那天还没记】日记是一天一篇的。不用写长，`
-        + '记那天真的发生了什么就行：谁说了什么、我做了什么、后来怎么样了。'
-        + '心情可以带一句，但别只有心情。',
+      // [2026-12-11] 日记是「那天的记录」，所以保留事实倾向；但不列条目、不下命令——
+      //   她是照自己的想法写，不是填表。
+      line: `【${day} 那天还没记】那天的事还清楚地记得吗？`
+        + '不用写长，想起什么写什么就行——以后翻回来，能认出那天就够了。',
     };
   }
   return { cue: false, reason: 'all-written', day: '', line: '' };

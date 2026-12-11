@@ -15,7 +15,7 @@
 //
 // 纯函数零 IO：整理稿正文存在哪（jsonl / md / sqlite）由宿主决定，这里只给结构与判据。
 
-import { stageOf } from './memory-stage.js?rev=20261212-v5';
+import { stageOf } from './memory-stage.js?rev=20261212-v6';
 
 export const REVIEW_ANCHOR_VERSION = 1;
 
@@ -548,9 +548,12 @@ export function sessionCloseReviewCue({
   return {
     cue: true,
     reason: 'session-closed',
-    line: '【这段聊完了】不用汇报，也不用评价。用自己的话记一条就好：'
-      + '今天聊了什么、我明白了什么、还有哪句没说出口。'
-      + '写进 review_write——以后我只会看到标题，想细看再打开。',
+    // [2026-12-11 用户纠正] 不列条目。原来写「今天聊了什么、我明白了什么、哪句没说出口」，
+    //   那是把整理变成了任务清单——她要的是**用她自己的想法写感受**，写多写少都行。
+    //   提示语只做一件事：告诉我们可以写，不规定写什么。
+    line: '【这段聊完了】如果心里还剩点什么，就随手写两句吧——'
+      + '写得乱没关系，写一半也没关系，不用总结，也不用交代清楚。'
+      + '（写进 review_write 就好）',
   };
 }
 
