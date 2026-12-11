@@ -108,8 +108,17 @@ test('T9 接线：插件真的调了 core 的 stageDigest，且带 records 分�
   const src = read('plugins/coreecho/lib/memory-card.js');
   assert.match(src, /import \{[^}]*stageDigest[^}]*\} from '\.\.\/\.\.\/\.\.\/core\/index\.js\?rev=/,
     'stageDigest 必须从 core/index.js 门面进（直连 core/memory-stage.js 会被 rev-sync 判跨层）');
-  assert.match(src, /stageDigest\(result\.stage, \{ records: (?:\(result\.card\?\.records \|\| \[\]\)\.length|cardRecords\.length)/,
-    'stamp 用 result.stage，分母用本轮落盘后的条数——和 core 里 promoted/records 同一个分母');
+  assert.match(
+    src,
+    /stageDigest\(\s*(?:\/\/[^\n]*\n\s*)*\{ \.\.\.\(result\.stage \|\| \{\}\), readyToRise: readyCount\.ready \},/,
+    'stamp 用 result.stage（再叠 readyToRise）——和 core 里 promoted/records 同一个分母',
+  );
+  assert.match(src, /\{ records: (?:\(result\.card\?\.records \|\| \[\]\)\.length|cardRecords\.length)/,
+    '分母用本轮落盘后的条数');
+  // [localpatch:t9-ready-wire] 2026-12-11：开发侧把 countReadyToRise 写好也没人调用——
+  //   ready 是「阈值要不要动」的唯一数字依据，接不上就等于这轮观测白做。
+  assert.match(src, /countReadyToRise\(result\.card, \{ cfg: /,
+    'ready 必须由插件每轮算（纯读），并且喂给 stageDigest 的 stamp');
   // [localpatch:t9-head] 2026-12-11：真机 promoted/demoted 全 0 读不出「安静」还是「推不动」，
   //   所以接线里必须把 staging 的最高 W 也喂进去；head 缺了等于又把结论藏回日志里。
   assert.match(src, /headW/, '必须把 staging 最高 W 传给 stageDigest（否则 promoted=0 没法判因）');

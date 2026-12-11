@@ -592,3 +592,18 @@ test('stageDigest 行里带 ready（趋势指标，不报违规）', async () =>
   assert.match(out.line, /ready=2/);
   assert.equal(out.over, false, 'ready 是趋势指标不是报警');
 });
+
+// ── 接线钉子（2026-12-11，t9-ready-wire）────────────────────────────────
+// 开发侧把 countReadyToRise 写好、也测好了，但**没人调用**：插件不喂，
+// stageDigest 行里的 ready=N 就永远不会出现（#178：三层里最易丢的是中间那层）。
+// 这条只钉「调用点存在」，不重复测口径（口径在上面和 core 的 33 条里）。
+test('t9-ready 接线：插件真的把 ready 喂进 stageDigest', () => {
+  const pluginSrc = fs.readFileSync(
+    new URL('../plugins/coreecho/lib/memory-card.js', import.meta.url),
+    'utf8',
+  );
+  const facadeSrc = fs.readFileSync(new URL('../core/index.js', import.meta.url), 'utf8');
+  assert.ok(pluginSrc.includes('countReadyToRise'), '插件没 import countReadyToRise');
+  assert.ok(pluginSrc.includes('readyToRise: readyCount.ready'), '插件没把 ready 喂给 stageDigest');
+  assert.ok(facadeSrc.includes('countReadyToRise'), 'core/index.js 门面没导出 countReadyToRise');
+});

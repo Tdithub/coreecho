@@ -8,7 +8,7 @@
  *
  * 纯函数：只按 W + age + 是否反弹 归层，不读写存储。
  */
-import { wFloorOf } from '../core/forgetting-curve.js?rev=20261212-v23';
+import { wFloorOf } from '../core/forgetting-curve.js?rev=20261212-v24';
 
 export const MEMORY_TIER_VERSION = 2;
 
