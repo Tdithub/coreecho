@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_PROMPT_BUDGET, normalizePromptBudgetConfig, allocatePromptBudget, applyPromptBudget,
+  resolvePromptBudget, promptBudgetDigest,
 } from '../src/prompt-budget.js';
 
 test('默认配置：每块都有 weight/min/max，recent 受保护', () => {
@@ -149,12 +150,50 @@ test('promptBudgetDigest：预算没开时自报 disabled，不制造假红', as
 test('promptBudgetDigest：alert 能只抬一项，剩下的默认判据还在', async () => {
   const m = await import('../src/prompt-budget.js');
   // 2026-12-11 真机：主人把总量抬到 20000、人格上限抬到 4000；
-  // 只传这两项，recent 保底（recentMin 500）必须仍按默认判——不能因为 alert 局部就丢默认。
+  // 只传这两项，`recent` 保底（recentMin 500）必须仍按默认判——不能因为 alert 局部就丢默认。
   const real = { allocations: { persona: 3860, recent: 155 }, used: 8501, totalChars: 20000 };
   const d = m.promptBudgetDigest(real, { alert: { maxTotal: 20000, personaMaxChars: 4000 } });
   assert.match(d.line, /total=8501\/20000/);
   assert.ok(!d.violations.some((v) => v.includes('persona')), '人格 3860 ≤ 4000，不该再报');
-  assert.ok(d.violations.some((v) => v.includes('recent 155<500')), '没传的项按默认判');
+  assert.ok(d.violations.some((v) => v.includes('recent 155<500')), 'recent 给了就要判');
+});
+
+test('promptBudgetDigest：没给 recent 就不判它（假红回归钉子，2026-12-11）', async () => {
+  const m = await import('../src/prompt-budget.js');
+  // 真机症状：唤醒提示词里没有「最近聊天记录」块，桥接把 live（116~243 字）当 recent 喂进来，
+  // 于是每一轮都 `⚠ recent 243<500`，一整天 11 行全红、没有一次是真的。
+  // 现在：live 只观测，recent 缺席即不判（不是当 0 判）。
+  const wake = { allocations: { persona: 3860, live: 243, review: 0, memory: 2996 }, used: 12339, totalChars: 20000 };
+  const d = m.promptBudgetDigest(wake, { alert: { maxTotal: 20000, personaMaxChars: 6000 } });
+  assert.deepEqual(d.violations, [], '没有最近聊天记录块时不该报 recent');
+  assert.equal(d.over, false);
+  assert.match(d.line, /live=243/);
+  assert.doesNotMatch(d.line, /recent=/);
+  // 真给了最近聊天记录块且偏短 → 照旧报
+  const withRecent = m.promptBudgetDigest(
+    { allocations: { ...wake.allocations, recent: 200 }, used: 12339, totalChars: 20000 },
+    { alert: { maxTotal: 20000, personaMaxChars: 6000 } },
+  );
+  assert.ok(withRecent.violations.some((v) => v.includes('recent 200<500')));
+});
+
+test('resolvePromptBudget：unified 有就用 unified，两份不一致要出声', () => {
+  const both = resolvePromptBudget(
+    { totalChars: 20000, personaMaxChars: 6000 },
+    { enabled: true, totalChars: 14000, blocks: { skills: { max: 3000 } } },
+  );
+  assert.equal(both.source, 'unified');
+  assert.equal(both.budget.totalChars, 14000);
+  assert.match(both.note, /以 unified 为准.*totalChars=14000.*不生效/, '两份都写必须打一行说明谁生效');
+  // 只有仓库那份 → 退回 repo，并且不该有噪音
+  const repoOnly = resolvePromptBudget({ totalChars: 20000 }, null);
+  assert.equal(repoOnly.source, 'repo');
+  assert.equal(repoOnly.budget.totalChars, 20000);
+  assert.equal(repoOnly.note, '');
+  // 两份都没有 → none（不是 undefined 炸出去）
+  assert.deepEqual(resolvePromptBudget(undefined, {}), { budget: {}, source: 'none', note: '' });
+  // 关键项一致 → 静默（不制造噪音）
+  assert.equal(resolvePromptBudget({ enabled: true, totalChars: 14000 }, { enabled: true, totalChars: 14000 }).note, '');
 });
 
 test('shouldLogPromptBudget：超阈值 / 首轮基线 / 有变化 / 采样，四种触发', async () => {

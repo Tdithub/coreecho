@@ -222,6 +222,40 @@ export const PROMPT_BUDGET_ALERT = Object.freeze({
 });
 
 /**
+ * 预算旋钮该听谁的：unified（`~/.dsh/coreecho/config.json` → 桌面侧在调）优先，
+ * 没有才退回仓库 `config.json`。
+ *
+ * 为什么值得一个纯函数（2026-12-11 真机事故）：PC 端把 `promptBudget` 写进 unified，
+ * 而桥接只读仓库那份 → **写了不生效**，T1 一直打 `/20000` 而不是配置里的 `/14000`，
+ * 且两边都不报错。和 loadConfig 白名单漏段是同一类坑（PITFALLS #163/#178）。
+ * 判据住 core（P7），桥接只管把两个文件交进来、把 source 打进日志。
+ *
+ * @param {object|null} repoBudget  仓库 config.json 的 promptBudget
+ * @param {object|null} unifiedBudget unified config.json 的 promptBudget
+ * @returns {{budget:object, source:'unified'|'repo'|'none', note:string}}
+ *   note 非空 = 两份都在且关键项不一致，调用方**必须**把这句话打出来（降级可以，静默不行）
+ */
+export function resolvePromptBudget(repoBudget, unifiedBudget) {
+  const asObj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
+  const repo = asObj(repoBudget);
+  const uni = asObj(unifiedBudget);
+  const KNOBS = ['enabled', 'totalChars', 'personaMaxChars'];
+  const fmt = (b) => (b ? KNOBS.map((k) => `${k}=${b[k] ?? '∅'}`).join(' ') : '∅');
+  if (uni && Object.keys(uni).length) {
+    const differs = repo && KNOBS.some((k) => String(repo[k]) !== String(uni[k]));
+    return {
+      budget: uni,
+      source: 'unified',
+      note: differs
+        ? `[prompt-budget] 预算旋钮以 unified 为准（${fmt(uni)}），仓库 config.json 那份（${fmt(repo)}）不生效——只留一处，别两边调`
+        : '',
+    };
+  }
+  if (repo) return { budget: repo, source: 'repo', note: '' };
+  return { budget: {}, source: 'none', note: '' };
+}
+
+/**
  * 把一次分配结果变成一行可观测摘要 + 违规项。
  * @param {{allocations:Record<string,number>, used:number, totalChars:number}} result applyPromptBudget/allocatePromptBudget 的返回
  * @param {object} [opts] { alert, now }
@@ -253,8 +287,20 @@ export function promptBudgetDigest(result, { alert = PROMPT_BUDGET_ALERT, enable
   if (Number.isFinite(ratioLimit) && ratioLimit > 0 && ratio > ratioLimit) {
     violations.push(`persona ${(ratio * 100).toFixed(1)}%>${(ratioLimit * 100).toFixed(0)}%`);
   }
-  if ((Number(a.recent) || 0) < cfg.recentMin && used > 0) violations.push(`recent ${a.recent ?? 0}<${cfg.recentMin}`);
-  const parts = [`total=${used}/${total}`, `persona=${(ratio * 100).toFixed(1)}%`, `recent=${a.recent ?? 0}`];
+  // [localpatch:t1-scope] 2026-12-11 口径修正：`recent` 指「最近聊天记录」那一档
+  //   （recentMin=500 是给它的保底）。但唤醒提示词里根本没有这个块——它带的是
+  //   live（「刚才这一会儿」，真机 116~243 字）。桥接曾把 live 喂成 recent，
+  //   于是每行都 `⚠ recent 243<500`，红得没有意义（PITFALLS #168：别制造假红）。
+  //   现在的规则：**没给这个键就不判**（不是当 0 判）；live 只观测、不判。
+  //   真机回归：`recent 243<500` 持续一整天的假红就是这里漏了 null 判断
+  //   （和上面 personaMaxRatio 的 Number(null)===0 是同一个坑）。
+  const recentChars = (a.recent == null) ? null : Number(a.recent);
+  if (recentChars != null && Number.isFinite(recentChars) && recentChars < cfg.recentMin && used > 0) {
+    violations.push(`recent ${recentChars}<${cfg.recentMin}`);
+  }
+  const parts = [`total=${used}/${total}`, `persona=${(ratio * 100).toFixed(1)}%`];
+  if (a.live != null) parts.push(`live=${a.live}`);
+  if (recentChars != null) parts.push(`recent=${recentChars}`);
   for (const k of ['review', 'working', 'memory', 'skills']) if (a[k] != null) parts.push(`${k}=${a[k]}`);
   const over = violations.length > 0;
   return { line: `[prompt] ${parts.join(' ')}${over ? ` ⚠ ${violations.join(', ')}` : ''}`, violations, over };

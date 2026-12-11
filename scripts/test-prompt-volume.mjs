@@ -28,14 +28,15 @@ async function withHarness(fn) {
   }
 }
 
-// 尺寸照真机来：5641 总量 / 2055 人格 / 610 刚才 / 118 候选 / 2786 记忆
-const REAL = { base: 5641, role: 2055, live: 610, review: 118, memory: 2786, recall: 0 };
+// 尺寸照真机来：5641 总量 / 2055 人格 / 610 最近聊天记录 / 118 候选 / 2786 记忆
+// 另有 live（刚才这一会儿）——真机 116~243 字，**不是** recent 那一档（见下方口径钉子）
+const REAL = { base: 5641, role: 2055, live: 243, recentChat: 610, review: 118, memory: 2786, recall: 0 };
 
 test('真机尺寸 + 普通轮次：不刷屏，但基线随时可取', async () => {
   const out = await withHarness((h) => h.wakeVolumeLineV2(REAL, BUDGET, 3));
   assert.equal(out.log, false, '普通轮次不该落盘（采样由 core 判）');
   assert.equal(out.over, false);
-  assert.match(out.line, /^\[prompt\] total=5641\/14000 persona=36\.4% recent=610/);
+  assert.match(out.line, /^\[prompt\] total=5641\/14000 persona=36\.4% live=243 recent=610/);
   assert.match(out.line, /review=118 memory=2786/);
   assert.doesNotMatch(out.line, /⚠/, '真机数字不误报——「人格 36.4%」不是违规，总量变小占比自然高');
 });
@@ -60,10 +61,18 @@ test('没超阈值的第 20 轮照样打一行（这是基线，不是刷屏）'
   assert.doesNotMatch(out.line, /⚠/, '采样行本身不带违规标记');
 });
 
-test('「刚才这一会儿」为空会被 core 点出来（T1 的 recent ≥500 保底）', async () => {
-  const out = await withHarness((h) => h.wakeVolumeLineV2({ ...REAL, live: 0 }, BUDGET, 3));
-  assert.equal(out.over, true);
-  assert.match(out.line, /recent 0<500/);
+test('live 不是 recent：没拼最近聊天记录块就不判 recent（假红钉子）', async () => {
+  // 真机症状（2026-12-11）：唤醒提示词里没有「最近聊天记录」块，live（刚才这一会儿）
+  // 只有 116~243 字，被塞进 allocations.recent 后每轮都 `⚠ recent 243<500`，
+  // 一整天 11 行全红却没有一次是真的。
+  const out = await withHarness((h) => h.wakeVolumeLineV2({ ...REAL, live: 243, recentChat: 0 }, BUDGET, 3));
+  assert.equal(out.over, false, 'live 再小也不是 recent，不该红');
+  assert.match(out.line, /live=243/);
+  assert.doesNotMatch(out.line, /recent=/);
+  // 真拼了最近聊天记录块且偏短 → 照旧报，别把守卫做成一刀切
+  const short = await withHarness((h) => h.wakeVolumeLineV2({ ...REAL, recentChat: 200 }, BUDGET, 3));
+  assert.equal(short.over, true);
+  assert.match(short.line, /recent 200<500/);
 });
 
 test('空/坏输入不炸，也不判成超阈值', async () => {

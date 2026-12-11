@@ -1797,7 +1797,18 @@ function loadConfig() {
   // 同一类坑还埋着 promptBudget（预算开关）和 core.wakeRhythm（发言节奏 shadow）。
   // 新增任何功能段时，务必在这里补一行；先想清楚"没配时读出 undefined 会不会炸"。
   cfg.review = passthrough(file.review);
-  cfg.promptBudget = passthrough(file.promptBudget);
+  // [localpatch:prompt-budget-source] 2026-12-11 真机事故：PC 端把 promptBudget 写进
+  //   unified（`~/.dsh/coreecho/config.json`，junction 到 `~/.dsh/surfcore/config.json`），
+  //   而这里只读仓库 config.json → 写了不生效，T1 一直打 `/20000` 而不是配置里的 `/14000`，
+  //   两份文件都不报错。规则：**unified 有就用 unified**（桌面侧在调它，且 memoryCard 也住那儿），
+  //   没有才退回仓库；两份都写且关键项不一致时打一行日志说明谁生效（降级可以，静默不行）。
+  cfg.promptBudget = (() => {
+    const unifiedFile = path.join(COREECHO_DIR, 'config.json');
+    const unifiedRaw = readJsonSafe(unifiedFile, null, false);
+    const resolved = resolvePromptBudget(file.promptBudget, unifiedRaw?.promptBudget);
+    if (resolved.note) log(resolved.note);
+    return resolved.budget;
+  })();
   cfg.core = passthrough(file.core);
   cfg.memoryCard = passthrough(file.memoryCard);
   cfg.diary = passthrough(file.diary);
@@ -13706,11 +13717,17 @@ const askWaiters = new Map(); // key -> { qq, at }
     try {
       if (!meta || !(Number(meta.base) > 0)) return { line: '', over: false, log: false };
       const budget = (budgetCfg && typeof budgetCfg === 'object') ? budgetCfg : {};
-      // 块长映射：persona=角色卡正文；recent=「刚才这一会儿」（liveMemoryBlockV2）；
+      // 块长映射：persona=角色卡正文；live=「刚才这一会儿」（liveMemoryBlockV2）；
       // review=睡前候选；memory=记忆卡 + 顺着眼前这句再翻的那层。工具/规则块不在 T1 三项口径里。
+      // [localpatch:t1-scope] 2026-12-11 口径修正（真机栽过）：
+      //   core 的 `recentMin=500` 是给「最近聊天记录」那一档的保底，而**唤醒提示词里没有这个块**
+      //   —— 它带的是 live（「刚才这一会儿」，真机 116~243 字）。以前把 live 塞进 recent，
+      //   于是每轮都 `⚠ recent 243<500`，一整天红着却没有一次是真的（假红，PITFALLS #168）。
+      //   现在：live 单独报、不判；只有真拼了最近聊天记录块（meta.recentChat）才报 recent。
       const allocations = {
         persona: Number(meta.role) || 0,
-        recent: Number(meta.live) || 0,
+        live: Number(meta.live) || 0,
+        ...(Number(meta.recentChat) > 0 ? { recent: Number(meta.recentChat) } : {}),
         review: Number(meta.review) || 0,
         memory: (Number(meta.memory) || 0) + (Number(meta.recall) || 0),
       };
