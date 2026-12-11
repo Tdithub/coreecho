@@ -15,7 +15,7 @@
 //
 // 纯函数零 IO：整理稿正文存在哪（jsonl / md / sqlite）由宿主决定，这里只给结构与判据。
 
-import { stageOf } from './memory-stage.js?rev=20261212-v9';
+import { stageOf } from './memory-stage.js?rev=20261212-v10';
 
 export const REVIEW_ANCHOR_VERSION = 1;
 
@@ -574,9 +574,13 @@ export function sessionCloseReviewCue({
 // ══════════════════════════════════════════════════════════════════════════
 
 export const HOOK_DEFAULTS = Object.freeze({
-  maxHooks: 40,        // 最多 40 条钩子（受 review 档 1200 字预算共同约束）
+  // [2026-12-11 真机数据校准] 原 40/0.5，实测 33 行「一墙标题」，
+  //   且 minWeight 0.5 把「好」「这就想念它啦」这种认不出是哪件事的也放进来了。
+  //   三条一起收紧：行数上限治一墙、字数下限治无信息、W 略提配合。
+  maxHooks: 16,        // 最多 16 行（多了像一墙；想看更多靠打开后翻）
   hookChars: 24,       // 钩子取原文前 24 字
-  minWeight: 0.5,      // W 低于此不进索引（太轻的事不值得占一行）
+  minChars: 8,         // 正文短于 8 字不进索引——短到看不出是什么事
+  minWeight: 0.6,      // W 低于此不进索引
   includeStages: ['staging', 'long'],
   sceneTag: true,      // 是否带场景标签
 });
@@ -622,13 +626,14 @@ export function memoryHooks(records = [], { now = Date.now(), config = {}, ...op
   const stages = new Set(Array.isArray(o.includeStages) ? o.includeStages : HOOK_DEFAULTS.includeStages);
   const maxChars = Math.max(6, Math.floor(Number(o.hookChars) || HOOK_DEFAULTS.hookChars));
   const out = [];
+  const minChars = Math.max(0, Math.floor(Number(o.minChars) ?? HOOK_DEFAULTS.minChars));
   for (const rec of Array.isArray(records) ? records : []) {
     if (!rec) continue;
     const w = Math.max(0, Number(rec.weight) || 0);
     if (w < Number(o.minWeight)) continue;
     if (!stages.has(stageOf(rec))) continue;
     const text = String(rec.text ?? rec.gist ?? '').replace(/\s+/g, ' ').trim();
-    if (!text) continue;
+    if (text.length < minChars) continue;  // 短到认不出是哪件事，不占一行
     const hook = text.length > maxChars ? `${text.slice(0, maxChars - 1)}…` : text;
     out.push({
       id: String(rec.id ?? ''),
@@ -676,17 +681,32 @@ export function composeAnchorLines({ pages = [], records = [], config = {}, now 
     });
   }
   items.sort((a, b) => (b.score - a.score) || (b.at - a.at));
+  // [2026-12-11 用户拍板] 两个来源**分成两段、各自抬头**：
+  //   【我整理过的】…（我写的）
+  //   【这几件还记得】…（原文）
+  // 不分的话，混排在同一列表里，以后读提示词会以为是同一类内容重复了两轮。
+  const PAGES_HEAD = '【我整理过的】';
+  const RECORDS_HEAD = '【这几件还记得】';
   const lines = [];
   let chars = 0;
   let omitted = 0;
   const used = { pages: 0, records: 0 };
+  let lastSource = '';
   for (const it of items) {
+    // 换组时先把抬头当独立一行放进去（不带 · 前缀，和内容行区分）
+    if (it.source !== lastSource) {
+      const head = it.source === 'page' ? PAGES_HEAD : RECORDS_HEAD;
+      if (chars + head.length + 1 > budget) { omitted += 1; break; }
+      lines.push(head);
+      chars += head.length + 1;
+      lastSource = it.source;
+    }
     if (chars + it.text.length + 1 > budget) { omitted += 1; continue; }
     lines.push(it.text);
     chars += it.text.length + 1;
     used[it.source === 'page' ? 'pages' : 'records'] += 1;
   }
-  return { lines, chars, used, omitted };
+  return { lines, chars, used, omitted, heads: { pages: PAGES_HEAD, records: RECORDS_HEAD } };
 }
 
 // [localpatch:anchor-density] 密度观测（2026-12-11）
@@ -695,7 +715,7 @@ export function composeAnchorLines({ pages = [], records = [], config = {}, now 
 // 没有数字只能凭感觉——所以每次注入记一行：多少条、分类计数、被预算挤掉几条。
 // 与 promptBudgetDigest / stageDigest 同一套口径：超阈值立刻打 + 平时采样。
 export const ANCHOR_ALERT = Object.freeze({
-  maxLines: 45,     // 超过就像「一墙标题」，看着累
+  maxLines: 16,     // 与 HOOK_DEFAULTS.maxHooks 同口径（2026-12-11 真机校准 40→16）
   minLines: 3,      // 低于这个说明密度不足（整理稿太少或 W 门槛太高）
   maxChars: 1200,
 });
@@ -711,13 +731,17 @@ export function anchorDensityDigest(result, { alert = ANCHOR_ALERT } = {}) {
   const pages = Number(result?.used?.pages) || 0;
   const records = Number(result?.used?.records) || 0;
   const omitted = Number(result?.omitted) || 0;
+  // [2026-12-11] 判「太多/太少」用**内容行数**（pages+records），
+  // 不用 lines 总数——分组抬头（【我整理过的】【这几件还记得】）不该算进去。
+  const content = pages + records;
   const violations = [];
-  if (lines > Number(cfg.maxLines)) violations.push(`lines ${lines}>${cfg.maxLines}（太多，像一墙标题）`);
-  if (lines > 0 && lines < Number(cfg.minLines)) violations.push(`lines ${lines}<${cfg.minLines}（密度不足）`);
+  // 「太多」只判**原文钩子**（records）：整理稿是她写的、篇数天然少，不该被上限挤掉
+  if (records > Number(cfg.maxLines)) violations.push(`records ${records}>${cfg.maxLines}（太多，像一墙标题）`);
+  if (content > 0 && content < Number(cfg.minLines)) violations.push(`content ${content}<${cfg.minLines}（密度不足）`);
   if (chars > Number(cfg.maxChars)) violations.push(`chars ${chars}>${cfg.maxChars}`);
   const over = violations.length > 0;
   return {
-    line: `[anchors] lines=${lines} chars=${chars} pages=${pages} records=${records} omitted=${omitted}`
+    line: `[anchors] lines=${lines} content=${content} chars=${chars} pages=${pages} records=${records} omitted=${omitted}`
       + `${over ? ` ⚠ ${violations.join(', ')}` : ''}`,
     violations,
     over,

@@ -525,16 +525,24 @@ test('记忆钩子：按 W 过滤、截原文、带滋味与场景；钩子是�
   assert.equal(hooks[0].affect.flavor, '甜');
 });
 
-test('合成行：两类来源标记可分，受预算截断', async () => {
+test('合成行：两类来源**分两段各自抬头**，短句不进索引，受预算截断', async () => {
   const m = await import('../src/review-anchor.js');
   const now = T0;
   const pages = [{ id: 'p1', title: '修电脑那晚', createdAt: new Date(now - 7200_000).toISOString(), memberIds: ['m1'], openCount: 2, affect: { label: '暖·甜' } }];
   const records = [
     { id: 'm1', text: '他半夜还在弄我的桥接', weight: 6, stage: 'long', platform: 'qq', conversationKey: 'private:10001', eValencePos: 0.9, eIntensity: 0.8, createdAt: new Date(now - 7200_000).toISOString() },
+    { id: 'short', text: '好', weight: 5, stage: 'long', platform: 'qq' },   // 短到认不出是哪件事
   ];
   const r = m.composeAnchorLines({ pages, records, now });
   assert.equal(r.used.pages, 1);
-  assert.equal(r.used.records, 1);
+  assert.equal(r.used.records, 1, '「好」被 minChars 挡住');
+  // 两个抬头各自出现（防「以后读以为是重复两轮」——用户 2026-12-11 拍板）
+  assert.ok(r.lines.includes('【我整理过的】'), '整理稿有自己的抬头');
+  assert.ok(r.lines.includes('【这几件还记得】'), '原文钩子有自己的抬头');
+  const pageIdx = r.lines.indexOf('【我整理过的】');
+  const recIdx = r.lines.indexOf('【这几件还记得】');
+  assert.ok(pageIdx !== recIdx && pageIdx >= 0 && recIdx >= 0);
+  // 抬头下的行各自带来源标记
   assert.ok(r.lines.some((l) => l.includes('我写的')), '整理稿标「我写的」');
   assert.ok(r.lines.some((l) => l.includes('原文')), '记忆标「原文」');
   assert.ok(r.lines.some((l) => l.includes('QQ私聊')), '带场景层');
@@ -542,6 +550,21 @@ test('合成行：两类来源标记可分，受预算截断', async () => {
   const tight = m.composeAnchorLines({ pages, records, now, maxChars: 120 });
   assert.ok(tight.chars <= 120);
   assert.ok(tight.lines.length >= 1);
+});
+
+test('钩子上限 16：原文最多 16 行，整理稿不占上限', async () => {
+  const m = await import('../src/review-anchor.js');
+  const now = T0;
+  const mk = (n) => Array.from({ length: n }, (_, i) => ({
+    id: `m${i}`, text: `第${i}件事那天他半夜还在弄桥接没停手`, weight: 3, stage: 'long',
+    platform: 'qq', conversationKey: 'private:1', createdAt: new Date(now - (i + 1) * 3600_000).toISOString(),
+  }));
+  const r = m.composeAnchorLines({ pages: [], records: mk(40), now, maxChars: 4000 });
+  assert.equal(r.used.records, 16, '原文钩子封顶 16');
+  // 密度观测：16 条不报太多
+  const d = m.anchorDensityDigest(r);
+  assert.equal(d.over, false);
+  assert.match(d.line, /records=16/);
 });
 
 test('滋味口径一致：负面高唤醒=辣，负面低唤醒=苦', async () => {
@@ -559,20 +582,20 @@ test('密度观测：正常量级不报；太少/太多/超字数各自触发', 
   const m = await import('../src/review-anchor.js');
   const now = T0;
   const mk = (n) => Array.from({ length: n }, (_, i) => ({
-    id: `m${i}`, text: `第${i}条记忆内容`, weight: 3, stage: 'long',
+    id: `m${i}`, text: `第${i}件事那天他半夜还在弄桥接没停手`, weight: 3, stage: 'long',
     platform: 'qq', conversationKey: 'private:1', createdAt: new Date(now - i * 3600_000).toISOString(),
   }));
-  // 正常：31 条左右
-  const ok = m.composeAnchorLines({ pages: [], records: mk(31), now, maxChars: 1200 });
+  // 2026-12-11 校准后：原文钩子封顶 16（≥8 字的才有资格）
+  const ok = m.composeAnchorLines({ pages: [], records: mk(31), now, maxChars: 4000 });
   const d = m.anchorDensityDigest(ok);
-  assert.equal(d.over, false, '31 条不该报');
-  assert.match(d.line, /lines=31 /);
-  assert.match(d.line, /records=31/);
+  assert.equal(d.over, false, '16 条不该报太多');
+  assert.match(d.line, /records=16/);
+  assert.equal(ok.used.records, 16, '超过 16 的被 maxHooks 截断');
   // 太少：密度不足
   const few = m.composeAnchorLines({ pages: [], records: mk(1), now });
   assert.ok(m.anchorDensityDigest(few).violations.some((v) => v.includes('密度不足')));
-  // 超上限：太多
-  const many = { lines: Array(60).fill('· x'), chars: 300, used: { pages: 0, records: 60 }, omitted: 0 };
+  // 超上限：太多（只判 records；整理稿不占上限）
+  const many = { lines: Array(60).fill('· x'), chars: 300, used: { pages: 4, records: 60 }, omitted: 0 };
   assert.ok(m.anchorDensityDigest(many).violations.some((v) => v.includes('一墙标题')));
   // 预算挤掉的条数可观测
   const tight = m.composeAnchorLines({ pages: [], records: mk(60), now, maxChars: 400 });
