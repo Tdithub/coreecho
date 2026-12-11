@@ -1,6 +1,6 @@
 {
   "rev": "20261212-v20",
-  "at": "2026-12-11T13:14:53.910Z",
+  "at": "2026-12-11T13:17:03.470Z",
   "files": [
     {
       "file": "core/affect.js",
@@ -48,7 +48,7 @@
     },
     {
       "file": "core/memory-stage.js",
-      "hash": "de2b8d0dd91f835b"
+      "hash": "38a20a51d8f5c0fd"
     },
     {
       "file": "core/metacognition.js",
@@ -88,7 +88,7 @@
     },
     {
       "file": "core/review-anchor.js",
-      "hash": "4ae5aa76154ff17d"
+      "hash": "bed69cbdc8dce4c5"
     },
     {
       "file": "core/schema.js",

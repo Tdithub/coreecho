@@ -652,7 +652,7 @@ test('认人钥匙：与眼前这个人相关的记忆第一梯队；不传 pers
 });
 
 // ── [localpatch:hooks-privacy] 私密筛选 + 主人例外（2026-12-11 用户拍板）──
-test('私密筛选：公开场合不出「与他人的私聊」；主人例外保留', async () => {
+test('私密不是硬筛：群聊里她知道全部，私事单独一组 + 不主动提；他要问可以说', async () => {
   const m = await import('../src/review-anchor.js');
   const now = T0;
   const mk = (i, key, sender) => ({
@@ -662,19 +662,26 @@ test('私密筛选：公开场合不出「与他人的私聊」；主人例外�
   });
   const records = [
     mk(1, 'group:456', '20002'),        // 群里的事
-    mk(2, 'private:10001', '10001'),    // 与主人的私聊
+    mk(2, 'private:10001', '10001'),    // 与主人的私聊（例外：主人身份全局公开）
     mk(3, 'private:30003', '30003'),    // 与别人的私聊
   ];
-  // 公开（群聊）：别人的私聊被筛
-  const pub = m.composeAnchorLines({ pages: [], records, now, maxChars: 600, privacy: 'public', ownerId: '10001' });
-  assert.equal(pub.used.records, 2, '群聊只出 2 条');
-  assert.ok(!pub.lines.some((l) => l.includes('第3件事')), '与他人的私聊不进公开场合');
-  assert.ok(pub.lines.some((l) => l.includes('第2件事')), '主人例外：与主人的私聊保留（身份全局公开）');
-  assert.ok(pub.lines.some((l) => l.includes('第1件事')), '群里的照常');
-  // 私聊：全量（privacy 为空 = 不筛）
-  const all = m.composeAnchorLines({ pages: [], records, now, maxChars: 600 });
-  assert.equal(all.used.records, 3, '私聊不过筛');
-  // 没配 ownerId：宁可不筛，不误伤
-  const noOwner = m.composeAnchorLines({ pages: [], records, now, maxChars: 600, privacy: 'public' });
-  assert.equal(noOwner.used.records, 3, '没配主人 QQ 时私密筛选关闭');
+  // 公开场合：三条**都在**（不是筛掉）——她要「知道但不说」
+  const pub = m.composeAnchorLines({ pages: [], records, now, maxChars: 900, privacy: 'public', ownerId: '10001' });
+  assert.equal(pub.used.records, 3, '不用 filter 模式时全部可见（硬筛会让她在群里「真忘」）');
+  assert.equal(pub.privateCount, 1, '与他人的私聊被标记为私底下的事');
+  // 私密项单独成组 + 规则句
+  assert.ok(pub.lines.includes('【这些是私底下的事】（我都记得。群聊里不主动提，别人问起来也不说；他要问，可以说。）'), '有规则句');
+  const privIdx = pub.lines.findIndex((l) => l.startsWith('【这些是私底下的事】'));
+  assert.ok(privIdx > 0, '私密组在正常内容之后');
+  assert.ok(pub.lines.slice(privIdx).some((l) => l.includes('第3件事')), '私事在私密组里');
+  // 主人要求时例外：并入正常组、不加规则句
+  const allowed = m.composeAnchorLines({ pages: [], records, now, maxChars: 900, privacy: 'public', ownerId: '10001', allowPrivateMention: true });
+  assert.equal(allowed.privateCount, 0, '例外：不标记');
+  assert.ok(!allowed.lines.some((l) => l.startsWith('【这些是私底下的事】')), '例外时不加规则句');
+  // filter 模式（真敏感时显式开）：硬筛
+  const filtered = m.memoryHooks(records, { now, privacy: 'public', ownerId: '10001', privacyMode: 'filter' });
+  assert.ok(!filtered.some((h) => h.id === 'm3'), 'filter 模式下与他人的私聊不出现');
+  // 私聊：不标记
+  const priv = m.composeAnchorLines({ pages: [], records, now, maxChars: 900 });
+  assert.equal(priv.privateCount, 0, '私聊里什么都不用标');
 });

@@ -692,17 +692,22 @@ export function memoryHooks(records = [], { now = Date.now(), config = {}, perso
     if (String(rec.conversationKey ?? '').trim() === `private:${owner}`) return true;
     return false;
   };
+  // [localpatch:hooks-privacy 2026-12-11 二次修正] 用户原话：
+  //   「在群里她也知道之前其他的地方的事情，不过场景群聊（不是私密的地方这个钥匙就不对），
+  //    她知道不该说（如果我要求的话可以例外）」
+  //   → **不硬筛**：硬筛会让她在群里「真的忘了」那些事，而她要的是「知道但不说」。
+  //   改成标记：privateMark 交给 composeAnchorLines 单独成组并给一句规则。
   const isPublic = privacy === 'public';
+  const privacyMode = String(o.privacyMode ?? 'mark');   // 'mark'（默认）| 'filter'（真敏感时）
   for (const rec of Array.isArray(records) ? records : []) {
     if (!rec) continue;
     const w = Math.max(0, Number(rec.weight) || 0);
     if (w < Number(o.minWeight)) continue;
     if (!stages.has(stageOf(rec))) continue;
-    // 私密筛选：公开场合跳过「与他人的私聊」记录（主人例外）
-    if (isPublic && !ownerExempt(rec)) {
-      const key = String(rec.conversationKey ?? '');
-      if (key.startsWith('private:')) continue;
-    }
+    const key = String(rec.conversationKey ?? '');
+    const isOtherPrivate = isPublic && !ownerExempt(rec) && key.startsWith('private:');
+    // filter 模式：真敏感场景才硬筛（默认不用）
+    if (isOtherPrivate && privacyMode === 'filter') continue;
     // [2026-12-11 实机] 垃圾文本清洗：
     //   · 剥 markdown 残留（** ` > 等）与分隔符行（— — 2026-12-9 — —）
     //   · 有效字（去空白/标点/符号）≥ minChars 才算有信息
@@ -726,6 +731,7 @@ export function memoryHooks(records = [], { now = Date.now(), config = {}, perso
       hook,
       source: 'record',
       personHit: involvesPerson(rec, person),   // 可观测：这行是不是因为认人才靠前
+      privateMark: isOtherPrivate,              // 私底下的事：她知道，但群聊里不主动提
       score,
       weight: w,
       affect: recordAffect(rec, { now, config }),
@@ -744,7 +750,7 @@ export function memoryHooks(records = [], { now = Date.now(), config = {}, perso
  *       · 12-09 他说桥接是他自己的事（原文·苦·QQ私聊）
  * @returns {{ lines: string[], chars: number, used: {pages:number, records:number} }}
  */
-export function composeAnchorLines({ pages = [], records = [], config = {}, now = Date.now(), maxChars = 1200, person = null, privacy = '', ownerId = '' } = {}) {
+export function composeAnchorLines({ pages = [], records = [], config = {}, now = Date.now(), maxChars = 1200, person = null, privacy = '', ownerId = '', allowPrivateMention = false } = {}) {
   const cfg = normalizeReviewConfig(config);
   const budget = Math.max(120, Math.floor(Number(maxChars) || 1200));
   const items = [];
@@ -760,13 +766,16 @@ export function composeAnchorLines({ pages = [], records = [], config = {}, now 
       text: `· ${day ? `${day} ` : ''}${String(pg.title).trim().slice(0, 30)}（我写的${affect ? `·${affect}` : ''}）`,
     });
   }
+  const privateItems = [];
   for (const hk of memoryHooks(records, { now, config: cfg, person, privacy, ownerId })) {
     const day = stampOf(hk.at);
     const meta = ['原文', hk.affect?.label, hk.scene].filter(Boolean).join('·');
-    items.push({
+    const item = {
       source: 'record', id: hk.id, at: hk.at, score: hk.score, personHit: hk.personHit === true,
       text: `· ${day ? `${day} ` : ''}${hk.hook}（${meta}）`,
-    });
+    };
+    if (hk.privateMark === true && allowPrivateMention !== true) privateItems.push(item);
+    else items.push(item);
   }
   // 认人是主钥匙：命中的人相关记忆第一梯队（memoryHooks 内已排过，
   // 但这里合并 pages 后重排——必须同样以 personHit 为先，否则把它冲掉。
@@ -778,6 +787,10 @@ export function composeAnchorLines({ pages = [], records = [], config = {}, now 
   // 不分的话，混排在同一列表里，以后读提示词会以为是同一类内容重复了两轮。
   const PAGES_HEAD = '【我整理过的】';
   const RECORDS_HEAD = '【这几件还记得】';
+  // [2026-12-11 用户定义] 私底下的事单独成组 + 一句规则：她知道，但群里不主动提；
+  //   主人要求时可以例外（allowPrivateMention=true → 并入正常组、不加规则句）。
+  const PRIVATE_HEAD = '【这些是私底下的事】';
+  const PRIVATE_HINT = '（我都记得。群聊里不主动提，别人问起来也不说；他要问，可以说。）';
   const lines = [];
   let chars = 0;
   let omitted = 0;
@@ -797,7 +810,28 @@ export function composeAnchorLines({ pages = [], records = [], config = {}, now 
     chars += it.text.length + 1;
     used[it.source === 'page' ? 'pages' : 'records'] += 1;
   }
-  return { lines, chars, used, omitted, heads: { pages: PAGES_HEAD, records: RECORDS_HEAD } };
+  // 私密组：正常内容之后追加（她知道，但规则句说明不主动提）
+  let privateCount = 0;
+  if (privateItems.length) {
+    const hintLine = `${PRIVATE_HEAD}${PRIVATE_HINT}`;
+    if (chars + hintLine.length + 1 <= budget) {
+      lines.push(hintLine);
+      chars += hintLine.length + 1;
+      for (const it of privateItems) {
+        if (chars + it.text.length + 1 > budget) { omitted += 1; continue; }
+        lines.push(it.text);
+        chars += it.text.length + 1;
+        privateCount += 1;
+        used.records += 1;   // 私密组也是「她记得的事」，计入总数（否则密度判据少算）
+      }
+    } else {
+      omitted += privateItems.length;
+    }
+  }
+  return {
+    lines, chars, used, omitted, privateCount,
+    heads: { pages: PAGES_HEAD, records: RECORDS_HEAD, private: PRIVATE_HEAD },
+  };
 }
 
 // [localpatch:anchor-density] 密度观测（2026-12-11）
