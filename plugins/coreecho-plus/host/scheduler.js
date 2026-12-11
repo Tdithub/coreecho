@@ -34,16 +34,16 @@ import {
 import { resolvePersonaFile } from '../../coreecho/lib/persona.js'
 import { readUnified } from '../../coreecho/lib/store.js'
 import { memoryCardPromptBlock } from '../../coreecho/lib/memory-card.js'
-import { buildSelfIdentityBlock, readQqSelfIdentity } from '../../../src/self-identity.js?rev=20261212-v19'
-import { adminFromSources, adminPromptBlock } from '../../../src/admin-identity.js?rev=20261212-v19'
-import { activeMemoryPaths, activePlatformStateDir, readPersonaLayerText } from '../../../src/character-persona.js?rev=20261212-v19'
-import { composePersonaLayers } from '../../../src/persona-layers.js?rev=20261212-v19'
-import { buildPersonaIdentity, personaNameFromCard } from '../../../src/persona-identity.js?rev=20261212-v19'
-import { isPeakAt, resolvePriceTable } from '../../../src/model-prices.js?rev=20261212-v19'
+import { buildSelfIdentityBlock, readQqSelfIdentity } from '../../../src/self-identity.js?rev=20261212-v20'
+import { adminFromSources, adminPromptBlock } from '../../../src/admin-identity.js?rev=20261212-v20'
+import { activeMemoryPaths, activePlatformStateDir, readPersonaLayerText } from '../../../src/character-persona.js?rev=20261212-v20'
+import { composePersonaLayers } from '../../../src/persona-layers.js?rev=20261212-v20'
+import { buildPersonaIdentity, personaNameFromCard } from '../../../src/persona-identity.js?rev=20261212-v20'
+import { isPeakAt, resolvePriceTable } from '../../../src/model-prices.js?rev=20261212-v20'
 import {
   effectiveVectorMemoryConfig, embedTexts, normalizeVectorMemoryConfig, rankVectorMemories,
   readVectorIndex, renderVectorRecallBlock, resolveVectorMemoryPaths,
-} from '../../../core/index.js?rev=20261212-v19'
+} from '../../../core/index.js?rev=20261212-v20'
 import { interactEnabled } from '../tools/lib/interact.mjs'
 import { biliSessionCreateParams } from './bili-workspace.js'
 

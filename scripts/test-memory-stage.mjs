@@ -522,13 +522,26 @@ test('stageDigest：head 让「安静」和「推不动」分得开（2026-12-11
   const d = m.stageDigest(quiet, { records: 1365, headW: 1.589 });
   assert.equal(d.over, false, '够不着门槛 + 没有升降 = 安静，不是违规');
   assert.match(d.line, /head=1\.59\/1\.6/, 'head 要和门槛一起显示，否则读者还得自己查阈值');
-  // 真的过线却一条没晋升 → 晋升链路断了，必须报
-  const broken = m.stageDigest(quiet, { records: 1365, headW: 1.62 });
+  // 真的过线却一条没晋升 → 晋升链路断了，必须报（默认带年龄：老记忆）
+  const broken = m.stageDigest(quiet, { records: 1365, headW: 1.62, headAgeDays: 3 });
   assert.equal(broken.over, true);
   assert.ok(broken.violations.some((v) => v.includes('过线没晋升')));
+  // [localpatch:t9-head-age] 2026-12-11 21:05 真机误报：head 是刚入库 1.7 小时的新记忆
+  //   （w=1.88 全来自新鲜度权重），minAgeDays=0.5 本来就该拦。只比 W 会把它报成「链路断了」。
+  const fresh = m.stageDigest(quiet, { records: 1365, headW: 1.88, headAgeDays: 0.07 });
+  assert.equal(fresh.over, false, 'head 太新不算违规——规则在等它满 minAgeDays');
+  assert.match(fresh.line, /headAge=0\.1d/, '年龄要打在行里，否则读者分不清 1.88 是「新」还是「卡住」');
+  assert.match(fresh.line, /太新/);
+  // 同一条 head 变老之后（越过 minAgeDays）就该报——年龄是唯一变量
+  const aged = m.stageDigest(quiet, { records: 1365, headW: 1.88, headAgeDays: 0.6 });
+  assert.equal(aged.over, true, '过了 minAgeDays 仍 promoted=0 → 这才是链路断');
   // 过线但确实晋升了 → 正常，不报
-  const ok = m.stageDigest({ ...quiet, promoted: 3 }, { records: 1365, headW: 1.62 });
+  const ok = m.stageDigest({ ...quiet, promoted: 3 }, { records: 1365, headW: 1.62, headAgeDays: 3 });
   assert.equal(ok.over, false);
+  // 没喂年龄 ≠ 年龄 0：未知按老口径仍要报（否则老调用方被静音），且行里不假装知道年龄
+  const unknownAge = m.stageDigest(quiet, { records: 1365, headW: 1.62 });
+  assert.equal(unknownAge.over, true, '不知道多大 → 不能替它开脱');
+  assert.doesNotMatch(unknownAge.line, /headAge=/, '没数据就别写 0.0d');
   // 没喂 head → 不加字段、不判（老调用方零成本）
   const legacy = m.stageDigest(quiet, { records: 1365 });
   assert.doesNotMatch(legacy.line, /head=/);

@@ -18,7 +18,7 @@
 export const MEMORY_STAGE_VERSION = 2; // v2：加量子层（感时在中间的枢纽结构）
 
 // [localpatch:schema-lowinfo] 2026-12-11：低信息记录不进「一直记得」盘点（判据与入卡闸同口径，单一来源）
-import { isLowInfoRecord } from './schema.js?rev=20261212-v19';
+import { isLowInfoRecord } from './schema.js?rev=20261212-v20';
 
 export const MEMORY_STAGES = Object.freeze(['staging', 'long', 'quantum', 'archive']);
 
@@ -251,7 +251,7 @@ export const STAGE_ALERT = Object.freeze({
  * @param {{records:number}} [ctx] 卡里记录总数（算比例用）
  * @returns {{line, violations, over}}
  */
-export function stageDigest(stamp, { records = 0, alert = STAGE_ALERT, headW = null } = {}) {
+export function stageDigest(stamp, { records = 0, alert = STAGE_ALERT, headW = null, headAgeDays = null } = {}) {
   const st = stamp && typeof stamp === 'object' ? stamp : {};
   const cfg = { ...STAGE_ALERT, ...(alert && typeof alert === 'object' ? alert : {}) };
   const n = Math.max(0, Number(records) || 0);
@@ -272,17 +272,31 @@ export function stageDigest(stamp, { records = 0, alert = STAGE_ALERT, headW = n
   //   也可能是「阈值永远够不着」——两种都没法从 present 的字段区分。补一个 head：
   //   staging 里最高的 W（距晋升门槛多远），一行就能分清「安静有理由」和「根本推不动」。
   //   而且这里必须配一条真违规：**head 已经过线却一条没晋升** = 晋升链路断了，不是稳。
+  //   [localpatch:t9-head-age] 2026-12-11 21:05 真机误报修正：第一版只比 W，于是刚入库 1.7 小时
+  //   的新记忆（w=1.88，新鲜度权重）立刻触发「过线没晋升」。晋升判据是 W **且** 满 minAgeDays，
+  //   所以报警也必须带上年龄：head 太新 → 不是链路断，是规则在等它变老（打 headAge 标注，不报违规）。
   const head = Number(headW);
+  // 「没传年龄」和「年龄=0」是两件事：Number(null)=0 会把未知当成刚入库，
+  // 于是老调用方（只喂 W）反而被静音。显式判 null/undefined，未知就按老口径报警。
+  const hasHeadAge = headAgeDays !== null && headAgeDays !== undefined && Number.isFinite(Number(headAgeDays));
+  const headAge = hasHeadAge ? Number(headAgeDays) : NaN;
   const longMinW = Number(cfg.longMinW ?? DEFAULT_STAGE_CONFIG.longMinW);
+  const minAgeDays = Number(cfg.minAgeDays ?? DEFAULT_STAGE_CONFIG.minAgeDays);
   const hasHead = Number.isFinite(head) && head > 0 && Number.isFinite(longMinW) && longMinW > 0;
-  if (hasHead && head >= longMinW && promoted === 0) {
+  const headOver = hasHead && head >= longMinW;
+  const headTooFresh = headOver && hasHeadAge && headAge < minAgeDays;
+  if (headOver && promoted === 0 && !headTooFresh) {
     violations.push(`head ${head.toFixed(2)}≥${longMinW} 但 promoted=0（过线没晋升，像链路断了）`);
   }
   const c = st.counts && typeof st.counts === 'object' ? st.counts : {};
   const parts = [`promoted=${promoted}`, `demoted=${demoted}`, `proposed=${proposed}`];
   if (n > 0) parts.push(`records=${n}`);
   if (st.counts) parts.push(`staging=${c.staging ?? 0} long=${c.long ?? 0} quantum=${c.quantum ?? 0} archive=${c.archive ?? 0}`);
-  if (hasHead) parts.push(`head=${head.toFixed(2)}/${longMinW}`);
+  if (hasHead) {
+    parts.push(`head=${head.toFixed(2)}/${longMinW}`);
+    if (hasHeadAge) parts.push(`headAge=${headAge.toFixed(1)}d`);
+    if (headTooFresh) parts.push(`(太新<${minAgeDays}d，还在等)`);
+  }
   const over = violations.length > 0;
   return { line: `[stage] ${parts.join(' ')}${over ? ` ⚠ ${violations.join(', ')}` : ''}`, violations, over };
 }
