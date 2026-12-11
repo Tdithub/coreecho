@@ -14,7 +14,7 @@ import {
   queryCore,
   normalizeCoreTerminalConfig,
   CORE_TERMINAL_VERSION,
-} from './core-terminal.js?rev=20261212-v17';
+} from './core-terminal.js?rev=20261212-v18';
 
 /** 契约主版本：破坏性改动必须升它（设计稿 §5）。 */
 export const CORE_CONTRACT_VERSION = '1.0.0';

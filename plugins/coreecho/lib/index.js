@@ -30,21 +30,21 @@ import {
 import { registerCua } from '../../coreecho-plus/host/cua.js';
 import { registerDispatch } from '../../coreecho-plus/host/dispatch.js';
 import { registerDiary } from '../../coreecho-plus/host/diary.js';
-import { registerReview } from '../../coreecho-plus/host/review.js?rev=20261212-v17';
-import { registerMemoryFind } from '../../coreecho-plus/host/memory-find.js?rev=20261212-v17';
-import { registerNotes } from '../../coreecho-plus/host/notes.js?rev=20261212-v17';
+import { registerReview } from '../../coreecho-plus/host/review.js?rev=20261212-v18';
+import { registerMemoryFind } from '../../coreecho-plus/host/memory-find.js?rev=20261212-v18';
+import { registerNotes } from '../../coreecho-plus/host/notes.js?rev=20261212-v18';
 import { registerAgentTask } from '../../coreecho-plus/host/agent-task.js';
 // [localpatch:memory-agency] P0-3c：keep_memory / letgo_memory 两支笔（同一进程直调 applyMemoryCardAction）。
-import { registerMemoryAgency } from '../../coreecho-plus/host/memory-agency.js?rev=20261212-v17';
+import { registerMemoryAgency } from '../../coreecho-plus/host/memory-agency.js?rev=20261212-v18';
 // [localpatch:memory-correction] 第四支笔：记错了能回头（correct_memory / recall_correction）
-import { registerMemoryCorrection } from '../../coreecho-plus/host/memory-correction.js?rev=20261212-v17';
+import { registerMemoryCorrection } from '../../coreecho-plus/host/memory-correction.js?rev=20261212-v18';
 import { registerCoopanion } from '../../coreecho-plus/host/coopanion.js';
 // [localpatch:room-tidy] 房间笔记的上限 + 归档（只搬不删，core 判据在 self-memory）。
 import { startRoomTidyTimer, roomDirFor } from './room-tidy.js';
 import { registerOptionalTools } from './register-optional-tools.js';
 import { resolvePersonaFile } from './persona.js';
-import { discoverSnowLumaConnection } from '../../coreecho-plus/lib/snowluma-conn.js?rev=20261212-v17';
-import { unwrapSchemaValue } from '../../../src/schema-values.js?rev=20261212-v17';
+import { discoverSnowLumaConnection } from '../../coreecho-plus/lib/snowluma-conn.js?rev=20261212-v18';
+import { unwrapSchemaValue } from '../../../src/schema-values.js?rev=20261212-v18';
 import { findSnowLumaInstall as findSnowLumaInstallIn, normalizeSnowLumaInstall, snowLumaMissingReport } from '../../coreecho-plus/host/snowluma-install.js';
 import { buildInstallChecks, installOk, planDoctorFix } from './doctor.js';
 import { VOICE_PORTS, readPackCharacters, validateCharacter } from './voice-health.js';
@@ -53,7 +53,7 @@ import {
   deleteCharacter, manualSnapshot, migrateIfNeeded, restoreCharacterSnapshot, switchToCharacter,
   updateCharacterFromPayload,
 } from './characters.js';
-import { activePersonaLayers, activePlatformStateDir, readCurrentCharacter, touchCharacter } from '../../../src/character-persona.js?rev=20261212-v17';
+import { activePersonaLayers, activePlatformStateDir, readCurrentCharacter, touchCharacter } from '../../../src/character-persona.js?rev=20261212-v18';
 // 砍链一刀：原 import 的 activeMemoryPaths 只服务 qq-for-bili 文件，随链移除。
 import { automationSnapshot } from '../../coreecho-plus/host/automation.js';
 import {
@@ -76,12 +76,12 @@ import { ExtensionHost } from './extensions.js';
 import { isLoopbackReq, json, readBody, sameOrigin } from './http-guard.js';
 import { startScheduler } from '../../coreecho-plus/host/scheduler.js';
 import { scanPluginCompatibility } from './compat.js';
-import { createGateEventStore } from '../../../src/gate-events.js?rev=20261212-v17';
-import { normalizeAllowlist } from '../../../src/allowlist.js?rev=20261212-v17';
+import { createGateEventStore } from '../../../src/gate-events.js?rev=20261212-v18';
+import { normalizeAllowlist } from '../../../src/allowlist.js?rev=20261212-v18';
 import { BILI_WORKSPACE_TITLE, biliWorkspacePath } from '../../coreecho-plus/host/bili-workspace.js';
 import {
   adminFromSources, adminSummary, normalizeAdmin, projectAdminSave,
-} from '../../../src/admin-identity.js?rev=20261212-v17';
+} from '../../../src/admin-identity.js?rev=20261212-v18';
 import {
   applyMemoryCardAction, compactMemoryCardNow, fullMemoryCardSnapshot, memoryCardIdle, memoryCardSnapshot,
   memoryCardStatusNow, notifyOwnerIfNeeded, restoreMemoryCardBackup, runMemoryCardMaintenance,
@@ -93,8 +93,8 @@ import { createBrainlineHost } from './core-brainline-host.js';
 // [localpatch:v19-alignment] §9 七因子所需的两个换算入口：
 //   mood-valence  —— mood.json → V_cur（与 src/bridge.js 共用同一份表，避免两处漂移）
 //   liking        —— 记忆卡记录 → 对象好感净值 net（脑线自己不该重算一遍好感公式）
-import { readMoodValence, valenceFromMood } from '../../../core/index.js?rev=20261212-v17';
-import { likingIndex, netOf, normalizeLikingConfig } from '../../../core/index.js?rev=20261212-v17';
+import { readMoodValence, valenceFromMood } from '../../../core/index.js?rev=20261212-v18';
+import { likingIndex, netOf, normalizeLikingConfig } from '../../../core/index.js?rev=20261212-v18';
 import { createForeverHost } from './core-forever-host.js';
 import {
   listVectorMemoryRecords, rebuildAllVectorIndexes, rebuildVectorMemory, runVectorMemoryMaintenance as runVectorMemoryMaintenanceNow,
@@ -112,9 +112,9 @@ import {
 import { fishGuardStateSummary } from '../../coreecho-plus/tools/lib/fish-guard.mjs';
 import { summarizeQqFishGuard } from '../../coreecho-plus/host/qq-fish-guard.js';
 import { applySessionPermission } from '../../coreecho-plus/host/scheduler.js';
-import { fileStamp, isStale } from '../../../src/config-stamps.js?rev=20261212-v17';
-import { createContextTelemetry } from '../../../src/context-telemetry.js?rev=20261212-v17';
-import { CORE_CONTRACT_VERSION } from '../../../src/core-contract.js?rev=20261212-v17';
+import { fileStamp, isStale } from '../../../src/config-stamps.js?rev=20261212-v18';
+import { createContextTelemetry } from '../../../src/context-telemetry.js?rev=20261212-v18';
+import { CORE_CONTRACT_VERSION } from '../../../src/core-contract.js?rev=20261212-v18';
 import { createHostCoreService } from './core-service-host.js';
 import { createBillingService } from '../../coreecho-plus/host/billing.js';
 import { createPersonaClassifier } from './persona-classify.js';

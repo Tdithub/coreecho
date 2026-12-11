@@ -15,7 +15,7 @@
 //
 // 纯函数零 IO：整理稿正文存在哪（jsonl / md / sqlite）由宿主决定，这里只给结构与判据。
 
-import { stageOf } from './memory-stage.js?rev=20261212-v17';
+import { stageOf } from './memory-stage.js?rev=20261212-v18';
 
 export const REVIEW_ANCHOR_VERSION = 1;
 
@@ -674,17 +674,35 @@ export function involvesPerson(record, person) {
  * @param {Array} records 记忆卡记录
  * @returns {Array<{id,hook,source:'record',score,weight,affect,scene,at}>}
  */
-export function memoryHooks(records = [], { now = Date.now(), config = {}, person = null, ...opts } = {}) {
+export function memoryHooks(records = [], { now = Date.now(), config = {}, person = null, privacy = '', ownerId = '', ...opts } = {}) {
   const o = { ...HOOK_DEFAULTS, ...(opts && typeof opts === 'object' ? opts : {}) };
   const stages = new Set(Array.isArray(o.includeStages) ? o.includeStages : HOOK_DEFAULTS.includeStages);
   const maxChars = Math.max(6, Math.floor(Number(o.hookChars) || HOOK_DEFAULTS.hookChars));
   const out = [];
   const minChars = Math.max(0, Math.floor(Number(o.minChars) ?? HOOK_DEFAULTS.minChars));
+  // [localpatch:hooks-privacy] 私密筛选（2026-12-11 用户拍板 + 一个例外）：
+  //   公开场合（群聊等）不出「跟别人的私聊」——那是私密层的东西。
+  //   例外（用户原话「我的名字（主人/伙伴）」）：**主人例外**——涉及主人的记录
+  //   不受私密筛选。主人这个身份本来就全局公开（身份底座全局注入「你的主人是土豆」），
+  //   所以关于他的事在群里浮现不算泄露；被保护的是「跟别人的私聊内容」。
+  const ownerExempt = (rec) => {
+    const owner = String(ownerId ?? '').trim();
+    if (!owner) return true;   // 没配主人 QQ：不做私密筛选（宁可不筛，不误伤）
+    if (String(rec.senderId ?? '').trim() === owner) return true;
+    if (String(rec.conversationKey ?? '').trim() === `private:${owner}`) return true;
+    return false;
+  };
+  const isPublic = privacy === 'public';
   for (const rec of Array.isArray(records) ? records : []) {
     if (!rec) continue;
     const w = Math.max(0, Number(rec.weight) || 0);
     if (w < Number(o.minWeight)) continue;
     if (!stages.has(stageOf(rec))) continue;
+    // 私密筛选：公开场合跳过「与他人的私聊」记录（主人例外）
+    if (isPublic && !ownerExempt(rec)) {
+      const key = String(rec.conversationKey ?? '');
+      if (key.startsWith('private:')) continue;
+    }
     // [2026-12-11 实机] 垃圾文本清洗：
     //   · 剥 markdown 残留（** ` > 等）与分隔符行（— — 2026-12-9 — —）
     //   · 有效字（去空白/标点/符号）≥ minChars 才算有信息
@@ -726,7 +744,7 @@ export function memoryHooks(records = [], { now = Date.now(), config = {}, perso
  *       · 12-09 他说桥接是他自己的事（原文·苦·QQ私聊）
  * @returns {{ lines: string[], chars: number, used: {pages:number, records:number} }}
  */
-export function composeAnchorLines({ pages = [], records = [], config = {}, now = Date.now(), maxChars = 1200, person = null } = {}) {
+export function composeAnchorLines({ pages = [], records = [], config = {}, now = Date.now(), maxChars = 1200, person = null, privacy = '', ownerId = '' } = {}) {
   const cfg = normalizeReviewConfig(config);
   const budget = Math.max(120, Math.floor(Number(maxChars) || 1200));
   const items = [];
@@ -742,7 +760,7 @@ export function composeAnchorLines({ pages = [], records = [], config = {}, now 
       text: `· ${day ? `${day} ` : ''}${String(pg.title).trim().slice(0, 30)}（我写的${affect ? `·${affect}` : ''}）`,
     });
   }
-  for (const hk of memoryHooks(records, { now, config: cfg, person })) {
+  for (const hk of memoryHooks(records, { now, config: cfg, person, privacy, ownerId })) {
     const day = stampOf(hk.at);
     const meta = ['原文', hk.affect?.label, hk.scene].filter(Boolean).join('·');
     items.push({

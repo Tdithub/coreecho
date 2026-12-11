@@ -650,3 +650,31 @@ test('认人钥匙：与眼前这个人相关的记忆第一梯队；不传 pers
   const plain = m.composeAnchorLines({ pages: [], records, now, maxChars: 600 });
   assert.doesNotMatch(plain.lines[1], /第1件事/, '不认人时按 W 排，他的低 W 事沉底');
 });
+
+// ── [localpatch:hooks-privacy] 私密筛选 + 主人例外（2026-12-11 用户拍板）──
+test('私密筛选：公开场合不出「与他人的私聊」；主人例外保留', async () => {
+  const m = await import('../src/review-anchor.js');
+  const now = T0;
+  const mk = (i, key, sender) => ({
+    id: `m${i}`, text: `第${i}件事他半夜还在弄桥接没停手啊`, weight: 6, stage: 'long',
+    platform: 'qq', conversationKey: key, senderId: sender,
+    createdAt: new Date(now - i * 3600_000).toISOString(),
+  });
+  const records = [
+    mk(1, 'group:456', '20002'),        // 群里的事
+    mk(2, 'private:10001', '10001'),    // 与主人的私聊
+    mk(3, 'private:30003', '30003'),    // 与别人的私聊
+  ];
+  // 公开（群聊）：别人的私聊被筛
+  const pub = m.composeAnchorLines({ pages: [], records, now, maxChars: 600, privacy: 'public', ownerId: '10001' });
+  assert.equal(pub.used.records, 2, '群聊只出 2 条');
+  assert.ok(!pub.lines.some((l) => l.includes('第3件事')), '与他人的私聊不进公开场合');
+  assert.ok(pub.lines.some((l) => l.includes('第2件事')), '主人例外：与主人的私聊保留（身份全局公开）');
+  assert.ok(pub.lines.some((l) => l.includes('第1件事')), '群里的照常');
+  // 私聊：全量（privacy 为空 = 不筛）
+  const all = m.composeAnchorLines({ pages: [], records, now, maxChars: 600 });
+  assert.equal(all.used.records, 3, '私聊不过筛');
+  // 没配 ownerId：宁可不筛，不误伤
+  const noOwner = m.composeAnchorLines({ pages: [], records, now, maxChars: 600, privacy: 'public' });
+  assert.equal(noOwner.used.records, 3, '没配主人 QQ 时私密筛选关闭');
+});
