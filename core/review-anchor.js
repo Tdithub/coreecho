@@ -15,7 +15,7 @@
 //
 // 纯函数零 IO：整理稿正文存在哪（jsonl / md / sqlite）由宿主决定，这里只给结构与判据。
 
-import { stageOf } from './memory-stage.js?rev=20261212-v16';
+import { stageOf } from './memory-stage.js?rev=20261212-v17';
 
 export const REVIEW_ANCHOR_VERSION = 1;
 
@@ -643,11 +643,38 @@ export function recordAffect(record, { now = Date.now(), config = {} } = {}) {
 }
 
 /**
+ * [localpatch:person-key] 认人钥匙（2026-12-11 用户定的地基）：
+ *
+ * 「认人是一个信息锚点，这是最重要的钥匙，可以决定精准回答和注入。」
+ * 三把钥匙的分工：
+ *   场景（在哪）→ 决定她该怎么反应        （notes 场景规则）
+ *   公开/私密  → 决定她能发什么            （redact / 可见性）
+ *   **认人（跟谁）→ 决定她先想起什么**     （本函数：跟她正说话的人相关的事优先浮上来）
+ *
+ * 匹配口径：这条记忆是**TA 说的**（senderId 相同）或**发生在当前会话**（conversationKey 相同）。
+ * 命中 → **第一梯队**：关于眼前这个人的事先上（按 W 排），
+ *       剩余名额再给别人的事（也按 W 排）。
+ *       不是过滤——她也会想起跟别人有关的事，只是「跟眼前这个人有关的」先浮现。
+ *       （2026-12-11 实测教训：×1.5 的加分不够——W 2 的他的事 ×1.5=0.3，
+ *        仍排在 W 6 的别人的事后面，认人等于没认。）
+ */
+export function involvesPerson(record, person) {
+  if (!person || typeof person !== 'object') return false;
+  const sender = String(person.senderId ?? person.id ?? '').trim();
+  const key = String(person.conversationKey ?? person.key ?? '').trim();
+  if (!sender && !key) return false;
+  const rec = record && typeof record === 'object' ? record : {};
+  if (sender && String(rec.senderId ?? '').trim() === sender) return true;
+  if (key && String(rec.conversationKey ?? '').trim() === key) return true;
+  return false;
+}
+
+/**
  * 记忆 → 钩子列表（已按归一分数排序）。
  * @param {Array} records 记忆卡记录
  * @returns {Array<{id,hook,source:'record',score,weight,affect,scene,at}>}
  */
-export function memoryHooks(records = [], { now = Date.now(), config = {}, ...opts } = {}) {
+export function memoryHooks(records = [], { now = Date.now(), config = {}, person = null, ...opts } = {}) {
   const o = { ...HOOK_DEFAULTS, ...(opts && typeof opts === 'object' ? opts : {}) };
   const stages = new Set(Array.isArray(o.includeStages) ? o.includeStages : HOOK_DEFAULTS.includeStages);
   const maxChars = Math.max(6, Math.floor(Number(o.hookChars) || HOOK_DEFAULTS.hookChars));
@@ -674,18 +701,22 @@ export function memoryHooks(records = [], { now = Date.now(), config = {}, ...op
       while (cut > maxChars - 5 && wordy.test(text[cut - 1] ?? '') && wordy.test(text[cut] ?? '')) cut -= 1;
       hook = `${text.slice(0, cut)}…`;
     }
+    const rawScore = Math.min(1, w / 10);   // W 归一到 0~1（与整理稿的 /2.5 对齐）
+    const score = Math.min(1, involvesPerson(rec, person) ? rawScore * 1.5 : rawScore);
     out.push({
       id: String(rec.id ?? ''),
       hook,
       source: 'record',
-      score: Math.min(1, w / 10),          // W 归一到 0~1（与整理稿的 /2.5 对齐）
+      personHit: involvesPerson(rec, person),   // 可观测：这行是不是因为认人才靠前
+      score,
       weight: w,
       affect: recordAffect(rec, { now, config }),
       scene: o.sceneTag ? sceneLabelOf(rec) : '',
       at: Number(rec.at) || Date.parse(rec.createdAt ?? '') || 0,
     });
   }
-  out.sort((a, b) => (b.score - a.score) || (b.at - a.at));
+  // 认人是主钥匙：命中的人相关记忆排第一梯队，其余按 W 补位
+  out.sort((a, b) => (Number(b.personHit) - Number(a.personHit)) || (b.score - a.score) || (b.at - a.at));
   return out.slice(0, Math.max(1, Math.floor(Number(o.maxHooks) || HOOK_DEFAULTS.maxHooks)));
 }
 
@@ -695,7 +726,7 @@ export function memoryHooks(records = [], { now = Date.now(), config = {}, ...op
  *       · 12-09 他说桥接是他自己的事（原文·苦·QQ私聊）
  * @returns {{ lines: string[], chars: number, used: {pages:number, records:number} }}
  */
-export function composeAnchorLines({ pages = [], records = [], config = {}, now = Date.now(), maxChars = 1200 } = {}) {
+export function composeAnchorLines({ pages = [], records = [], config = {}, now = Date.now(), maxChars = 1200, person = null } = {}) {
   const cfg = normalizeReviewConfig(config);
   const budget = Math.max(120, Math.floor(Number(maxChars) || 1200));
   const items = [];
@@ -711,15 +742,18 @@ export function composeAnchorLines({ pages = [], records = [], config = {}, now 
       text: `· ${day ? `${day} ` : ''}${String(pg.title).trim().slice(0, 30)}（我写的${affect ? `·${affect}` : ''}）`,
     });
   }
-  for (const hk of memoryHooks(records, { now, config: cfg })) {
+  for (const hk of memoryHooks(records, { now, config: cfg, person })) {
     const day = stampOf(hk.at);
     const meta = ['原文', hk.affect?.label, hk.scene].filter(Boolean).join('·');
     items.push({
-      source: 'record', id: hk.id, at: hk.at, score: hk.score,
+      source: 'record', id: hk.id, at: hk.at, score: hk.score, personHit: hk.personHit === true,
       text: `· ${day ? `${day} ` : ''}${hk.hook}（${meta}）`,
     });
   }
-  items.sort((a, b) => (b.score - a.score) || (b.at - a.at));
+  // 认人是主钥匙：命中的人相关记忆第一梯队（memoryHooks 内已排过，
+  // 但这里合并 pages 后重排——必须同样以 personHit 为先，否则把它冲掉。
+  // 2026-12-11 实测教训：这里漏了，导致「认了人等于没认」。）
+  items.sort((a, b) => (Number(b.personHit || 0) - Number(a.personHit || 0)) || (b.score - a.score) || (b.at - a.at));
   // [2026-12-11 用户拍板] 两个来源**分成两段、各自抬头**：
   //   【我整理过的】…（我写的）
   //   【这几件还记得】…（原文）

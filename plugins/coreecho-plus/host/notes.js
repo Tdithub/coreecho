@@ -26,17 +26,17 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261212-v16';
-import { parseDiaryMarkdown } from '../../../src/diary-md.js?rev=20261212-v16';
-import { renderDiaryDigest } from '../../../core/self-memory.js?rev=20261212-v16';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261212-v17';
+import { parseDiaryMarkdown } from '../../../src/diary-md.js?rev=20261212-v17';
+import { renderDiaryDigest } from '../../../core/self-memory.js?rev=20261212-v17';
 // [localpatch:anchors-unified] 2026-12-11 用户拍板「都分开吧，全局统一，要不每个都得改」：
 //   内容只由 core 的 composeAnchorLines 一处生成（两个块、两个抬头都由它给），
 //   这里和桥接都只是**采纳点**——以后改口径/改阈值只动 core，不用逐场景改。
 //   selectReviewAnchors 保留：dev 侧用它挑「整理稿」这一半，勾子那半走 composeAnchorLines。
-import { selectReviewAnchors, composeAnchorLines, normalizeReviewConfig, anchorDensityDigest } from '../../../core/review-anchor.js?rev=20261212-v16';
-import { resolveMemoryCardPaths } from '../../../src/memory-card.js?rev=20261212-v16';
-import { REVIEW_STORE_FILE } from '../../../src/bridge/review-store.js?rev=20261212-v16';
-import { readPromptScene, SCENES } from '../lib/prompt-scenes.js?rev=20261212-v16';
+import { selectReviewAnchors, composeAnchorLines, normalizeReviewConfig, anchorDensityDigest } from '../../../core/review-anchor.js?rev=20261212-v17';
+import { resolveMemoryCardPaths } from '../../../src/memory-card.js?rev=20261212-v17';
+import { REVIEW_STORE_FILE } from '../../../src/bridge/review-store.js?rev=20261212-v17';
+import { readPromptScene, SCENES } from '../lib/prompt-scenes.js?rev=20261212-v17';
 // 日记本真身的口径只有一份（`<char>/bili/whale-diary.md`，没有 bili 层落 memory），
 // 这里复用 host/diary.js 的实现，避免第三处分叉。
 import { diaryFileOf } from './diary.js';

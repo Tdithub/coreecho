@@ -5,7 +5,7 @@
 // 和学习会话也在读写它们。这里按调用注入——数组会被整体替换（filter / 清空），所以用
 // getSlangEntries / setSlangEntries 一对存取器，而不是拿一份引用。
 import path from 'node:path';
-import { SLANG_STATUS, createSlangEntry } from './slang-learner.js?rev=20261212-v16';
+import { SLANG_STATUS, createSlangEntry } from './slang-learner.js?rev=20261212-v17';
 
 export const SLANG_ROUTE_PREFIX = '/api/slang';
 

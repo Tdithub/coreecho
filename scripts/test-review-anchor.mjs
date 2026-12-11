@@ -621,3 +621,32 @@ test('stampOf：完整时间 2026-12-01 18:00（本地时区，不是 UTC 月日
   });
   assert.match(r.lines[1] ?? r.lines[0], /\d{4}-\d{2}-\d{2} \d{2}:\d{2} /, '行内时间是完整格式');
 });
+
+// ── [localpatch:person-key] 认人是最重要的钥匙：TA 的事先浮现 ──
+test('认人钥匙：与眼前这个人相关的记忆第一梯队；不传 person 照旧按 W', async () => {
+  const m = await import('../src/review-anchor.js');
+  const now = T0;
+  const mk = (i, w, sender, key) => ({
+    id: `m${i}`, text: `第${i}件事他半夜还在弄桥接没停手啊`, weight: w, stage: 'long',
+    platform: 'qq', conversationKey: key, senderId: sender,
+    createdAt: new Date(now - i * 3600_000).toISOString(),
+  });
+  const person = { senderId: '10001', conversationKey: 'private:10001' };
+  const records = [
+    mk(1, 2, '10001', 'private:10001'),   // 他的事，W 低
+    mk(2, 9, '20002', 'group:456'),        // 别人的事，W 高
+    mk(3, 9, '20003', 'group:456'),
+  ];
+  assert.equal(m.involvesPerson(records[0], person), true, 'TA 说的/当前会话的都算');
+  assert.equal(m.involvesPerson(records[1], person), false);
+  // 认人：他的事排第一（第一梯队）
+  const hooked = m.memoryHooks(records, { now, person });
+  assert.equal(hooked[0].id, 'm1');
+  assert.equal(hooked[0].personHit, true);
+  // 合并层不被冲掉（实测教训：这里漏过一次）
+  const lines = m.composeAnchorLines({ pages: [], records, now, maxChars: 600, person });
+  assert.match(lines.lines[1], /第1件事/, 'TA 的事在合成行里也排最前');
+  // 不传 person：照旧全按 W（群聊/未知对象不受影响）
+  const plain = m.composeAnchorLines({ pages: [], records, now, maxChars: 600 });
+  assert.doesNotMatch(plain.lines[1], /第1件事/, '不认人时按 W 排，他的低 W 事沉底');
+});
