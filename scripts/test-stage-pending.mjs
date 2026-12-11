@@ -355,8 +355,8 @@ t('超过上限时标题报总数，多的另说一句', () => {
   const many = Array.from({ length: 10 }, (_, i) => ({ id: `mem_${i}`, gist: `第 ${i + 1} 件` }));
   const text = renderPendingSelfPrompt(many);
   assert(text.includes('【有 10 件事在变模糊】'), text);
-  assert(text.includes('10. 第 10 件') === false, '默认只列 8 条');
-  assert(text.includes('……另外还有 2 条沉得更深的'), '多的不该消失');
+  assert(text.includes('6. 第 6 件') === false, '默认只列 5 条');
+  assert(text.includes('……另外还有 5 条沉得更深的'), '多的不该消失');
 });
 await t('refresh 只抓清单：不发消息、不动 askedAt', async () => {
   const d = qdir('stage-self-');

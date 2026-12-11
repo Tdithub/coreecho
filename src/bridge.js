@@ -9140,7 +9140,9 @@ async function describeImageForModel(buffer, mimeType) {
     // [localpatch:t7-observability] 只算「本进程活着的时候发生的那次收尾」。
     //   2026-12-11 实测：启动时会给历史 closure 补一行，closed→rest 直接变成 25 分钟 / 9.5 小时，
     //   于是 T7 一起步就两条 ⚠——那量的是桥接停机时间，不是她的行为。历史收尾直接跳过。
-    if (closedAt < PROCESS_STARTED_AT) return null;
+    //   判据要两个条件同时成立：①收尾早于本进程启动；②**这次判定用的「现在」也晚于启动**
+    //   （否则夹具拿固定假时钟（2023）来跑，会被当成历史收尾，测试永远测不到这条线）。
+    if (closedAt < PROCESS_STARTED_AT && Number(now) >= PROCESS_STARTED_AT) return null;
     if (Number(st?.restLoggedAt) === closedAt) return null;
     const r = preSleepRestV2(st);
     const digest = restDigest({
@@ -13567,13 +13569,18 @@ const askWaiters = new Map(); // key -> { qq, at }
     ownerKey: () => `private:${purposeOwnerId()}`,
     backlogAllowed: () => currentMode === 'reserved2' && backgroundTasksAllowed(),
     // [localpatch:stage-prompt-gate] 攒批门槛：设计稿口径（攒够几件一起推、平时不注入）。
-    // 读不到配置就用模块默认（minItems=3 / 24h 重提窗口）。
+    // 2026-12-11 主人改口径：3 条起、2 小时没有新的就推、一次最多 5 条（不要堆积太久）。
+    // 读不到配置就用模块默认（minItems=3 / maxShown=5 / hold=2h / 重提 24h）。
     promptGate: () => {
       const sp = readUnifiedMemorySettings()?.memoryCard?.stagePending ?? {};
       const minItems = Number(sp.minItems);
+      const maxShown = Number(sp.maxShown);
+      const holdHours = Number(sp.holdHours);
       const resurfaceHours = Number(sp.resurfaceHours);
       return {
         minItems: Number.isFinite(minItems) && minItems > 0 ? minItems : undefined,
+        maxShown: Number.isFinite(maxShown) && maxShown > 0 ? maxShown : undefined,
+        holdMs: Number.isFinite(holdHours) && holdHours >= 0 ? holdHours * 3600000 : undefined,
         resurfaceAfterMs: Number.isFinite(resurfaceHours) && resurfaceHours > 0 ? resurfaceHours * 3600000 : undefined,
       };
     },

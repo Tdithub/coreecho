@@ -63,22 +63,63 @@ test('念过就不再念：同批第二次唤醒不摆', async () => {
   } finally { await h.close(); }
 });
 
-// ④ 新提议进来：即使上一批念过，也要再摆一次（通报新的）。
-test('有新提议：再摆一次', async () => {
+// ④ 只来 1 条新的：还不够一批，先攒着 —— 2026-12-11 主人改口径后，
+//    「一有新提议就再摆」被撤掉了（那样等于每来一条就打断她一次，还是在堆积）。
+test('只来 1 条新的：先攒着，不摆', async () => {
   const h = await bridgeHarness({
     config: { ownerQQ: '10001' },
     files: {
       [STATE]: pendingState([item(1), item(2), item(3), item(4)], {
         injectedIds: ['mem_1', 'mem_2', 'mem_3'],
         injectedAt: Date.now(),
+        seenAt: { mem_1: Date.now() - 5 * 60 * 60 * 1000, mem_2: Date.now() - 5 * 60 * 60 * 1000, mem_3: Date.now() - 5 * 60 * 60 * 1000, mem_4: Date.now() },
       }),
     },
   });
   try {
     h.setMode('reserved2');
     const prompt = String(h.buildWakePromptV2('group:456', 'message') || '');
-    assert.ok(prompt.includes('【有 4 件事在变模糊】'), '来了新提议却没再摆（mem_4 是新的）');
-    assert.ok(prompt.includes('mem_4'), '新那条没进去');
+    assert.ok(!prompt.includes('件事在变模糊'), '只有 1 条新的就摆了（该等攒够 3 条）');
+  } finally { await h.close(); }
+});
+
+// ④b 新的攒够 3 条、且「最新那条」已经 2 小时没有新的：该推了。
+test('新的攒够 3 条且静了 2 小时：推一批（最多 5 条）', async () => {
+  const old = Date.now() - 3 * 60 * 60 * 1000;
+  const h = await bridgeHarness({
+    config: { ownerQQ: '10001' },
+    files: {
+      [STATE]: pendingState([item(1), item(2), item(3), item(4), item(5), item(6), item(7)], {
+        injectedIds: ['mem_1', 'mem_2'],
+        injectedAt: Date.now() - 10 * 60 * 60 * 1000,
+        seenAt: { mem_3: old, mem_4: old, mem_5: old, mem_6: old, mem_7: old },
+      }),
+    },
+  });
+  try {
+    h.setMode('reserved2');
+    const prompt = String(h.buildWakePromptV2('group:456', 'message') || '');
+    assert.ok(prompt.includes('件事在变模糊'), '攒够了又静了 2 小时，该推');
+    assert.ok(prompt.includes('……另外还有'), '未念过的 5 条只摆 5 条，多的另说一句');
+  } finally { await h.close(); }
+});
+
+// ④c 新的刚进来（不满 2 小时）：先压着 —— 「2 小时没有新的就推」。
+test('新的刚进来不满 2 小时：压着不推', async () => {
+  const h = await bridgeHarness({
+    config: { ownerQQ: '10001' },
+    files: {
+      [STATE]: pendingState([item(1), item(2), item(3)], {
+        injectedIds: [],
+        injectedAt: 0,
+        seenAt: { mem_1: Date.now() - 3 * 60 * 60 * 1000, mem_2: Date.now() - 3 * 60 * 60 * 1000, mem_3: Date.now() - 10 * 60 * 1000 },
+      }),
+    },
+  });
+  try {
+    h.setMode('reserved2');
+    const prompt = String(h.buildWakePromptV2('group:456', 'message') || '');
+    assert.ok(!prompt.includes('件事在变模糊'), '最新一条才 10 分钟就推了（该等 2 小时）');
   } finally { await h.close(); }
 });
 
@@ -100,16 +141,16 @@ test('到窗口：整批重提一次', async () => {
   } finally { await h.close(); }
 });
 
-// ⑥ 超过 8 条：只摆 8 条，抬头报真实总数，多的另说一句。
-test('超过 8 条：摆 8 条 + 说明还剩几条', async () => {
+// ⑥ 超过 5 条：只摆 5 条，抬头报真实总数，多的另说一句。
+test('超过 5 条：摆 5 条 + 说明还剩几条', async () => {
   const items = Array.from({ length: 9 }, (_, i) => item(i + 1));
   const h = await bridgeHarness({ config: { ownerQQ: '10001' }, files: { [STATE]: pendingState(items) } });
   try {
     h.setMode('reserved2');
     const prompt = String(h.buildWakePromptV2('group:456', 'message') || '');
     assert.ok(prompt.includes('【有 9 件事在变模糊】'), '抬头该报真实总数 9');
-    assert.ok(prompt.includes('……另外还有 1 条'), '没说明剩下几条');
-    assert.ok(!prompt.includes('mem_9（'), '第 9 条不该摆出来');
+    assert.ok(prompt.includes('……另外还有 4 条'), '没说明剩下几条');
+    assert.ok(!prompt.includes('6. '), '第 6 条不该摆出来');
   } finally { await h.close(); }
 });
 
