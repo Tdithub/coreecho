@@ -285,6 +285,8 @@ const tests = [
   'test-stage-pending.mjs',
   // [localpatch:stage-self-decide] 清单进没进提示词：从唤醒提示词反查（闭包里够不着 / 坏文件 / 超 max）。
   'test-stage-prompt.mjs',
+  // [localpatch:anchor-retire] 掉层提示要覆盖「散记 + 锚点」两侧：整理稿退后以前是静默的。
+  'test-anchor-retire.mjs',
   // [localpatch:stage-postpone] 「再看看」顺延窗口：core 纯函数（顺延/上限/keep 清挂起）。
   'test-stage-postpone.mjs',
   // [localpatch:outreach-cognition] 主动搭话认知决策链（想做→回想目的→认知→决策→反馈记账）。

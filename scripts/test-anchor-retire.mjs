@@ -1,0 +1,123 @@
+#!/usr/bin/env node
+/**
+ * [localpatch:anchor-retire] 2026-12-11 主人：「掉层提示，无论是现在零散的记忆还是锚点。」
+ *
+ * 散记沉下去有「在变模糊」的提示，整理稿（anchor page）退后以前是**静默**的。
+ * 这个测试守三件事：
+ *   ① core 的 pendingAnchorRetirements 能挑出「快退后」和「刚退后」，且不吵噪声；
+ *   ② 渲染出来的两段话（散记 / 整理稿）都能进她自己的提示词，措辞不许变成命令；
+ *   ③ 接线在（bridge 传 pendingAnchors、stage-pending 有 anchors-only 分支）。
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const root = path.resolve(import.meta.dirname, '..');
+let pass = 0;
+const fails = [];
+function test(name, fn) {
+  try { fn(); pass += 1; console.log(`  ✅ ${name}`); }
+  catch (error) { fails.push(`${name} —— ${error.message}`); console.log(`  ❌ ${name} —— ${error.message}`); }
+}
+const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
+const DAY = 86_400_000;
+
+const core = await import(pathToFileURL(path.join(root, 'core/index.js')).href);
+const reviewAnchor = core.reviewAnchor;
+const pending = await import(pathToFileURL(path.join(root, 'src/bridge/stage-pending.js')).href);
+
+console.log('【core：pendingAnchorRetirements】');
+const now = Date.UTC(2026, 11, 11, 15, 0, 0);
+const page = (over = {}) => ({
+  id: 'rv-test-1', title: '整理稿', period: '12-10', at: now,
+  body: '正文', memberIds: [], openCount: 0, lastOpenedAt: 0, ...over,
+});
+
+test('刚写完的整理稿不报警（score 1.0 > 门槛 1.4 倍）', () => {
+  const out = reviewAnchor.pendingAnchorRetirements([page({ at: now })], { now });
+  assert(out.items.length === 0, `不该有提示，实际 ${out.items.length} 条`);
+});
+
+test('冷到门槛附近 → soon，并给出还剩几天', () => {
+  const out = reviewAnchor.pendingAnchorRetirements([page({ at: now - 16 * DAY })], { now });
+  assert(out.items.length === 1, `应有 1 条，实际 ${out.items.length}`);
+  const it = out.items[0];
+  assert(it.stage === 'soon', `stage 应为 soon，实际 ${it.stage}`);
+  assert(it.daysLeft > 20 && it.daysLeft < 40, `daysLeft 应约 28 天，实际 ${it.daysLeft}`);
+  assert(out.soon === 1, 'soon 计数应 1');
+});
+
+test('刚跨过门槛（退后不久）→ retired，且带「退后了多久」', () => {
+  const T = 60 * Math.log2(1 / 0.6); // 基础权重 1.0、门槛 0.6 时，退后发生在约 44.3 天
+  const out = reviewAnchor.pendingAnchorRetirements([page({ at: now - (T + 1) * DAY })], { now });
+  assert(out.items.length === 1, `应有 1 条，实际 ${out.items.length}`);
+  const it = out.items[0];
+  assert(it.stage === 'retired', `stage 应为 retired，实际 ${it.stage}`);
+  assert(it.ageDays >= 0 && it.ageDays <= 2, `退后约 1 天，实际 ${it.ageDays}`);
+});
+
+test('很早以前就退后的不吵（超过窗口）', () => {
+  const out = reviewAnchor.pendingAnchorRetirements([page({ at: now - 200 * DAY })], { now });
+  assert(out.items.length === 0, `200 天前的不该再提，实际 ${out.items.length}`);
+});
+
+test('打开过的会回温、不掉进 soon', () => {
+  const out = reviewAnchor.pendingAnchorRetirements([page({ at: now - 40 * DAY, openCount: 4, lastOpenedAt: now - 2 * DAY })], { now });
+  assert(!out.items.some((i) => i.stage === 'soon'), '刚打开过的不该提示要退后');
+});
+
+test('快退后的排在刚退后的前面', () => {
+  const T = 60 * Math.log2(1 / 0.6);
+  const out = reviewAnchor.pendingAnchorRetirements([
+    page({ id: 'rv-old', title: '早退了', at: now - (T + 2) * DAY }),
+    page({ id: 'rv-soon', title: '快退了', at: now - 20 * DAY }),
+  ], { now });
+  assert(out.items[0].id === 'rv-soon', `顺序错了：${out.items.map((i) => i.id).join(',')}`);
+});
+
+console.log('【渲染】');
+test('整理稿那段的措辞：说「退后」，并把复活方式交给她', () => {
+  const text = pending.renderAnchorRetirePrompt({
+    items: [{ id: 'rv-1', title: '等他给我开个口子', stage: 'soon', daysLeft: 3.2 }],
+    soon: 1, retired: 0,
+  });
+  assert(text.includes('退后'), '应说明会退后');
+  assert(text.includes('review_open'), '应给出复活方式');
+  assert(!/必须|立刻|马上/.test(text), '不该是命令口吻');
+});
+
+test('散记段和整理稿段能拼在一起，顺序是「先散记后整理稿」', () => {
+  const text = pending.renderPendingSelfPrompt(
+    [{ id: 'mem_1', gist: '一句话', daysLeft: 0.4 }],
+    { total: 1, anchors: { items: [{ id: 'rv-1', title: '某篇', stage: 'soon', daysLeft: 2 }], soon: 1, retired: 0 } },
+  );
+  const iMem = text.indexOf('在变模糊');
+  const iAnchor = text.indexOf('整理稿在退后');
+  assert(iMem >= 0 && iAnchor > iMem, `顺序不对（${iMem},${iAnchor}）`);
+});
+
+test('只有整理稿要提示时，也能单独摆出来', () => {
+  const text = pending.renderPendingSelfPrompt([], {
+    anchors: { items: [{ id: 'rv-1', title: '某篇', stage: 'retired', ageDays: 1 }], soon: 0, retired: 1 },
+  });
+  assert(text.includes('已经退后了'), '应能单独渲染整理稿那一段');
+});
+
+console.log('【接线】');
+const bridgeText = fs.readFileSync(path.join(root, 'src/bridge.js'), 'utf8');
+const spText = fs.readFileSync(path.join(root, 'src/bridge/stage-pending.js'), 'utf8');
+
+test('bridge 把整理稿清单传进 stage-pending（不只是 core 会算）', () => {
+  assert(/pendingAnchors:\s*\(\)\s*=>/.test(bridgeText), 'bridge 缺 pendingAnchors 注入');
+  assert(bridgeText.includes('reviewAnchor.pendingAnchorRetirements'), 'bridge 没调 core 的 pendingAnchorRetirements');
+});
+
+test('stage-pending 有 anchors-only 分支，且整理稿不受「攒够 3 件」的闸限制', () => {
+  assert(spText.includes('anchors-only'), '缺 anchors-only 分支');
+  assert(/pendingAnchors\s*=\s*\(\)\s*=>\s*null/.test(spText), '缺 pendingAnchors 默认值（不传时要零副作用）');
+  // 散记那侧的闸还在（别把整理稿的例外写成整段免闸）。
+  assert(spText.includes('below-min'), '散记的攒批闸不该被拆掉');
+});
+
+console.log(`\n${fails.length ? '❌' : '✅'} ${pass} 通过${fails.length ? ` / ${fails.length} 失败` : ''}`);
+if (fails.length) { for (const f of fails) console.log('   - ' + f); process.exit(1); }

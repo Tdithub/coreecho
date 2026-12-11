@@ -126,9 +126,10 @@ export function renderPendingAsk(items, { max = PENDING_MAX_PER_ROUND } = {}) {
  * 这条进她自己的提示词，把处置权交回她——想留用 keep_memory，想放用 letgo_memory，
  * 拿不准再自己开口问主人（她的会话本来就能发消息，不需要这里替她问）。
  */
-export function renderPendingSelfPrompt(items, { max = PENDING_MAX_PER_ROUND, total } = {}) {
+export function renderPendingSelfPrompt(items, { max = PENDING_MAX_PER_ROUND, total, anchors = null } = {}) {
   const all = Array.isArray(items) ? items : [];
-  if (!all.length) return '';
+  const anchorText = renderAnchorRetirePrompt(anchors);
+  if (!all.length) return anchorText;
   const list = all.slice(0, max);
   // [localpatch:stage-hold] 只摆前几条时，抬头要报「真实总数」而不是「摆了几条」，
   //   否则她会以为清单只有 5 件事（其余 4 件永远不会被提起）。
@@ -145,7 +146,42 @@ export function renderPendingSelfPrompt(items, { max = PENDING_MAX_PER_ROUND, to
     ...lines,
     '我要是还惦记着，就 keep_memory 把它按回上面；要是觉得已经过去了，letgo_memory 松一下手就行。真是拿不准，我再开口问一声。',
     ...(rest > 0 ? [`……另外还有 ${rest} 条沉得更深的，先不翻。`] : []),
+    ...(anchorText ? [anchorText] : []),
   ].join('\n');
+}
+
+/**
+ * [localpatch:anchor-retire] 2026-12-11 主人：「掉层提示，无论是现在零散的记忆还是锚点。」
+ *
+ * 散记（card record）沉下去会有上面那段提示，整理稿（anchor page）退后以前是**静默**的。
+ * 这里补上：快退后的（还 active、冷热已压到门槛附近）和刚退后的都摆出来。
+ * 复活方式是「打开一次」（review_open），打开即回温——所以这里不让她去改权重，只让她去看。
+ */
+export function renderAnchorRetirePrompt(anchors = null) {
+  const items = Array.isArray(anchors?.items) ? anchors.items : [];
+  if (!items.length) return '';
+  const soon = items.filter((i) => i.stage !== 'retired');
+  const retired = items.filter((i) => i.stage === 'retired');
+  const out = [];
+  const one = (it, i, kind) => {
+    const title = clip(it?.title, 24) || '（没标题）';
+    const tail = kind === 'retired'
+      ? `已经不进常驻注入了${Number.isFinite(Number(it?.ageDays)) ? `（${Math.max(0, Math.round(Number(it.ageDays) * 10) / 10)} 天前）` : ''}`
+      : `约 ${Math.max(0, Math.round(Number(it?.daysLeft ?? 0) * 10) / 10)} 天后退后`;
+    return `${i + 1}. ${title}（${it?.id ?? ''}，${tail}）`;
+  };
+  if (soon.length) {
+    const totalSoon = Number(anchors?.soon);
+    const head = Number.isFinite(totalSoon) && totalSoon > soon.length ? `【还有 ${totalSoon} 篇整理稿在退后】` : `【有 ${soon.length} 篇整理稿在退后】`;
+    out.push(`${head}它们退后就不在常驻注入里了，但不会删：`);
+    out.push(...soon.map((it, i) => one(it, i, 'soon')));
+  }
+  if (retired.length) {
+    out.push(`【${retired.length} 篇整理稿已经退后了】还在，只是不再天天摆在眼前：`);
+    out.push(...retired.map((it, i) => one(it, i, 'retired')));
+  }
+  out.push('想留住哪篇就 review_open 打开它一次——打开一次就回温；真觉得可以过去了，就让它退后。');
+  return out.join('\n');
 }
 
 /**
@@ -229,6 +265,8 @@ export function createStagePending(deps = {}) {
     reAskAfterMs = DAY_MS,
     // [localpatch:stage-prompt-gate] 提示词闸的旋钮（设计稿口径：攒够几件一起推，平时不注入）。
     promptGate = () => ({}),
+    // [localpatch:anchor-retire] 整理稿的「快退后/刚退后」（core 的 pendingAnchorRetirements 结果）。
+    pendingAnchors = () => null,
   } = deps;
   const file = path.join(String(stateDir || '.'), 'stage-pending.json');
   let cache = [];
@@ -424,8 +462,15 @@ export function createStagePending(deps = {}) {
   function promptBlock() {
     const list = cached();
     const picked = pickForPrompt(list);
-    if (!picked.items.length) return { text: '', reason: picked.reason, count: 0 };
-    const text = renderPendingSelfPrompt(picked.items, { total: picked.total });
+    // [localpatch:anchor-retire] 整理稿那侧不受「攒够 3 件」的闸：它只有「快退后/刚退后」两种状态，
+    //   次数天然稀疏，攒批反而会让提示落在退后之后（那时候就晚了）。
+    const anchors = (() => { try { return pendingAnchors() || null; } catch { return null; } })();
+    const anchorCount = Array.isArray(anchors?.items) ? anchors.items.length : 0;
+    if (!picked.items.length) {
+      const anchorText = anchorCount ? renderAnchorRetirePrompt(anchors) : '';
+      return { text: anchorText, reason: anchorText ? 'anchors-only' : picked.reason, count: 0 };
+    }
+    const text = renderPendingSelfPrompt(picked.items, { total: picked.total, anchors });
     if (!text) return { text: '', reason: 'render-empty', count: 0 };
     // [localpatch:stage-loop] 「念过」要**累加**，不是覆盖：覆盖的话下一批推完，
     //   上一批又变回「没念过」，循环就变成来回念同一批。

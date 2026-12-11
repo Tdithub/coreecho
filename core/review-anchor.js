@@ -15,7 +15,7 @@
 //
 // 纯函数零 IO：整理稿正文存在哪（jsonl / md / sqlite）由宿主决定，这里只给结构与判据。
 
-import { stageOf } from './memory-stage.js?rev=20261212-v24';
+import { stageOf } from './memory-stage.js?rev=20261212-v25';
 
 export const REVIEW_ANCHOR_VERSION = 1;
 
@@ -270,11 +270,79 @@ export function resolveReviewStage(page, { now = Date.now(), config = {} } = {})
 }
 
 /**
+ * [localpatch:anchor-retire] 2026-12-11 主人：「掉层提示，无论是现在零散的记忆还是锚点。」
+ *
+ * 整理稿也会退后：`archived` 不进常驻注入，只在检索里可达（不删、打开即复活）。
+ * 但以前这件事是**静默**发生的——零散记忆有「在变模糊」的提示，整理稿没有。
+ * 这里把两类都摆出来，交给她的提示词：
+ *   · soon     ：还 active，但冷热已经压到门槛附近（`activeMin * forecastRatio` 以下），按半衰期算还有几天；
+ *   · retired  ：刚退后不久（`justRetiredDays` 之内），告诉她「这篇已经不进常驻注入了，要就打开一次」。
+ *
+ * @returns {{items: Array, soon: number, retired: number, total: number}}
+ */
+export const ANCHOR_RETIRE_DEFAULTS = Object.freeze({
+  forecastRatio: 1.4,   // 冷热在门槛 1.4 倍以内 → 当「快退后了」提示
+  justRetiredDays: 3,   // 退后 3 天内还提一次（超过就不吵了）
+  maxItems: 5,
+});
+
+export function pendingAnchorRetirements(pages = [], { now = Date.now(), config = {}, maxItems, forecastRatio, justRetiredDays } = {}) {
+  const cfg = normalizeReviewConfig(config);
+  const d = ANCHOR_RETIRE_DEFAULTS;
+  const ratio = Number(forecastRatio) > 1 ? Number(forecastRatio) : d.forecastRatio;
+  const retiredDays = Number(justRetiredDays) >= 0 ? Number(justRetiredDays) : d.justRetiredDays;
+  const cap = Number(maxItems) >= 1 ? Math.floor(Number(maxItems)) : d.maxItems;
+  const floor = Number(cfg.activeMin) || 0.6;
+  const halfLife = Number(cfg.openDecayDays) || 60;
+  const items = [];
+  for (const page of Array.isArray(pages) ? pages : []) {
+    if (!page || typeof page !== 'object' || !page.id) continue;
+    const { stage, score } = resolveReviewStage(page, { now, config: cfg });
+    // 半衰期口径：score(t) = score · 0.5^(t / openDecayDays) → 掉到门槛要多少天
+    const daysLeft = score > 0 ? Math.max(0, halfLife * Math.log2(score / floor)) : 0;
+    // 「刚退后」的判据不能只看「最近打开过」：退后发生在计时钟走满 T 天的那一刻，
+    // 所以 retired 的定义是 age ∈ (T, T + justRetiredDays]——T 按这篇自己的基础权重算。
+    const memberCount = Array.isArray(page?.memberIds) ? page.memberIds.length : 0;
+    const base = (Number(cfg.reviewSchemaBase) || 1) + Math.log2(1 + memberCount) * (Number(cfg.reviewSchemaStep) || 0);
+    const opens = Math.max(0, Number(page?.openCount) || 0);
+    const boost = Math.min(Number(cfg.openBoostMax) || 2.5, 1 + (Number(cfg.openBoostStep) || 0.5) * Math.log2(1 + opens));
+    const retireDays = base * boost > floor ? halfLife * Math.log2((base * boost) / floor) : 0;
+    const clock = Number(page.lastOpenedAt) || Number(page.at) || 0;
+    const ageDays = clock > 0 ? Math.max(0, (now - clock) / 86_400_000) : 0;
+    const baseRow = {
+      id: String(page.id),
+      kind: 'anchor',
+      title: String(page.title || page.period || '').trim().slice(0, 24) || '（没标题）',
+      period: String(page.period || '').slice(0, 12),
+      score: Math.round(score * 1000) / 1000,
+      openCount: opens,
+    };
+    if (stage === 'active' && score < floor * ratio) {
+      items.push({ ...baseRow, stage: 'soon', daysLeft: Math.round(daysLeft * 10) / 10 });
+    } else if (stage === 'archived' && ageDays <= retireDays + retiredDays) {
+      // 刚跨过门槛不久（retiredDays 之内），还值得提一次；再往后的就不吵了。
+      items.push({ ...baseRow, stage: 'retired', daysLeft: 0, ageDays: Math.max(0, ageDays - retireDays) });
+    }
+  }
+  // 先「快退后的」（越快越前），再「刚退后的」（越新越前）
+  items.sort((a, b) => {
+    if (a.stage !== b.stage) return a.stage === 'soon' ? -1 : 1;
+    return a.stage === 'soon' ? a.daysLeft - b.daysLeft : a.ageDays - b.ageDays;
+  });
+  const picked = items.slice(0, cap);
+  return {
+    items: picked,
+    soon: items.filter((i) => i.stage === 'soon').length,
+    retired: items.filter((i) => i.stage === 'retired').length,
+    total: items.length,
+  };
+}
+
+/**
  * 记一次打开（纯函数，返回新 page；调用方负责落盘）。
  * 打开即复活：archived 的页只要被打开过，冷热立刻回升（因为计时钟刷新到 now）。
  * @returns {{ page: object, revived: boolean }}
- */
-export function recordReviewOpen(page, { now = Date.now() } = {}) {
+ */export function recordReviewOpen(page, { now = Date.now() } = {}) {
   const src = page && typeof page === 'object' ? { ...page } : {};
   const before = resolveReviewStage(src, { now });
   src.openCount = Math.max(0, Math.floor(Number(src.openCount) || 0)) + 1;
