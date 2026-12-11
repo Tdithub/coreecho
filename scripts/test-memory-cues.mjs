@@ -121,9 +121,10 @@ test('composeAnchorLines：记忆与整理稿各出一行，来源可分辨', as
 
 test('anchorDensityDigest：密度行可读，太多太少都报', async () => {
   const m = await import('../src/review-anchor.js');
+  // 2026-12-11 真机校准后：判据改为只限原文钩子 records ≤ 16；整理稿不占上限
   const few = m.anchorDensityDigest({ lines: ['· 12-09 一件'], chars: 12, used: { pages: 1, records: 0 }, omitted: 0 });
-  assert.match(few.line, /^\[anchors\] lines=1 chars=12/);
-  assert.equal(few.over, true, '只有 1 行 = 太少，要报（验收判据 10~40）');
+  assert.match(few.line, /^\[anchors\] lines=1 content=1/);
+  assert.equal(few.over, true, '只有 1 行 = 太少，要报');
   const many = m.anchorDensityDigest({
     lines: Array.from({ length: 60 }, (_, i) => `· 12-09 第${i}件`),
     chars: 900, used: { pages: 0, records: 60 }, omitted: 0,
@@ -133,7 +134,7 @@ test('anchorDensityDigest：密度行可读，太多太少都报', async () => {
     lines: Array.from({ length: 20 }, (_, i) => `· 12-09 第${i}件`),
     chars: 400, used: { pages: 5, records: 15 }, omitted: 3,
   });
-  assert.equal(good.over, false, '20 行在判据区间内');
+  assert.equal(good.over, false, 'records 15 ≤ 16，在判据区间内');
 });
 
 test('接线：钩子行进 review 档，且密度行会打日志', async () => {

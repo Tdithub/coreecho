@@ -13,7 +13,7 @@
  * 失败必须可见（AGENTS.md §1.7）：返回 `{ok:false, code, error, hint}` 并抛给模型，
  * 模型看得见「哪条没成、下一步该干什么」，而不是静默成功。
  */
-import { applyMemoryCardAction } from '../../coreecho/lib/memory-card.js?rev=20261212-v10';
+import { applyMemoryCardAction } from '../../coreecho/lib/memory-card.js?rev=20261212-v12';
 
 const KEEP_DESCRIPTION =
   '留住一条记忆：她不想让这件事变模糊时用。留着之后它不会再往下掉层，沉默计时归零；'

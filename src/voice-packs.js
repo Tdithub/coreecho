@@ -13,8 +13,8 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { wavDurationMs } from './voice-tts.js?rev=20261212-v10';
-import { stripCloudCredentials } from './voice-pack-secrets.js?rev=20261212-v10';
+import { wavDurationMs } from './voice-tts.js?rev=20261212-v12';
+import { stripCloudCredentials } from './voice-pack-secrets.js?rev=20261212-v12';
 import {
   IMPORT_CODES,
   ImportError,
@@ -27,7 +27,7 @@ import {
   validateConfigText,
   renameWithRetry,
   removeWithRetry,
-} from './voice-pack-import.js?rev=20261212-v10';
+} from './voice-pack-import.js?rev=20261212-v12';
 import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -320,7 +320,7 @@ async function fetchToLocal(cfg, id, src, destDir, onProgress = () => {}, { mirr
 //
 // 实现已抽到 voice-pack-secrets.js：安装、离线导入、测试共用同一份清洗规则；
 // 这里保留 re-export，旧调用方/测试不用改 import 路径。
-export { stripCloudCredentials } from './voice-pack-secrets.js?rev=20261212-v10';
+export { stripCloudCredentials } from './voice-pack-secrets.js?rev=20261212-v12';
 
 /**
  * 装完后的 `config.toml`：仓库只带 `config.example.toml` 时复制一份；
