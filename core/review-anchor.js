@@ -15,7 +15,7 @@
 //
 // 纯函数零 IO：整理稿正文存在哪（jsonl / md / sqlite）由宿主决定，这里只给结构与判据。
 
-import { stageOf } from './memory-stage.js?rev=20261212-v8';
+import { stageOf } from './memory-stage.js?rev=20261212-v9';
 
 export const REVIEW_ANCHOR_VERSION = 1;
 
@@ -678,14 +678,50 @@ export function composeAnchorLines({ pages = [], records = [], config = {}, now 
   items.sort((a, b) => (b.score - a.score) || (b.at - a.at));
   const lines = [];
   let chars = 0;
+  let omitted = 0;
   const used = { pages: 0, records: 0 };
   for (const it of items) {
-    if (chars + it.text.length + 1 > budget) break;
+    if (chars + it.text.length + 1 > budget) { omitted += 1; continue; }
     lines.push(it.text);
     chars += it.text.length + 1;
     used[it.source === 'page' ? 'pages' : 'records'] += 1;
   }
-  return { lines, chars, used };
+  return { lines, chars, used, omitted };
+}
+
+// [localpatch:anchor-density] 密度观测（2026-12-11）
+//
+// 记忆钩子上线后，唯一要回答的问题是：**40 条是不是太多**。
+// 没有数字只能凭感觉——所以每次注入记一行：多少条、分类计数、被预算挤掉几条。
+// 与 promptBudgetDigest / stageDigest 同一套口径：超阈值立刻打 + 平时采样。
+export const ANCHOR_ALERT = Object.freeze({
+  maxLines: 45,     // 超过就像「一墙标题」，看着累
+  minLines: 3,      // 低于这个说明密度不足（整理稿太少或 W 门槛太高）
+  maxChars: 1200,
+});
+
+/**
+ * @param {{lines:string[], chars:number, used:{pages:number,records:number}, omitted?:number}} result
+ * @returns {{line:string, violations:string[], over:boolean}}
+ */
+export function anchorDensityDigest(result, { alert = ANCHOR_ALERT } = {}) {
+  const cfg = { ...ANCHOR_ALERT, ...(alert && typeof alert === 'object' ? alert : {}) };
+  const lines = Array.isArray(result?.lines) ? result.lines.length : 0;
+  const chars = Number(result?.chars) || 0;
+  const pages = Number(result?.used?.pages) || 0;
+  const records = Number(result?.used?.records) || 0;
+  const omitted = Number(result?.omitted) || 0;
+  const violations = [];
+  if (lines > Number(cfg.maxLines)) violations.push(`lines ${lines}>${cfg.maxLines}（太多，像一墙标题）`);
+  if (lines > 0 && lines < Number(cfg.minLines)) violations.push(`lines ${lines}<${cfg.minLines}（密度不足）`);
+  if (chars > Number(cfg.maxChars)) violations.push(`chars ${chars}>${cfg.maxChars}`);
+  const over = violations.length > 0;
+  return {
+    line: `[anchors] lines=${lines} chars=${chars} pages=${pages} records=${records} omitted=${omitted}`
+      + `${over ? ` ⚠ ${violations.join(', ')}` : ''}`,
+    violations,
+    over,
+  };
 }
 
 export function reviewPagesToSchemas(pages = [], { config = {}, now = Date.now() } = {}) {

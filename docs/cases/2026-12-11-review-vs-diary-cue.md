@@ -176,3 +176,23 @@ composeAnchorLines({pages, records, maxChars})
 新：composeAnchorLines 是**合并版**，PC 端接它就能同时看到整理稿与记忆
 建议：先并行跑一段（旧的在 notes 段，新的在 review 档），对比密度与噪声后再收编
 ```
+
+### 密度观测（同日追加）
+
+```text
+composeAnchorLines 现在返回 omitted（被预算挤掉的条数），
+anchorDensityDigest 把它变成一行：
+
+[anchors] lines=31 chars=1199 pages=0 records=31 omitted=9
+[anchors] lines=1 chars=20 pages=0 records=1 omitted=0 ⚠ lines 1<3（密度不足）
+
+判据：
+  lines > 45  → 太多，像一墙标题（噪声）
+  lines < 3   → 太少，密度不足（整理稿太少或 W 门槛太高）
+  chars > 1200 → 超预算
+```
+
+这是唯一能回答「40 条是不是太多」的办法——
+不是凭感觉，而是跑几天看 lines 的分布。
+
+**接法**：与另外三个 digest 同一口径（超阈值立刻打 + 平时采样）。

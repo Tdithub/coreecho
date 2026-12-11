@@ -553,3 +553,30 @@ test('滋味口径一致：负面高唤醒=辣，负面低唤醒=苦', async () 
   assert.equal(bitter.flavor, '苦');
   assert.match(spicy.label, /冷·辣/);
 });
+
+// ── [localpatch:anchor-density] 密度观测：回答「40 条是不是太多」──
+test('密度观测：正常量级不报；太少/太多/超字数各自触发', async () => {
+  const m = await import('../src/review-anchor.js');
+  const now = T0;
+  const mk = (n) => Array.from({ length: n }, (_, i) => ({
+    id: `m${i}`, text: `第${i}条记忆内容`, weight: 3, stage: 'long',
+    platform: 'qq', conversationKey: 'private:1', createdAt: new Date(now - i * 3600_000).toISOString(),
+  }));
+  // 正常：31 条左右
+  const ok = m.composeAnchorLines({ pages: [], records: mk(31), now, maxChars: 1200 });
+  const d = m.anchorDensityDigest(ok);
+  assert.equal(d.over, false, '31 条不该报');
+  assert.match(d.line, /lines=31 /);
+  assert.match(d.line, /records=31/);
+  // 太少：密度不足
+  const few = m.composeAnchorLines({ pages: [], records: mk(1), now });
+  assert.ok(m.anchorDensityDigest(few).violations.some((v) => v.includes('密度不足')));
+  // 超上限：太多
+  const many = { lines: Array(60).fill('· x'), chars: 300, used: { pages: 0, records: 60 }, omitted: 0 };
+  assert.ok(m.anchorDensityDigest(many).violations.some((v) => v.includes('一墙标题')));
+  // 预算挤掉的条数可观测
+  const tight = m.composeAnchorLines({ pages: [], records: mk(60), now, maxChars: 400 });
+  const dt = m.anchorDensityDigest(tight);
+  assert.match(dt.line, /omitted=\d+/);
+  assert.ok(tight.omitted > 0, '被挤掉的要计数');
+});
