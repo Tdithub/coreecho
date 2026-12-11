@@ -9,7 +9,7 @@
 
 | # | 开关 | config.json 路径 | 现状 | 建议动作 |
 | --- | --- | --- | --- | --- |
-| 1 | **认知块（最优先）** | `memoryCard.cognition: { enabled: true }` | shadow（写了认知但不给她看） | **开**——终端通电的最后一口气 |
+| 1 | **认知块（最优先）** | `memoryCard.cognition: { enabled: true, shadow: false }` | shadow（写了认知但不给她看） | **开**——终端通电的最后一口气（只写 enabled 不够，见 §4a） |
 | 2 | 低信息闸 | `memoryCard: { minInfoChars: 8 }` | 默认 0（关） | **开**——已验证，拦「好/晚安」类 |
 | 3 | 预算 | `promptBudget: { enabled: true, totalChars: 14000 }` | 真机已开 | ✅ 已通电（PC 17:45 确认） |
 | 4 | 分层 | `memoryCard: { stage: { enabled: true } }` | 真机已开 | ✅ 已通电（ready 指标已在跑） |
@@ -24,8 +24,10 @@
 
 ```text
 config.json 加：
-  "memoryCard": { "cognition": { "enabled": true } }
-  （cognition 与 shadow 是两个键：shadow:true 是观察模式；enabled:true 是真注入。
+  "memoryCard": { "cognition": { "enabled": true, "shadow": false } }
+  （cognition 与 shadow 是两个键：shadow 默认 true 是观察模式；**必须显式写 shadow:false**，
+   只写 enabled 不会真注入——normalizeCognitionConfig 里 shadow = (raw.shadow !== false)，
+   详见 §4a 的验收，别让开关停在观察模式。）
 
 重启后她的提示词里应出现【认知】/【心里的倾向】块，形如：
   【心里的倾向】这回没浮上来旧事，你对眼前这个人还谈不上偏向……
@@ -67,6 +69,48 @@ config.json 加：
 [anchors] lines content        ← 密度（16 内）
 cognition-shadow.jsonl vs 真注入 ← 认知效果对比
 stats.skippedLowInfo           ← 低信息闸拦截量
+```
+
+### 4a 钥匙①（认知块）的验收
+
+```text
+配置写哪份：统一配置（桥接 readUnifiedMemorySettings 与插件宿主读的是同一份
+  $DSH_HOME/coreecho/config.json；真机就是 handoff ③ 那份，**不是仓库根的 config.json**——
+  promptBudget 踩过的同一坑）。
+开法：见 §二 更正——enabled:true 之外必须显式 shadow:false。
+
+开闸当天看三处：
+  ① 仓库 state/bridge.log（不是 plugin.log）出现
+     [cognition] 认知块 chars=N key=…
+     ——这行 10 分钟节流一条，空块也记「（本轮未出块）」；**chars>0 才算通电**。
+  ② cognition-shadow.jsonl（桥接 COREECHO_DIR = $DSH_HOME/coreecho/ 下）不再增长：
+     fire 模式只注入、不写影子，mtime 停在切换那天 = 开关真生效的反证。
+  ③ 她的唤醒提示词里出现【认知】/【心里的倾向】块（§二 的样例）。
+切换前先把 cognition-shadow.jsonl 备份一份：真注入后影子停写，
+  它就是「认知效果对比」唯一的基线（8MB 自动轮转成 .1，别等轮转后才想起抄）。
+
+一周后的对比就按 §二 的三条：趋近时语气、矛盾注解时的别扭、「像被指挥」。
+「像被指挥」→ 只改 "shadow": true 一键退回观察（§五），数据不动。
+```
+
+### 4b 钥匙②（低信息闸）的验收
+
+```text
+开关同样写统一配置那份："memoryCard": { "minInfoChars": 8 }。
+数字在**当前角色** memory/memory-card.json → stats.skippedLowInfo
+  （只记数、不存正文，与 skippedLowSalience 同口径）。
+
+拦的是「< 8 字 且 情绪弱」（正/负 < 0.3 且强度 < 0.6）：
+  情绪强的短句（「想你」两个字）照常入卡——验收时别把这条当漏拦。
+
+开闸当天：数字应从 0 开始涨。恒 0 且当天有日常聊天 → 闸没通，
+  先确认写的是统一配置那份文件（写错文件 = 安静地无效，无报错）。
+
+一周后读法（与 T9 行的 records/新增对照，同一份卡）：
+  · 恒 0            → 一直没通，回上面查配置
+  · 拦的比进的还多一倍以上 → 阈值过狠（群聊短句为主），试 6
+  · 拦截日增 ≪ 新增日增   → 正常，不动
+存量不指望闸——拦新增、存量靠衰减（§二 原口径）。
 ```
 
 ## 五、回滚
