@@ -7,7 +7,11 @@
 //   ② 节奏（[localpatch:stage-prompt-gate]）：设计稿口径是「攒够几件一起推，平时不注入」，
 //      不是每轮都摆同一批。攒够才摆 / 念过不再念 / 有新提议才再念 / 到窗口才重提。
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { bridgeHarness } from './audit-bridge-harness.mjs';
+import { createStagePending } from '../src/bridge/stage-pending.js';
 
 // 状态目录是 ROOT/state，harness 的 ROOT = temp（bridge.js 被拷到 temp/src）。
 const STATE = 'state/stage-pending.json';
@@ -123,21 +127,22 @@ test('新的刚进来不满 2 小时：压着不推', async () => {
   } finally { await h.close(); }
 });
 
-// ⑤ 到了重提窗口（默认 24h）：整批再摆一次，免得永远不提。
-test('到窗口：整批重提一次', async () => {
+// ⑤ 循环口径（2026-12-11 主人：「推完之后接着攒下一批，不用等 24 小时」）：
+//    这一批念过就永久记成念过，接着攒下一批；默认不再重提。
+test('念过就不重提：过了 24 小时也不摆（循环口径，不是一天一通告）', async () => {
   const h = await bridgeHarness({
     config: { ownerQQ: '10001' },
     files: {
       [STATE]: pendingState([item(1), item(2), item(3)], {
         injectedIds: ['mem_1', 'mem_2', 'mem_3'],
-        injectedAt: Date.now() - (DAY + 60_000),
+        injectedAt: Date.now() - (3 * DAY),
       }),
     },
   });
   try {
     h.setMode('reserved2');
     const prompt = String(h.buildWakePromptV2('group:456', 'message') || '');
-    assert.ok(prompt.includes('【有 3 件事在变模糊】'), '过了 24h 也没重提');
+    assert.ok(!prompt.includes('件事在变模糊'), '默认不该重提（resurfaceHours=0 才是循环口径）');
   } finally { await h.close(); }
 });
 
@@ -174,6 +179,83 @@ test('清单是坏 JSON：整段消失、提示词照常', async () => {
     assert.ok(!prompt.includes('件事在变模糊'), '坏文件也摆了抬头');
     assert.ok(prompt.includes('【唤醒】'), '坏文件不该影响唤醒提示词');
   } finally { await h.close(); }
+});
+
+// ⑨ 循环：推一批 → 接着攒下一批 → 再推。念过的不会回头。
+test('循环：推一批、接着攒、再推下一批（念过的不回头）', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stage-loop-'));
+  let clock = 1_700_000_000_000;
+  let pending = [1, 2, 3].map((n) => ({ id: `mem_${n}`, gist: `第${n}件小事`, daysLeft: 2 }));
+  const p = createStagePending({
+    fs, path, stateDir: dir,
+    readStageDemotions: () => ({ notices: [] }),
+    requestPending: async () => ({ ok: true, items: pending.map((x) => ({ ...x, to: 'quantum' })) }),
+    sendToQQ: async () => {},
+    applyAction: async () => ({ ok: true }),
+    ownerKey: () => 'private:10001',
+    backlogAllowed: () => true,
+    promptGate: () => ({}),
+    now: () => clock,
+    log: () => {},
+  });
+  try {
+    await p.refresh();
+    clock += 2 * 60 * 60 * 1000; // 静满 2 小时
+    const first = p.promptBlock();
+    assert.ok(first.text.includes('【有 3 件事在变模糊】'), first.text || first.reason);
+
+    // 下一批：先来 2 条新的 → 不够一批，攒着
+    pending = [...pending, { id: 'mem_4', gist: '第4件小事' }, { id: 'mem_5', gist: '第5件小事' }];
+    await p.refresh();
+    assert.equal(p.promptBlock().text, '', '新的才 2 条，该攒着');
+
+    // 再来 1 条 → 够 3 条，但刚进来 → 压着
+    pending = [...pending, { id: 'mem_6', gist: '第6件小事' }];
+    await p.refresh();
+    assert.equal(p.promptBlock().text, '', '刚进来不满 2h，该压着');
+
+    clock += 2 * 60 * 60 * 1000;
+    const second = p.promptBlock();
+    assert.ok(second.text.includes('【有 6 件事在变模糊】'), '第二批该推，抬头报全量 6：' + (second.text || second.reason));
+    assert.ok(second.text.includes('mem_4') && second.text.includes('mem_6'), '新的三条要摆出来');
+    assert.ok(!second.text.includes('mem_1'), '念过的别回头再念');
+    assert.equal(p.promptBlock().text, '', '这一批也念过了，接着静默等下一批');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ⑩ 只剩 1~2 条凑不满一批：等满 24h 兜底推一次（别让它们烂在清单里）。
+test('凑不满一批但等太久：兜底推（stale）', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stage-stale-'));
+  const clock = 1_700_000_000_000;
+  const pending = [{ id: 'mem_a', gist: '只来了这一件' }, { id: 'mem_b', gist: '还有这一件' }];
+  const p = createStagePending({
+    fs, path, stateDir: dir,
+    readStageDemotions: () => ({ notices: [] }),
+    requestPending: async () => ({ ok: true, items: pending.map((x) => ({ ...x, to: 'quantum' })) }),
+    sendToQQ: async () => {},
+    applyAction: async () => ({ ok: true }),
+    ownerKey: () => 'private:10001',
+    backlogAllowed: () => true,
+    promptGate: () => ({ staleMs: 24 * 60 * 60 * 1000 }),
+    now: () => clock,
+    log: () => {},
+  });
+  try {
+    await p.refresh();
+    assert.equal(p.promptBlock().text, '', '才 2 条、刚进来，先攒着');
+    // 把「第一次进清单」的时刻往前推 25 小时（模拟一直没凑够第三条）
+    const file = path.join(dir, 'stage-pending.json');
+    const st = JSON.parse(fs.readFileSync(file, 'utf8'));
+    st.seenAt = { mem_a: clock - 25 * 3600 * 1000, mem_b: clock - 25 * 3600 * 1000 };
+    fs.writeFileSync(file, JSON.stringify(st), 'utf8');
+    const out = p.promptBlock();
+    assert.ok(out.text.includes('【有 2 件事在变模糊】'), '等太久该兜底推：' + (out.text || out.reason));
+    assert.equal(out.reason, 'stale');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 let pass = 0;

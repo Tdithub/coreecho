@@ -13569,18 +13569,21 @@ const askWaiters = new Map(); // key -> { qq, at }
     ownerKey: () => `private:${purposeOwnerId()}`,
     backlogAllowed: () => currentMode === 'reserved2' && backgroundTasksAllowed(),
     // [localpatch:stage-prompt-gate] 攒批门槛：设计稿口径（攒够几件一起推、平时不注入）。
-    // 2026-12-11 主人改口径：3 条起、2 小时没有新的就推、一次最多 5 条（不要堆积太久）。
-    // 读不到配置就用模块默认（minItems=3 / maxShown=5 / hold=2h / 重提 24h）。
+    // 2026-12-11 主人定口径：3 条起、2 小时没有新的就推、一次最多 5 条；推完接着攒下一批
+    // （默认不重提；1~2 条凑不满一批的，等满 staleHours 单独推，别烂在清单里）。
     promptGate: () => {
       const sp = readUnifiedMemorySettings()?.memoryCard?.stagePending ?? {};
       const minItems = Number(sp.minItems);
       const maxShown = Number(sp.maxShown);
       const holdHours = Number(sp.holdHours);
+      const staleHours = Number(sp.staleHours);
       const resurfaceHours = Number(sp.resurfaceHours);
       return {
         minItems: Number.isFinite(minItems) && minItems > 0 ? minItems : undefined,
         maxShown: Number.isFinite(maxShown) && maxShown > 0 ? maxShown : undefined,
         holdMs: Number.isFinite(holdHours) && holdHours >= 0 ? holdHours * 3600000 : undefined,
+        staleMs: Number.isFinite(staleHours) && staleHours >= 0 ? staleHours * 3600000 : undefined,
+        // 0 / 不配 = 不重提（循环口径）；配成正数才按窗口重提。
         resurfaceAfterMs: Number.isFinite(resurfaceHours) && resurfaceHours > 0 ? resurfaceHours * 3600000 : undefined,
       };
     },

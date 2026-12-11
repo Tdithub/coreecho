@@ -344,17 +344,20 @@ export function createStagePending(deps = {}) {
   }
 
   // [localpatch:stage-prompt-gate] 设计稿口径：**攒够几件一起推，平时不注入**。
-  //   2026-12-11 主人改口径：「3 条够了、2 小时没有新的就推，不要堆积太久」——
-  //   于是从「够 3 条立刻摆」改成「够 3 条先压 2 小时，等新的攒进来；压满 5 条立刻推」。
-  //   ① 未念过的条数 < minItems（默认 3）：先攒着；
-  //   ② 未念过 ≥ minItems 且「最新一条进来」已过 holdMs（默认 2h）→ 摆（最多 maxShown 条）；
-  //   ③ 未念过 ≥ maxShown（默认 5）→ 不等了，立刻摆；
-  //   ④ 整批都念过了且没到重提窗口 → 不念（「问过就不再念」的等价物）；
-  //   ⑤ 到了重提窗口（默认 24h）→ 整批再摆一次。
+  //   2026-12-11 主人两次定口径：
+  //     「3 条够了、2 小时没有新的就推，不要堆积太久」
+  //     「推完之后接着攒下一批，不用等 24 小时，我上面提的就是一个循环」
+  //   所以这是一台循环机，不是一次性通告：
+  //   ① 未念过 ≥ maxShown（默认 5）→ 不等了，立刻推（full）；
+  //   ② 未念过 ≥ minItems（默认 3）且「最新一条进来」已过 holdMs（默认 2h）→ 推（held）；
+  //   ③ 未念过 1~2 条 → 先攒着（below-min）；但最早那条已经等过 staleMs（默认 24h）→ 单独推（stale）；
+  //   ④ 这一批念过就**永久**记成「念过」，接着攒下一批——默认不重提（resurfaceHours=0 才算窗口重提）；
+  //   ⑤ 全念过且没配重提窗口 → 静默（already-shown）。
   const DEFAULT_MIN_ITEMS = 3;
   const DEFAULT_MAX_SHOWN = PENDING_MAX_PER_ROUND;
   const DEFAULT_HOLD_MS = 2 * 60 * 60 * 1000;
-  const DEFAULT_RESURFACE_MS = 24 * 60 * 60 * 1000;
+  const DEFAULT_RESURFACE_MS = 0; // 0 = 不重提：推完这一批就接着攒下一批
+  const DEFAULT_STALE_MS = 24 * 60 * 60 * 1000; // 1~2 条凑不满一批时的兜底，别让它们烂着
   let injectedMemo = null;
 
   function injectedState() {
@@ -375,42 +378,65 @@ export function createStagePending(deps = {}) {
       minItems: pick(gate.minItems, DEFAULT_MIN_ITEMS),
       maxShown: pick(gate.maxShown, DEFAULT_MAX_SHOWN),
       holdMs: pick(gate.holdMs, DEFAULT_HOLD_MS, 0),
-      resurfaceAfterMs: pick(gate.resurfaceAfterMs, DEFAULT_RESURFACE_MS, 60_000),
+      // 默认**不重提**：推完这一批，念过的就永远不再念（主人的口径是「推完接着攒下一批」）。
+      // 想让它重提就把 resurfaceHours 配成正数。
+      resurfaceAfterMs: pick(gate.resurfaceAfterMs, DEFAULT_RESURFACE_MS, 0),
+      // 1~2 条凑不满一批时的兜底：别让它们烂在清单里（默认 24h 后单独推）。
+      staleMs: pick(gate.staleMs, DEFAULT_STALE_MS, 0),
     };
   }
 
   function pickForPrompt(items) {
-    const { minItems, maxShown, holdMs, resurfaceAfterMs } = gateConfig();
+    const { minItems, maxShown, holdMs, resurfaceAfterMs, staleMs } = gateConfig();
     const list = Array.isArray(items) ? items : [];
     const total = list.length;
     if (!total) return { items: [], reason: 'empty', total: 0 };
     const shown = new Set(injectedState().ids);
     const unshown = list.filter((it) => it && !shown.has(String(it.id ?? '')));
+    const seen = seenAtMap();
+    const seenOf = (it) => Number(seen[String(it?.id ?? '')]) || 0;
     if (unshown.length >= maxShown) return { items: unshown.slice(0, maxShown), reason: 'full', total };
     if (unshown.length >= minItems) {
       // 「2 小时没有新的」= 最新那条进清单的时刻起算，而不是最早那条。
-      const seen = seenAtMap();
-      const newest = unshown.reduce((max, it) => Math.max(max, Number(seen[String(it.id ?? '')]) || 0), 0);
+      const newest = unshown.reduce((max, it) => Math.max(max, seenOf(it)), 0);
       if (!newest || now() - newest >= holdMs) return { items: unshown.slice(0, maxShown), reason: 'held', total };
       return { items: [], reason: 'waiting-new', total };
     }
-    if (!unshown.length && now() - injectedState().at >= resurfaceAfterMs) {
-      return { items: list.slice(0, maxShown), reason: 'resurface', total };
+    if (!unshown.length) {
+      // 默认 resurfaceAfterMs = 0（关）：念过的不再念。配了正数才按窗口重提。
+      if (resurfaceAfterMs > 0 && now() - injectedState().at >= resurfaceAfterMs) {
+        return { items: list.slice(0, maxShown), reason: 'resurface', total };
+      }
+      return { items: [], reason: 'already-shown', total };
     }
-    return { items: [], reason: unshown.length ? 'below-min' : 'already-shown', total };
+    // 只剩 1~2 条（凑不满一批）：先攒着；但最早那条已经等太久，就别让它烂在这儿。
+    const oldest = unshown.reduce((min, it) => {
+      const at = seenOf(it);
+      return at && (min === 0 || at < min) ? at : min;
+    }, 0);
+    if (staleMs > 0 && oldest && now() - oldest >= staleMs) {
+      return { items: unshown.slice(0, maxShown), reason: 'stale', total };
+    }
+    return { items: [], reason: 'below-min', total };
   }
 
   /** 提示词用：过闸之后该不该摆、摆什么。返回 {text, reason, count}。 */
   function promptBlock() {
-    const picked = pickForPrompt(cached());
+    const list = cached();
+    const picked = pickForPrompt(list);
     if (!picked.items.length) return { text: '', reason: picked.reason, count: 0 };
     const text = renderPendingSelfPrompt(picked.items, { total: picked.total });
     if (!text) return { text: '', reason: 'render-empty', count: 0 };
-    injectedMemo = { ids: picked.items.map((it) => String(it.id ?? '')), at: now() };
+    // [localpatch:stage-loop] 「念过」要**累加**，不是覆盖：覆盖的话下一批推完，
+    //   上一批又变回「没念过」，循环就变成来回念同一批。
+    const present = new Set(list.map((it) => String(it?.id ?? '')));
+    const kept = injectedState().ids.filter((id) => present.has(String(id)));
+    const ids = [...new Set([...kept, ...picked.items.map((it) => String(it?.id ?? ''))])];
+    injectedMemo = { ids, at: now() };
     try {
       const st = readState();
       // 清单本身别被「这次只摆 5 条」裁掉：state.items 存全量，只有 injectedIds 记「念过哪几条」。
-      writeState({ ...st, items: cached(), injectedIds: injectedMemo.ids, injectedAt: injectedMemo.at });
+      writeState({ ...st, items: list, injectedIds: ids, injectedAt: injectedMemo.at });
     } catch { /* 记账失败不影响这次注入：下次会当成新提议再念一遍 */ }
     return { text, reason: picked.reason, count: picked.items.length, total: picked.total };
   }
