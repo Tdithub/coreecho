@@ -1,6 +1,6 @@
 {
-  "rev": "20261212-v7",
-  "at": "2026-12-11T05:10:52.944Z",
+  "rev": "20261212-v8",
+  "at": "2026-12-11T05:22:35.674Z",
   "files": [
     {
       "file": "core/affect.js",
@@ -12,7 +12,7 @@
     },
     {
       "file": "core/core-terminal.js",
-      "hash": "6a4e228776dfbbea"
+      "hash": "53e975edb7e85319"
     },
     {
       "file": "core/forgetting-curve.js",
@@ -20,7 +20,7 @@
     },
     {
       "file": "core/index.js",
-      "hash": "9049ef04bd1a8b41"
+      "hash": "129710f4d887946d"
     },
     {
       "file": "core/liking.js",
@@ -28,11 +28,11 @@
     },
     {
       "file": "core/memory-card.js",
-      "hash": "0917250d85660f01"
+      "hash": "5905342004e43f49"
     },
     {
       "file": "core/memory-consolidation.js",
-      "hash": "884df45ddd9dbcd1"
+      "hash": "68642ba25ff081ec"
     },
     {
       "file": "core/memory-find.js",
@@ -56,7 +56,7 @@
     },
     {
       "file": "core/mind-model.js",
-      "hash": "acdef70ac59df7d4"
+      "hash": "77b03088a919d4bb"
     },
     {
       "file": "core/mood-valence.js",
@@ -68,7 +68,7 @@
     },
     {
       "file": "core/predict-affect.js",
-      "hash": "f2f8af64e9f55594"
+      "hash": "24c7f91cf8e6a5b2"
     },
     {
       "file": "core/prompt-budget.js",
@@ -76,23 +76,23 @@
     },
     {
       "file": "core/recall-purpose.js",
-      "hash": "2dd4230f2409651d"
+      "hash": "5e9fa0203cb0ec60"
     },
     {
       "file": "core/recall-rerank.js",
-      "hash": "99693f48374bbe30"
+      "hash": "aeeb84e719d41164"
     },
     {
       "file": "core/recall-sampling.js",
-      "hash": "a71c4ca7552897ab"
+      "hash": "b4a19c8ae16ec762"
     },
     {
       "file": "core/review-anchor.js",
-      "hash": "f8e75b3f0968764a"
+      "hash": "5b1b5afe1ecd2a70"
     },
     {
       "file": "core/schema.js",
-      "hash": "527255a304513321"
+      "hash": "2ca5ad2a347005b7"
     },
     {
       "file": "core/self-memory.js",
@@ -140,7 +140,7 @@
     },
     {
       "file": "core/timeline.js",
-      "hash": "91c35c7cc214d92f"
+      "hash": "7756b79b10474d29"
     },
     {
       "file": "core/vector-memory.js",

@@ -15,7 +15,7 @@
 //
 // 纯函数零 IO：整理稿正文存在哪（jsonl / md / sqlite）由宿主决定，这里只给结构与判据。
 
-import { stageOf } from './memory-stage.js?rev=20261212-v7';
+import { stageOf } from './memory-stage.js?rev=20261212-v8';
 
 export const REVIEW_ANCHOR_VERSION = 1;
 
@@ -555,6 +555,137 @@ export function sessionCloseReviewCue({
       + '写得乱没关系，写一半也没关系，不用总结，也不用交代清楚。'
       + '（写进 review_write 就好）',
   };
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// [localpatch:memory-hooks] 记忆钩子：把「记忆」也变成可注入的一行索引（2026-12-11 用户拍板）
+//
+// 为什么：注入里的密度取决于**能看见多少条钩子**，不是塞多少字。
+//   原先只有整理稿能进锚点，而她一个多月只写了 2 篇 → 密度接近 0。
+//   现在每条够格的记忆也能出一行：`· 12-09 他说桥接是他自己的事（原文·苦·QQ私聊）`
+//   原文一个字都不进注入，要看再打开。
+//
+// 纪律（与「标题归她」不冲突）：
+//   · 记忆的钩子是**原文开头截取**，不是系统编的标题——注入里标 `原文`，
+//     整理稿标 `我写的`，两者来源一眼可分。
+//   · 权重不混用：记忆用 W 归一（W/10），整理稿用 reviewAnchorScore/2.5，
+//     各自归一到 0~1 再排序——否则整理稿会永远垫底或永远压顶。
+//   · 滋味同口径：复用 flavorOf + 时间衰减（45 天半程），不另写一套。
+// ══════════════════════════════════════════════════════════════════════════
+
+export const HOOK_DEFAULTS = Object.freeze({
+  maxHooks: 40,        // 最多 40 条钩子（受 review 档 1200 字预算共同约束）
+  hookChars: 24,       // 钩子取原文前 24 字
+  minWeight: 0.5,      // W 低于此不进索引（太轻的事不值得占一行）
+  includeStages: ['staging', 'long'],
+  sceneTag: true,      // 是否带场景标签
+});
+
+/** 记忆 → 场景标签（QQ私聊 / QQ群 / B站 / 桌宠 / 共用）。 */
+export function sceneLabelOf(record) {
+  const platform = String(record?.platform ?? '').trim();
+  const key = String(record?.conversationKey ?? '');
+  if (platform === 'bili') return 'B站';
+  if (platform === 'pet') return '桌宠';
+  if (platform === 'qq') return key.startsWith('group:') ? 'QQ群' : 'QQ私聊';
+  return '共用';
+}
+
+/** 单条记忆的滋味（与整理稿同口径，只是成员只有一个）。 */
+export function recordAffect(record, { now = Date.now(), config = {} } = {}) {
+  const cfg = normalizeReviewConfig(config);
+  const w = Math.max(0, Number(record?.weight) || 0);
+  const conf = record?.confidence === undefined || record?.confidence === null || record?.confidence === ''
+    ? 1 : clamp01(record.confidence);
+  const c = w * conf;
+  if (c <= 0) return null;
+  const vp = clamp01(record.eValencePos ?? record.vp);
+  const vn = clamp01(record.eValenceNeg ?? record.vn);
+  const intensity = clamp01(record.eIntensity ?? record.intensity ?? 0.5);
+  const rawWarmth = clamp11((c * (vp - vn) * intensity) / c);
+  const at = Number(record.at) || Date.parse(record.createdAt ?? '') || 0;
+  const decay = at > 0 ? Math.pow(0.5, Math.max(0, now - at) / 86_400_000 / cfg.affectDecayDays) : 1;
+  const warmth = Math.round(clamp11(rawWarmth * decay) * 100) / 100;
+  const arousal = clamp01(record.eArousal ?? record.arousal ?? intensity);
+  const flavor = flavorOf(rawWarmth, arousal);
+  const temp = warmth > 0.15 ? '暖' : warmth < -0.15 ? '冷' : '温';
+  return { warmth, flavor, label: `${temp}·${flavor}`, count: 1 };
+}
+
+/**
+ * 记忆 → 钩子列表（已按归一分数排序）。
+ * @param {Array} records 记忆卡记录
+ * @returns {Array<{id,hook,source:'record',score,weight,affect,scene,at}>}
+ */
+export function memoryHooks(records = [], { now = Date.now(), config = {}, ...opts } = {}) {
+  const o = { ...HOOK_DEFAULTS, ...(opts && typeof opts === 'object' ? opts : {}) };
+  const stages = new Set(Array.isArray(o.includeStages) ? o.includeStages : HOOK_DEFAULTS.includeStages);
+  const maxChars = Math.max(6, Math.floor(Number(o.hookChars) || HOOK_DEFAULTS.hookChars));
+  const out = [];
+  for (const rec of Array.isArray(records) ? records : []) {
+    if (!rec) continue;
+    const w = Math.max(0, Number(rec.weight) || 0);
+    if (w < Number(o.minWeight)) continue;
+    if (!stages.has(stageOf(rec))) continue;
+    const text = String(rec.text ?? rec.gist ?? '').replace(/\s+/g, ' ').trim();
+    if (!text) continue;
+    const hook = text.length > maxChars ? `${text.slice(0, maxChars - 1)}…` : text;
+    out.push({
+      id: String(rec.id ?? ''),
+      hook,
+      source: 'record',
+      score: Math.min(1, w / 10),          // W 归一到 0~1（与整理稿的 /2.5 对齐）
+      weight: w,
+      affect: recordAffect(rec, { now, config }),
+      scene: o.sceneTag ? sceneLabelOf(rec) : '',
+      at: Number(rec.at) || Date.parse(rec.createdAt ?? '') || 0,
+    });
+  }
+  out.sort((a, b) => (b.score - a.score) || (b.at - a.at));
+  return out.slice(0, Math.max(1, Math.floor(Number(o.maxHooks) || HOOK_DEFAULTS.maxHooks)));
+}
+
+/**
+ * 把「她写的整理稿」与「记忆钩子」合成注入行（2026-12-11 用户要的落地形态）。
+ * 格式：· 12-10 修电脑那晚（我写的·暖·甜）
+ *       · 12-09 他说桥接是他自己的事（原文·苦·QQ私聊）
+ * @returns {{ lines: string[], chars: number, used: {pages:number, records:number} }}
+ */
+export function composeAnchorLines({ pages = [], records = [], config = {}, now = Date.now(), maxChars = 1200 } = {}) {
+  const cfg = normalizeReviewConfig(config);
+  const budget = Math.max(120, Math.floor(Number(maxChars) || 1200));
+  const items = [];
+  for (const pg of Array.isArray(pages) ? pages : []) {
+    if (!pg || !String(pg.title ?? '').trim()) continue;
+    const st = reviewAnchorScore(pg, { config: cfg, now });
+    const at = Number(pg.createdAt ? Date.parse(pg.createdAt) : 0) || Number(pg.at) || 0;
+    const day = at > 0 ? new Date(at).toISOString().slice(5, 10) : '';
+    const affect = pg.affect && typeof pg.affect === 'object' ? pg.affect.label ?? '' : '';
+    items.push({
+      source: 'page', id: String(pg.id ?? ''), at,
+      score: Math.min(1, (Number(st?.score) || 0) / 2.5),
+      text: `· ${day ? `${day} ` : ''}${String(pg.title).trim().slice(0, 30)}（我写的${affect ? `·${affect}` : ''}）`,
+    });
+  }
+  for (const hk of memoryHooks(records, { now, config: cfg })) {
+    const day = hk.at > 0 ? new Date(hk.at).toISOString().slice(5, 10) : '';
+    const meta = ['原文', hk.affect?.label, hk.scene].filter(Boolean).join('·');
+    items.push({
+      source: 'record', id: hk.id, at: hk.at, score: hk.score,
+      text: `· ${day ? `${day} ` : ''}${hk.hook}（${meta}）`,
+    });
+  }
+  items.sort((a, b) => (b.score - a.score) || (b.at - a.at));
+  const lines = [];
+  let chars = 0;
+  const used = { pages: 0, records: 0 };
+  for (const it of items) {
+    if (chars + it.text.length + 1 > budget) break;
+    lines.push(it.text);
+    chars += it.text.length + 1;
+    used[it.source === 'page' ? 'pages' : 'records'] += 1;
+  }
+  return { lines, chars, used };
 }
 
 export function reviewPagesToSchemas(pages = [], { config = {}, now = Date.now() } = {}) {

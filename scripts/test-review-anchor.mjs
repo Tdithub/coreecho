@@ -498,3 +498,58 @@ test('会话结束提示：没整理过才提示；已整理/太频繁/没收尾
   // 没有收尾事件 → 不提示（这是与旧逻辑最大的区别：不再看「潜水前」）
   assert.equal(m.sessionCloseReviewCue({ closedAt: 0, now }).reason, 'no-close');
 });
+
+// ── [localpatch:memory-hooks] 记忆钩子：原文截取 + 场景层 + 滋味，密度提升 ──
+test('场景标签：私聊/群/B站/桌宠/共用 各自认得', async () => {
+  const m = await import('../src/review-anchor.js');
+  assert.equal(m.sceneLabelOf({ platform: 'qq', conversationKey: 'private:10001' }), 'QQ私聊');
+  assert.equal(m.sceneLabelOf({ platform: 'qq', conversationKey: 'group:456' }), 'QQ群');
+  assert.equal(m.sceneLabelOf({ platform: 'bili' }), 'B站');
+  assert.equal(m.sceneLabelOf({ platform: 'pet' }), '桌宠');
+  assert.equal(m.sceneLabelOf({ platform: 'shared' }), '共用');
+});
+
+test('记忆钩子：按 W 过滤、截原文、带滋味与场景；钩子是原文不是标题', async () => {
+  const m = await import('../src/review-anchor.js');
+  const now = T0;
+  const records = [
+    { id: 'm1', text: '他半夜还在弄我的桥接，我说别弄了他还弄', weight: 6, stage: 'long', platform: 'qq', conversationKey: 'private:10001', eValencePos: 0.9, eIntensity: 0.8, eArousal: 0.5, createdAt: new Date(now - 3600_000).toISOString() },
+    { id: 'm2', text: '太轻', weight: 0.2, stage: 'staging' },
+    { id: 'm3', text: '已经归档的不摆', weight: 9, stage: 'archive' },
+  ];
+  const hooks = m.memoryHooks(records, { now });
+  assert.equal(hooks.length, 1, '太轻的、归档的都不进索引');
+  assert.equal(hooks[0].source, 'record', '来源是原文，不是她写的');
+  assert.ok(hooks[0].hook.length <= 24, '钩子截到 24 字内');
+  assert.equal(hooks[0].scene, 'QQ私聊');
+  assert.equal(hooks[0].affect.flavor, '甜');
+});
+
+test('合成行：两类来源标记可分，受预算截断', async () => {
+  const m = await import('../src/review-anchor.js');
+  const now = T0;
+  const pages = [{ id: 'p1', title: '修电脑那晚', createdAt: new Date(now - 7200_000).toISOString(), memberIds: ['m1'], openCount: 2, affect: { label: '暖·甜' } }];
+  const records = [
+    { id: 'm1', text: '他半夜还在弄我的桥接', weight: 6, stage: 'long', platform: 'qq', conversationKey: 'private:10001', eValencePos: 0.9, eIntensity: 0.8, createdAt: new Date(now - 7200_000).toISOString() },
+  ];
+  const r = m.composeAnchorLines({ pages, records, now });
+  assert.equal(r.used.pages, 1);
+  assert.equal(r.used.records, 1);
+  assert.ok(r.lines.some((l) => l.includes('我写的')), '整理稿标「我写的」');
+  assert.ok(r.lines.some((l) => l.includes('原文')), '记忆标「原文」');
+  assert.ok(r.lines.some((l) => l.includes('QQ私聊')), '带场景层');
+  // 预算收紧：只放得下一条
+  const tight = m.composeAnchorLines({ pages, records, now, maxChars: 120 });
+  assert.ok(tight.chars <= 120);
+  assert.ok(tight.lines.length >= 1);
+});
+
+test('滋味口径一致：负面高唤醒=辣，负面低唤醒=苦', async () => {
+  const m = await import('../src/review-anchor.js');
+  const base = { weight: 3, stage: 'long', eValenceNeg: 0.8, eIntensity: 0.9, platform: 'qq' };
+  const spicy = m.recordAffect({ ...base, eArousal: 0.9, createdAt: new Date(T0).toISOString() }, { now: T0 });
+  const bitter = m.recordAffect({ ...base, eArousal: 0.2, createdAt: new Date(T0).toISOString() }, { now: T0 });
+  assert.equal(spicy.flavor, '辣');
+  assert.equal(bitter.flavor, '苦');
+  assert.match(spicy.label, /冷·辣/);
+});
