@@ -12,8 +12,8 @@
  * 每个工具返回 { ok, result?, error?, meta }；失败不抛（交给 Agent 循环读 error 继续）。
  */
 import path from 'node:path';
-import { safeFetch } from './safe-fetch.js?rev=20261211-v26';
-import { writeDiaryTool, readDiaryTool } from './diary.js?rev=20261211-v26';
+import { safeFetch } from './safe-fetch.js?rev=20261212-v4';
+import { writeDiaryTool, readDiaryTool } from './diary.js?rev=20261212-v4';
 
 export const AGENT_TOOLBOX_VERSION = 1;
 
@@ -46,9 +46,9 @@ export const TOOL_LIST = Object.freeze([
   // [localpatch:diary] 她的日记本（自我叙述）：写不写由她自己决定，系统只挂两支「笔」。
   { name: 'write_diary', level: 'write', category: 'generic', desc: '写日记（她决定写什么、写多少）', params: ['text', 'mood'] },
   { name: 'read_diary', level: 'read', category: 'generic', desc: '读自己的日记', params: ['limit', 'since', 'until'] },
-  // [localpatch:review-anchor] 睡前整理的两支笔（2026-12-09 用户设计：整理稿只以标题挂进记忆，
+  // [localpatch:review-anchor] 会话整理的两支笔（2026-12-09 用户设计：整理稿只以标题挂进记忆，
   // 正文按需打开）。参数只有她能自己决定的东西，系统不替她推断场景/人物。
-  { name: 'review_write', level: 'write', category: 'generic', desc: '写一篇睡前整理（只给标题进记忆，正文按需打开）', params: ['title', 'body', 'period'] },
+  { name: 'review_write', level: 'write', category: 'generic', desc: '写一篇会话整理（只给标题进记忆，正文按需打开）', params: ['title', 'body', 'period'] },
   { name: 'review_open', level: 'read', category: 'generic', desc: '打开自己写过的一篇整理稿看正文', params: ['title', 'offset', 'limit'] },
 ]);
 

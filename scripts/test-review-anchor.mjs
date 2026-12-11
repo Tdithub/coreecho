@@ -1,4 +1,4 @@
-// [localpatch:review-anchor] 睡前整理 + 锚点：只注入标题、正文按需展开、超量给合并建议。
+// [localpatch:review-anchor] 会话整理 + 锚点：只注入标题、正文按需展开、超量给合并建议。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -331,7 +331,7 @@ test('退后原因可观测：从没打开过 vs 打开过但冷了', async () =
   assert.equal(m.resolveReviewStage(wasHot, { now: T0 }).reason, 'cold-after-opens', '曾经热过又冷了，原因要能分开');
 });
 
-// ── [localpatch:review-pick] 睡前整理的候选清单：她挑，不是全写 ──
+// ── [localpatch:review-pick] 会话整理的候选清单：她挑，不是全写 ──
 test('候选清单：只摆今天的事，按 W 降序，归档/旧事不出现', async () => {
   const m = await import('../src/review-anchor.js');
   const H = 3_600_000;
@@ -476,4 +476,23 @@ test('候选配置：越界的值被夹住，不会摆出一百条', async () =>
   const def = m.normalizeReviewConfig({});
   assert.equal(def.candidateMaxItems, 5, '默认 5 条');
   assert.equal(def.enabled, false, '灰度纪律不变：默认关');
+});
+
+// ── [localpatch:review-cue] 会话整理 = 会话结束后（不是潜水前、不是钟点）──
+test('会话结束提示：没整理过才提示；已整理/太频繁/没收尾都不提示', async () => {
+  const m = await import('../src/review-anchor.js');
+  const now = T0;
+  // 刚收尾、这次会话还没整理 → 提示
+  const cue = m.sessionCloseReviewCue({ closedAt: now - 60_000, now });
+  assert.equal(cue.cue, true);
+  assert.equal(cue.reason, 'session-closed');
+  assert.match(cue.line, /用自己的话记一条/);
+  // 收尾之后已经整理过 → 不提示（避免同一段反复唠叨）
+  assert.equal(m.sessionCloseReviewCue({ closedAt: now - 60_000, lastReviewAt: now - 30_000, now }).reason, 'already-reviewed');
+  // 30 分钟内刚提示过 → 不提示
+  assert.equal(m.sessionCloseReviewCue({ closedAt: now - 60_000, lastCueAt: now - 5 * 60_000, now }).reason, 'too-soon');
+  // 一天提示够 6 次 → 停
+  assert.equal(m.sessionCloseReviewCue({ closedAt: now - 60_000, cuesToday: 6, now }).reason, 'daily-cap');
+  // 没有收尾事件 → 不提示（这是与旧逻辑最大的区别：不再看「潜水前」）
+  assert.equal(m.sessionCloseReviewCue({ closedAt: 0, now }).reason, 'no-close');
 });

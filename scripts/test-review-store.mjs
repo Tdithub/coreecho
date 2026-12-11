@@ -1,4 +1,4 @@
-// [localpatch:review-store] 睡前整理「宿主侧」：写/读/记打开 + 锚点块只给标题。
+// [localpatch:review-store] 会话整理「宿主侧」：写/读/记打开 + 锚点块只给标题。
 //
 // 这一层最容易出的不是崩溃，是**泄露**：正文里有暗号答案、「怕被换掉」这种只对自己说的话。
 // 所以这里第一个断言就是「锚点块里不许出现正文」，而不是「块里有几行」。
@@ -179,7 +179,7 @@ test('候选时机：与钟点无关，只看 preSleep（旧钟点键已废弃�
   assert.equal(legacy.reason, 'not-pre-sleep', '旧钟点键已废弃，不该复活窗口语义');
 });
 
-test('候选：今天已经写过一篇 → 不摆（睡前整理一晚一次）', () => {
+test('候选：今天已经写过一篇 → 不摆（会话整理一晚一次）', () => {
   const { store } = tmpStore();
   store.write({ title: '昨晚的事', body: 'x'.repeat(30) }, { now: NIGHT });
   const out = store.candidates({ records: RECORDS, config: { enabled: true }, now: NIGHT + 60_000, preSleep: true });

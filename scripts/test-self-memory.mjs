@@ -111,3 +111,19 @@ test('注入只给最近 N 天且受预算：新的在前，超出记 omitted', 
   // 空输入
   assert.equal(m.renderDiaryDigest([]).text, '');
 });
+
+// ── [localpatch:diary-cue] 日记一天一篇：昨天没写才提示，一天只提一次 ──
+test('跨天提示：昨天没写 → 提示补写；写了就不提；同一天只提一次', async () => {
+  const m = await import('../src/self-memory.js');
+  const now = Date.parse('2026-12-11T12:00:00+08:00');
+  const miss = m.dayRolloverDiaryCue({ now, entries: [] });
+  assert.equal(miss.cue, true);
+  assert.equal(miss.day, '2026-12-10', '补的是昨天那篇');
+  assert.match(miss.line, /一天一篇/);
+  // 昨天写了 → 不提
+  assert.equal(m.dayRolloverDiaryCue({ now, entries: [{ at: '2026-12-10T20:00:00+08:00', text: '记了' }] }).reason, 'all-written');
+  // 今天已经提过一次 → 不再提（避免每轮刷）
+  assert.equal(m.dayRolloverDiaryCue({ now, entries: [], lastCueAt: now - 3_600_000 }).reason, 'already-cued-today');
+  // 昨天提过、今天可以再提
+  assert.equal(m.dayRolloverDiaryCue({ now, entries: [], lastCueAt: now - 26 * 3_600_000 }).cue, true);
+});

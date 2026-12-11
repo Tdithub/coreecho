@@ -105,7 +105,7 @@ _本机能跑、Windows 或另一端不能跑_
 - #148 · pwsh 脚本里「易败捕获」后面紧跟破坏性恢复 = 一把没抓住就把改动甩了（2026-12-01）
 - #158 · 仓库搬家后，`~/.dsh/surfcore` 里的脚本还在找旧路径：每晚 22:30 静默失败，直到「永远记住」报 `MODULE_NOT_FOUND`（2026-12-07）
 
-### 模块实例 / 缓存 / 热重载（36 条）
+### 模块实例 / 缓存 / 热重载（34 条）
 
 _代码改了但进程里跑的还是旧实例_
 
@@ -143,10 +143,8 @@ _代码改了但进程里跑的还是旧实例_
 - #163 rev 冲突：能自动消解，但只该消解「仅差 rev 号」的那些（2026-12-09）
 - #165 仓库改了插件 ≠ 进程里生效；但同步之后**不用重启**（2026-12-10）
 - #166 全局注入段必须 `interpolate: false`，`text` 要写成函数（2026-12-10）
-- #175 写死的时间戳会在零点跳红：候选的 since 只认「今天 00:00 之后」（2026-12-11）
-- #178 中间层漏一个字段 = 观测永远「关闭」：`[stage] disabled` 骗了三天（2026-12-11）
 
-### 测试自身不可靠（时间依赖 / 断言过时 / 夹具缺数据）（24 条）
+### 测试自身不可靠（时间依赖 / 断言过时 / 夹具缺数据）（23 条）
 
 _红的不一定是坏的，绿的不一定是好的_
 
@@ -173,9 +171,8 @@ _红的不一定是坏的，绿的不一定是好的_
 - #162 审计要分两档：core 快档默认、全量慢档按需（2026-12-09）
 - #171 接线点落在「一条分支」里，等于落空：真机永远不走那条路（2026-12-10）
 - #174 顶层 helper 够不着闭包里的对象，而 `catch { return '' }` 让它一声不响（2026-12-10）
-- #179 「只算本进程活着时发生的事」把假时钟夹具一起挡了（2026-12-11）
 
-### 契约漂移（名字 / 文档 / 登记与事实不符）（9 条）
+### 契约漂移（名字 / 文档 / 登记与事实不符）（8 条）
 
 _名字说的一回事，代码做的是另一回事_
 
@@ -187,9 +184,8 @@ _名字说的一回事，代码做的是另一回事_
 - #144（2026-12-01）「哪些钉子会红」的预判清单不可信：判断必须拿主检出实测对拍；墓碑钉同样会咬自己的注释
 - #150 · `git fsck` 报 `missing tree`：别急着重拉全量，用 Trees API 重建那个 tree（2026-12-05）
 - #152 · 注释里写 `eValence*/eIntensity`：`*/` 提前闭合块注释，整个 core 模块加载失败（2026-12-06）
-- #176 JSON 里写注释 = 当场把配置文件写坏（2026-12-11）
 
-### 能力未接 / UI 未接（39 条）
+### 能力未接 / UI 未接（38 条）
 
 _功能写好了，但没人调、或界面里根本进不去_
 
@@ -231,7 +227,6 @@ _功能写好了，但没人调、或界面里根本进不去_
 - #134（2026-11-30）产物中文被转成 `\uXXXX`：文本钉必须先 unescape，否则改读取目标也照样假红
 - #164 「工具已注册」不等于「她能调」：QQ 执行期白名单没跟着加（2026-12-10）
 - #169 「判据做完了」不等于「有数据」：三个 digest 都在 core，没人调就是零行（2026-12-10）
-- #177 工具注册要 `ctx.get('tools').register()`，摸 `ctx.registerTool` 会静默注册失败（2026-12-11）
 
 ### 其它（未归类）（3 条）
 
@@ -5365,7 +5360,7 @@ union 适用于纯追加型文件，不适用于「同一行只该有一个版�
 
 ## #164 「工具已注册」不等于「她能调」：QQ 执行期白名单没跟着加（2026-12-10）
 
-**现象**：睡前整理的两支笔 12-09 就注册了，`plugin.log` 也打了「[review] 已注册 review_write /
+**现象**：会话整理的两支笔 12-09 就注册了，`plugin.log` 也打了「[review] 已注册 review_write /
 review_open」，用户 12-10 却报「还是用不了，据说不在白名单里」。真机上她拿到的是：
 
 ```text
@@ -5684,119 +5679,3 @@ jsonl 里的行自带 `kind`——**兜底路径通、主路径死**，看起来
 - 现象是「日志说做了、结果里没有」时，第一怀疑对象是**作用域/导入**，不是数据。
 
 **代价**：22:58 重启到 23:11 这一轮，她的提示词里一直缺这一段，而所有绿的都是真的绿。
-
----
-
-## #175 写死的时间戳会在零点跳红：候选的 since 只认「今天 00:00 之后」（2026-12-11）
-
-**症状**：23:19 全绿，00:07 同一份代码 `test-review-inject` 两条例假红（「睡前那一刻应摆出候选」），
-而代码一个字没改。
-
-**根因**：fixture 里 `memory-card.json` 那条记录写死 `createdAt: '2026-12-09T22:00:00.000Z'`。
-候选清单按 `since = 今天本地 00:00` 过滤（`core/review-anchor.js:557` 的 `reviewCandidates`，
-`if (from > 0 && at && at < from) continue`）——23:19 时那条落在「今天」里，过了零点就不再是今天，
-于是候选空、块不出现。页 fixture 写死 12-08 同理（store 用"今天已写过"判 already-done）。
-
-**规矩**：
-- 任何进 fixture 的时间戳都用**相对 now** 算（`hoursAgo(36)` / `Date.now() - 6*60_000`），
-  不写死日历时间；写死的那天看起来绿，只是还没到零点。
-- 断言依赖"今天/昨天/多久以前"这类口径时，测试必须自带"造时间"的能力（`now` 注入或相对时间戳），
-  不要在 fixture 里表达日历事实。
-- 别把「零点之后突然红」当成回归——先看断言里有没有今天/昨天；本次修法是两条 fixture 都改成相对时间。
-
-
-## #176 JSON 里写注释 = 当场把配置文件写坏（2026-12-11）
-
-**症状**：`JSON.parse(fs.readFileSync('config.json'))` 抛
-`SyntaxError: Expected double-quoted property name in JSON at position 337`，
-桥接重启后读不到任何配置（它是启动时一次性 `padConfig` 出来的，坏文件等于全默认）。
-
-**根因**：给 `config.json` 插 `promptBudget` 时，顺手把中文说明写成了 `//` 注释行。
-JSON 标准不支持注释，文件当场非法；而我是"先落盘、再 parse"的顺序，落盘那一刻已经坏了，
-只是下一行才报出来。
-
-**规矩**：
-- `config.json` 只放数据。说明写进 `docs/ARCHITECTURE-DELTA-TOKEN.md` 的旋钮表；
-  非要在文件里留话，就用真字段 `"_note": "..."`。
-- 改配置一律"内存里改 → `JSON.parse` 自检 → 再落盘"；落盘后**立刻**再 parse 一次。
-- 落盘前备份 `config.json.bak`，坏掉时一条命令能回滚——这次没有备份，只能靠逐行摘注释救回来。
-
-## #177 工具注册要 `ctx.get('tools').register()`，摸 `ctx.registerTool` 会静默注册失败（2026-12-11）
-
-**症状**：插件日志里同一句反复出现 7 次（最新 2026-12-10T15:46:15.730Z）——
-`[memory-correction] 注册失败： cannot get property "registerTool" without inject`。
-`correct_memory` / `recall_correction` 两支笔**从来没注册上**，验收里「第四支笔」一直是空的，
-而日志只在启动时打一行，跑一天也发现不了。
-
-**根因**：宿主给插件的是 Cordis 容器代理，没在 `inject` 里声明的属性**读写都抛**。
-`const register = ctx?.registerTool ?? ctx?.register;` 这一行不是"取不到返回 undefined"，
-而是当场抛错，被外面 try 吞成一行日志。对照组 `plugins/coreecho-plus/host/memory-agency.js`
-用的是正确契约：`const tools = ctx.get('tools')` + `tools.register(def)`。
-
-**规矩**：
-- 插件里注册工具只写 `const tools = ctx?.get?.('tools')`；拿不到就**明确记一行**「未找到 tools 服务，未注册」再返回，别静默成功。
-- **声明 `output: { schema: {}, render }`**——换了正确契约之后仍会撞第二条规矩：
-  `[memory-correction] 注册失败： tool "correct_memory" must declare output { schema, render, presentationMeta? }`（2026-12-11 重启后真机抓到）。
-  `tools.register` 强制要渲染器，漏了整条抛；照 `memory-agency.js` 的 `function render(_args, value) { return [{ type:'text', text }] }` 抄。
-- 写测试的假宿主也要按同一契约：`get: (name) => name === 'tools' ? { register } : undefined`，
-  **而且要在假 `register` 里断言 `def.output.render` 是函数**——假宿主太宽松，测试会一路绿、真机一路红（这次就是连踩两下）。
-- 「注册成功 ≠ 能用」是两件事（#164 是白名单那一半）：`[xxx] 已注册` 和 `denied-watch` 都要看。
-
-**顺带**：诊断这类"日志说没跑"时，先分清**哪份配置**——桥接读仓库根 `config.json`，
-插件宿主读 `~/.dsh/coreecho/config.json`（本机是指向 `~/.dsh/surfcore` 的 junction）。
-两份都改过之后仍报 disabled，就是进程里跑的还是旧模块（#165）。
-
-## #178 中间层漏一个字段 = 观测永远「关闭」：`[stage] disabled` 骗了三天（2026-12-11）
-
-**症状**：A 阶段点火时真机日志每 20 分钟一行
-`[stage] disabled（stage.enabled 不是 true，分层没在跑）`——但 `~/.dsh/coreecho/config.json`
-里 `memoryCard.stage.enabled` 早就是 `true`（12-09 就开着），core 也确实在升降（
-`memory/stage-demotions.json` 里 staging 1252 / long 79 一直在动）。
-
-**根因**：core 的 `maintainMemoryCard` 返回对象里有 `stage`（含 `enabled:true`），
-但插件壳 `plugins/coreecho/lib/memory-card.js` 的 `runMemoryCardMaintenance` 最后那个
-`return { ok, changed, addedBili, …, card }` **漏了 `stage`**。于是计时器那侧
-`stageDigest(result.stage)` 拿到 `undefined`，而 `stageDigest` 对 `undefined` 的第一条就是
-`st.enabled !== true → 'disabled'`——「字段没传出来」被渲染成了「开关没开」。
-
-**抓法**：在真机上直接跑一次维护，把返回值打出来对比：
-`await runMemoryCardMaintenance({config: memoryCardConfig()})` → `r.stage === undefined`，
-而同一份 config 手工喂 `refreshMemoryStages` 却得到 `enabled:true`。差值就在中间那一层。
-
-**规矩**：
-- 任何「core 算完 → 插件壳再包一层」的返回值，**新字段要在壳里显式列出来**；
-  别指望 `...result` 兜底（这次就是手写对象）。
-- 观测行打印「disabled/0」时，先确认是**真的关着**还是**字段没到**：两者在这行日志里长得一模一样。
-- 回归钉子：`scripts/test-memory-stage.mjs` 末尾的用例直接断言
-  `runMemoryCardMaintenance` 返回对象必须带 `stage: result.stage` / `stageNotices`。
-
-**教训**：三层（core → 插件壳 → 计时器）传字段，最容易丢的永远是中间那层，
-而它丢得**不报错**——最后表现成「配置没生效」，把排查引到配置和进程重启上（#165），白绕一大圈。
-
-## #179 「只算本进程活着时发生的事」把假时钟夹具一起挡了（2026-12-11）
-
-**现象**：给 T7 加了「历史收尾不补记」的守卫（if (closedAt < PROCESS_STARTED_AT) return null;）之后，
-真机日志干净了，但 scripts/test-digest-wiring.mjs 的三条 T7 用例开始挂
-（estLineForV2 返回 null，断言 ssert.ok(out) 失败），而这三条用例**之前是绿的**。
-
-**根因**：夹具用固定假时钟（`const NOW = 1_700_000_000_000`，2023 年），
-PROCESS_STARTED_AT 是模块加载时的真实时间（2026）。于是每一条夹具里的收尾都被判成「历史收尾」。
-守卫本身没错——错的是它只比了一个时钟：**收尾时刻**，没看**这次判定用的「现在」**。
-
-**修法**：两个条件同时成立才算历史收尾：
-
-``js
-if (closedAt < PROCESS_STARTED_AT && Number(now) >= PROCESS_STARTED_AT) return null;
-``
-
-真机路径 
-ow 一定是当前时间 → 停机期的旧收尾照样跳过；
-夹具传 2023 的 
-ow → 不跳过，判据照测。
-
-**教训（时间依赖测试的老坑，换个马甲又来了）**：
-- 任何「和进程启动时间比」的守卫，都要问一句**「测试拿什么时钟进来」**；只要有一个入口能注入时钟，
-  就必须让守卫同时看那个入口的值，否则守卫会静默把被测路径整条关掉（这次是 3 条用例一起变哑）。
-- 这类失败最容易被误读成「守卫写错了」而回滚守卫——真正的错是**守卫与夹具共用了一个不该共用的参照**。
-- 反过来说：夹具改用真实时钟也不行（会变成「跑得快就过、跑得慢就挂」）。判据要的是**两个时钟的关系**，
-  所以守卫里必须把两个都写出来。

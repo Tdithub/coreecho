@@ -1,5 +1,5 @@
 /**
- * plugins/coreecho-plus/host/review.js — 睡前整理的两支笔（review_write / review_open）
+ * plugins/coreecho-plus/host/review.js — 会话整理的两支笔（review_write / review_open）
  *
  * 设计（docs/cases/2026-12-09-review-anchor.md，用户原话：「让她睡前可以给自己整理记忆……
  * 这段记忆是以锚点出现在记忆系统里，只有一个标题，类似超链接打开才能看到上下文。」）：
@@ -12,13 +12,13 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { runTool } from '../../../src/agent-toolbox.js?rev=20261211-v26';
-import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261211-v26';
-import { createReviewStore } from '../../../src/bridge/review-store.js?rev=20261211-v26';
-import { reviewAnchor } from '../../../core/index.js?rev=20261211-v26';
+import { runTool } from '../../../src/agent-toolbox.js?rev=20261212-v4';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261212-v4';
+import { createReviewStore } from '../../../src/bridge/review-store.js?rev=20261212-v4';
+import { reviewAnchor } from '../../../core/index.js?rev=20261212-v4';
 
 const WRITE_DESCRIPTION =
-  '睡前整理：把这一天（或这几天）的事写成一篇你自己的叙述，只用一个标题挂进记忆，'
+  '会话整理：把这一天（或这几天）的事写成一篇你自己的叙述，只用一个标题挂进记忆，'
   + '正文随时能打开看。挑你真心觉得值得留的写；没挑中的原文照样在，不会因为没整理就消失。'
   + '今天一件都不值得留，那就别写。';
 
@@ -62,7 +62,7 @@ function render(_args, value) {
 }
 
 /**
- * 注册睡前整理的两支笔。
+ * 注册会话整理的两支笔。
  * @param {object} ctx  coreecho 插件 ctx（apply 传入）
  * @param {object} opts { enabled: boolean, log: (msg) => void, dir?: string }
  * @returns {() => void} 同步 disposer
@@ -71,7 +71,7 @@ export function registerReview(ctx, { enabled, log, dir: dirOverride } = {}) {
   if (enabled !== true) return () => {};
   const tools = ctx?.get?.('tools');
   if (!tools) {
-    log?.('[review] 未找到 tools 服务，睡前整理两支笔未注册');
+    log?.('[review] 未找到 tools 服务，会话整理两支笔未注册');
     return () => {};
   }
 

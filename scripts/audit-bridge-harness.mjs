@@ -107,7 +107,7 @@ import { renderDiaryDigest } from '../src/self-memory.js';
 // 它住在 coreecho-plus/host，桥接是跨插件 import；harness 剥掉 import 后不注入 → ReferenceError
 // 被那层 try/catch 吞成空串，golden 里两段计数恒 0（看着绿，其实那段从没渲染过）。
 import * as notesModule from '../plugins/coreecho-plus/host/notes.js?rev=20261211-v14';
-// [localpatch:review-wake] 睡前整理（锚点 + 候选）与注入预算这两块也是 bridge.js 顶层 import，
+// [localpatch:review-wake] 会话整理（锚点 + 候选）与注入预算这两块也是 bridge.js 顶层 import，
 // harness 会整段剥掉 import，漏注入就是 ReferenceError —— 而 reviewPromptBlock 把异常 catch
 // 成一行日志（"[review] 锚点块跳过：createReviewStore is not defined"）就继续跑了，
 // 提示词里静默少一段，测试看不出来。2026-12-10 实测踩到，一并补齐。

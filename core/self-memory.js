@@ -112,6 +112,48 @@ export function dayKeyOf(ts = Date.now()) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
+export const DIARY_CUE = Object.freeze({
+  minGapHours: 6,   // 同一天最多提醒一次（跨天后的第一次才提）
+  lookbackDays: 1,  // 只补「昨天」那一篇，不翻旧账
+});
+
+/**
+ * [localpatch:diary-cue] 跨天 → 该不该提示她补写昨天那篇日记。
+ *
+ * 为什么要有：日记定位是「每天一篇的档案」，但没有任何机制提醒她——
+ * 真机跑了一个多月只有 2 篇，说明「没人叫她写」就等于「不会写」。
+ *
+ * 与会话整理的区别（别混）：
+ *   日记      按**天**：昨天有没有一篇（事实层，补漏）
+ *   会话整理  按**会话结束**：这段聊完有没有写（理解层，即时）
+ * @param {{now, entries, lastCueAt, config}} t
+ * @returns {{cue:boolean, reason:string, day:string, line:string}}
+ */
+export function dayRolloverDiaryCue({ now = Date.now(), entries = [], lastCueAt = 0, config = {} } = {}) {
+  const cfg = { ...DIARY_CUE, ...(config && typeof config === 'object' ? config : {}) };
+  const at = Number(now) || Date.now();
+  const days = groupDiaryByDay(entries);
+  const written = new Set(days.map((d) => d.day));
+  const lookback = Math.max(1, Math.floor(Number(cfg.lookbackDays) || 1));
+  for (let i = 1; i <= lookback; i += 1) {
+    const day = dayKeyOf(at - i * 86_400_000);
+    if (written.has(day)) continue;
+    // 同一天内只提醒一次（按 lastCueAt 所在日历日判）
+    if (dayKeyOf(Number(lastCueAt) || 0) === dayKeyOf(at) && Number(lastCueAt) > 0) {
+      return { cue: false, reason: 'already-cued-today', day, line: '' };
+    }
+    return {
+      cue: true,
+      reason: 'missing-day',
+      day,
+      line: `【${day} 那天还没记】日记是一天一篇的。不用写长，`
+        + '记那天真的发生了什么就行：谁说了什么、我做了什么、后来怎么样了。'
+        + '心情可以带一句，但别只有心情。',
+    };
+  }
+  return { cue: false, reason: 'all-written', day: '', line: '' };
+}
+
 /**
  * 把日记条目按「天」归拢成档案：一天一篇。
  * @param {Array<{at,text,mood?,tags?}>} entries

@@ -62,7 +62,7 @@ export function registerOptionalTools({
     pluginLog('[diary] 注册失败：', String(error?.message ?? error));
   }
 
-  // [localpatch:review-anchor] 睡前整理的两支笔（review_write / review_open）。
+  // [localpatch:review-anchor] 会话整理的两支笔（review_write / review_open）。
   // 默认关（灰度纪律）：开关是 config.json 的 review.enabled === true，
   // 夜里那轮的候选清单由唤醒侧摆出，这里只给她「写」和「打开」两个动作。
   try {

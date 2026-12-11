@@ -101,6 +101,8 @@ const FLAT_EXPORTS = {
     'DEFAULT_STAGE_CONFIG', 'MEMORY_STAGES',
     // [localpatch:stage-pending-query] 3e 触发侧跨 tick 查询挂起提议（不结算，只读清单）。
     'pendingDemotions',
+    // [localpatch:stage-observability] T9 观测出口：promoted/demoted 一行摘要
+    'stageDigest',
   ],
   'inbox-lock': ['inboxGenerations', 'inboxLockPath', 'withLock'],
   'safe-text': ['sliceHead', 'wellFormed'],

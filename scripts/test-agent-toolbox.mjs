@@ -18,7 +18,7 @@ function memFs(initial = {}) {
   return { store, fsMod };
 }
 
-test('工具集共 17 个（13 通用 + 2 日记 + 2 睡前整理），覆盖文件/终端/网络/JSON/子任务/定时/日记/整理', () => {
+test('工具集共 17 个（13 通用 + 2 日记 + 2 会话整理），覆盖文件/终端/网络/JSON/子任务/定时/日记/整理', () => {
   assert.equal(TOOL_LIST.length, 17);
   assert.deepEqual(TOOL_NAMES, ['read_file', 'write_file', 'edit_file', 'append_file', 'list_dir', 'grep_file', 'run_command', 'web_fetch', 'http_request', 'parse_json', 'write_json', 'call_llm', 'schedule', 'write_diary', 'read_diary', 'review_write', 'review_open']);
 });

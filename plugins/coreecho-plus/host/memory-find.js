@@ -10,15 +10,15 @@
  *   本文件                 去哪儿翻、翻到什么形状的文档                  ← 只做取材
  *
  * 取材范围（都在她自己的记忆目录里，零外部请求）：
- *   记忆卡 records（原文层，最全）· 睡前整理稿（review 层，只给标题和摘录）· 房间笔记（册子）
+ *   记忆卡 records（原文层，最全）· 会话整理稿（review 层，只给标题和摘录）· 房间笔记（册子）
  * 注意：房间笔记里可能有暗号答案——**能翻到是对的**（她自己翻册子理解法），
  * 但绝不进常驻注入（那条在 core/self-memory.js 的 room.inject === false）。
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261211-v26';
-import { createReviewStore } from '../../../src/bridge/review-store.js?rev=20261211-v26';
-import { memoryFind, reviewAnchor } from '../../../core/index.js?rev=20261211-v26';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261212-v4';
+import { createReviewStore } from '../../../src/bridge/review-store.js?rev=20261212-v4';
+import { memoryFind, reviewAnchor } from '../../../core/index.js?rev=20261212-v4';
 
 const DESCRIPTION =
   '按原话里的字 / 日期 / 谁说的，翻自己的记忆原文。一次翻一次就够：翻不到就直说记不清，'
@@ -89,7 +89,7 @@ export function registerMemoryFind(ctx, { enabled, log, dir: dirOverride } = {})
     } catch (e) {
       log?.(`[memory-find] 记忆卡读不到：${e?.message ?? e}`);
     }
-    // ② 睡前整理稿（只标题/摘录，正文仍要 review_open 打开）
+    // ② 会话整理稿（只标题/摘录，正文仍要 review_open 打开）
     try {
       const store = createReviewStore({ fs, path, memoryDir: dir, log, core: reviewAnchor });
       for (const doc of store.docs()) {

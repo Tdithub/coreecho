@@ -1,4 +1,4 @@
-// [localpatch:review-anchor] 睡前整理 + 锚点（2026-12-09 用户设计）。
+// [localpatch:review-anchor] 会话整理 + 锚点（2026-12-09 用户设计）。
 //
 // 用户原话：
 //   「给睡前一个功能，让她睡前可以给自己整理记忆，记忆不再是零碎的，而是她自己
@@ -15,7 +15,7 @@
 //
 // 纯函数零 IO：整理稿正文存在哪（jsonl / md / sqlite）由宿主决定，这里只给结构与判据。
 
-import { stageOf } from './memory-stage.js?rev=20261211-v26';
+import { stageOf } from './memory-stage.js?rev=20261212-v4';
 
 export const REVIEW_ANCHOR_VERSION = 1;
 
@@ -510,6 +510,50 @@ export function reviewPagesToDocs(pages = [], { kind = 'review', config = {} } =
  *
  * @returns {Array<{id,centroid,memberIds,memberCount,weight,source,confidence,period,reviewedAt}>}
  */
+// ══════════════════════════════════════════════════════════════════════════
+// [localpatch:review-cue] 会话整理 = **会话结束后**，用自己的话写（2026-12-11 用户定义）
+//
+// 与另外两件事分清（三者不要互相顶替）：
+//   日记      一天一篇，记「今天发生了什么」—— 事实层，按天翻
+//   会话整理  一次会话结束后，用自己的话写「聊了什么、我想明白什么、哪句没说出口」
+//             —— 理解层，按**会话结束**触发（不是按钟点，也不是潜水前）
+//   锚点      整理稿的标题；注入只给标题，正文按需打开
+//
+// 之前接错的地方：整理候选挂在 `preSleepMoment`（= 准备潜水/沉睡）上，
+// 于是「中午潜水」也会提示她整理，而真正的会话结束反而可能什么都没发生。
+// ══════════════════════════════════════════════════════════════════════════
+
+export const REVIEW_CUE = Object.freeze({
+  minGapMinutes: 30,   // 两次提示至少隔 30 分钟（同一个会话反复收尾不唠叨）
+  maxPerDay: 6,        // 一天最多提示 6 次（会话多也不刷屏）
+});
+
+/**
+ * 会话结束 → 该不该提示她写一条整理。
+ * @param {{closedAt,lastReviewAt,lastCueAt,cuesToday,now,config}} t
+ * @returns {{cue:boolean, reason:string, line:string}}
+ */
+export function sessionCloseReviewCue({
+  closedAt = 0, lastReviewAt = 0, lastCueAt = 0, cuesToday = 0, now = Date.now(), config = {},
+} = {}) {
+  const cfg = { ...REVIEW_CUE, ...(config && typeof config === 'object' ? config : {}) };
+  const closed = Number(closedAt) || 0;
+  const at = Number(now) || Date.now();
+  if (!closed) return { cue: false, reason: 'no-close', line: '' };
+  if (closed > at) return { cue: false, reason: 'future', line: '' };
+  if (Number(lastReviewAt) >= closed) return { cue: false, reason: 'already-reviewed', line: '' };
+  if (Number(cuesToday) >= Number(cfg.maxPerDay)) return { cue: false, reason: 'daily-cap', line: '' };
+  const gapMs = Math.max(0, Number(cfg.minGapMinutes) || 0) * 60_000;
+  if (gapMs && at - Number(lastCueAt || 0) < gapMs) return { cue: false, reason: 'too-soon', line: '' };
+  return {
+    cue: true,
+    reason: 'session-closed',
+    line: '【这段聊完了】不用汇报，也不用评价。用自己的话记一条就好：'
+      + '今天聊了什么、我明白了什么、还有哪句没说出口。'
+      + '写进 review_write——以后我只会看到标题，想细看再打开。',
+  };
+}
+
 export function reviewPagesToSchemas(pages = [], { config = {}, now = Date.now() } = {}) {
   const cfg = normalizeReviewConfig(config);
   const out = [];
@@ -541,7 +585,7 @@ export function reviewPagesToSchemas(pages = [], { config = {}, now = Date.now()
 }
 
 /**
- * [localpatch:review-pick] 睡前整理的**候选清单**（2026-12-09 用户提：让她自己挑记不记）。
+ * [localpatch:review-pick] 会话整理的**候选清单**（2026-12-09 用户提：让她自己挑记不记）。
  *
  * 为什么要有：整理不是「把今天全写下来」，是先看一遍、再挑值得留的。
  * 没有清单，她要么全写（凑数）、要么不知道有什么可写。
@@ -629,7 +673,7 @@ export function reviewCandidateMoment({ preSleep = false, config = {} } = {}) {
 
 /**
  * 整理稿的保留策略：超上限时给出「可以再合并」的候选（不是直接删）。
- * 睡前整理的天然下一步就是「把更早的几篇再压成一篇」，所以这里给的是合并建议。
+ * 会话整理的天然下一步就是「把更早的几篇再压成一篇」，所以这里给的是合并建议。
  * @returns {{ keep: string[], mergeCandidates: string[], overflow: number }}
  */
 export function planReviewRetention(pages = [], { config = {} } = {}) {

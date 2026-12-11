@@ -82,7 +82,7 @@
   2. **日记一天一篇**（定位文档 §四）：`src/diary-md.js` 按天读、日期为主键、按区间翻、
      同追加不新开节；`renderDiaryDigest` 取最近两天摘要（新的在前、受字数预算）。
   3. **`loadConfig` 是白名单** → 补三处「配置写了也不生效」的透传段（锚点/候选/整理）。
-  4. **睡前整理候选清单**（交接单 §四 #8）：`reviewCandidates` 接进休眠前那一步。
+  4. **会话整理候选清单**（交接单 §四 #8）：`reviewCandidates` 接进休眠前那一步。
 - 验证：`test-review-inject` 7/7、`test-diary-md`、`test-diary-tools`、`test-person-card-wiring`（本会话修了
   一处 CRLF 假红：断言里只认 `\n`，签出后工作副是 CRLF）、`npm run test:audit` core 档全绿。
 - 交接块：`docs/cases/2026-12-09-handoff-pc-wiring.md` §七/§八（去重①、日记 §四、loadConfig 白名单、候选清单），
