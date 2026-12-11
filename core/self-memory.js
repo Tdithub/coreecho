@@ -117,6 +117,9 @@ export const DIARY_CUE = Object.freeze({
   lookbackDays: 1,  // 只补「昨天」那一篇，不翻旧账
 });
 
+/** 提示里最多摆几段她自己写过的小标题当回忆线索（多了就成了布置作业）。 */
+const DiaryCueHints = 3;
+
 /**
  * [localpatch:diary-cue] 跨天 → 该不该提示她补写昨天那篇日记。
  *
@@ -129,7 +132,7 @@ export const DIARY_CUE = Object.freeze({
  * @param {{now, entries, lastCueAt, config}} t
  * @returns {{cue:boolean, reason:string, day:string, line:string}}
  */
-export function dayRolloverDiaryCue({ now = Date.now(), entries = [], lastCueAt = 0, config = {} } = {}) {
+export function dayRolloverDiaryCue({ now = Date.now(), entries = [], pages = [], lastCueAt = 0, config = {} } = {}) {
   const cfg = { ...DIARY_CUE, ...(config && typeof config === 'object' ? config : {}) };
   const at = Number(now) || Date.now();
   const days = groupDiaryByDay(entries);
@@ -142,14 +145,32 @@ export function dayRolloverDiaryCue({ now = Date.now(), entries = [], lastCueAt 
     if (dayKeyOf(Number(lastCueAt) || 0) === dayKeyOf(at) && Number(lastCueAt) > 0) {
       return { cue: false, reason: 'already-cued-today', day, line: '' };
     }
+    // [2026-12-11 用户追加] 日记也别变成任务；并且**让她看自己写过的锚点来写**——
+    //   用那天自己的整理稿标题当回忆线索，比空手想更自然。
+    const hints = (Array.isArray(pages) ? pages : [])
+      .filter((pg) => pg && String(pg.title ?? '').trim())
+      .filter((pg) => {
+        const at = Date.parse(pg.createdAt ?? '') || Number(pg.at) || 0;
+        return !at || dayKeyOf(at) === day;   // 优先那天的；没有就退回最近几篇
+      })
+      .slice(0, DiaryCueHints)
+      .map((pg) => String(pg.title).trim().slice(0, 24));
+    const fallback = hints.length ? hints : (Array.isArray(pages) ? pages : [])
+      .filter((pg) => pg && String(pg.title ?? '').trim())
+      .slice(-DiaryCueHints)
+      .map((pg) => String(pg.title).trim().slice(0, 24));
+    const line = fallback.length
+      ? `【${day} 那天还空着】不用急着补。翻到这几段你自己写过的：`
+        + `${fallback.map((t) => `「${t}」`).join('')}——想起什么就随手记两句。`
+        + '不想写就放着，哪天想起来了再说。'
+      : `【${day} 那天还空着】不用急着补。想起什么就随手记两句，`
+        + '以后翻回来能认出那天就够了；不想写就放着。';
     return {
       cue: true,
       reason: 'missing-day',
       day,
-      // [2026-12-11] 日记是「那天的记录」，所以保留事实倾向；但不列条目、不下命令——
-      //   她是照自己的想法写，不是填表。
-      line: `【${day} 那天还没记】那天的事还清楚地记得吗？`
-        + '不用写长，想起什么写什么就行——以后翻回来，能认出那天就够了。',
+      hints: fallback,
+      line,
     };
   }
   return { cue: false, reason: 'all-written', day: '', line: '' };

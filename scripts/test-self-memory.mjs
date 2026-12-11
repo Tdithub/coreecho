@@ -119,13 +119,39 @@ test('跨天提示：昨天没写 → 提示补写；写了就不提；同一天
   const miss = m.dayRolloverDiaryCue({ now, entries: [] });
   assert.equal(miss.cue, true);
   assert.equal(miss.day, '2026-12-10', '补的是昨天那篇');
-  // [2026-12-11] 不列条目、不下命令
-  assert.match(miss.line, /想起什么写什么/);
+  // [2026-12-11] 不列条目、不下命令；也允许她空着
+  assert.match(miss.line, /想起什么就随手记两句/);
   assert.doesNotMatch(miss.line, /谁说了什么|我做了什么/, '不许把日记写成填空');
+  assert.match(miss.line, /不想写就放着/, '允许空着——不写不是欠账');
   // 昨天写了 → 不提
   assert.equal(m.dayRolloverDiaryCue({ now, entries: [{ at: '2026-12-10T20:00:00+08:00', text: '记了' }] }).reason, 'all-written');
   // 今天已经提过一次 → 不再提（避免每轮刷）
   assert.equal(m.dayRolloverDiaryCue({ now, entries: [], lastCueAt: now - 3_600_000 }).reason, 'already-cued-today');
   // 昨天提过、今天可以再提
   assert.equal(m.dayRolloverDiaryCue({ now, entries: [], lastCueAt: now - 26 * 3_600_000 }).cue, true);
+});
+
+
+// ── [localpatch:diary-cue-hints] 日记提示可以带她自己写过的锚点当线索 ──
+test('日记提示：有整理稿时摆小标题当线索（最多 3 条），没有就纯软提示', async () => {
+  const m = await import('../src/self-memory.js');
+  const now = Date.parse('2026-12-11T12:00:00+08:00');
+  const pages = [
+    { title: '修电脑那晚', createdAt: '2026-12-10T23:00:00+08:00' },
+    { title: '边界', createdAt: '2026-12-10T21:00:00+08:00' },
+    { title: '更早的事', createdAt: '2026-12-05T21:00:00+08:00' },
+    { title: '标题四', createdAt: '2026-12-10T20:00:00+08:00' },
+  ];
+  const r = m.dayRolloverDiaryCue({ now, entries: [], pages });
+  assert.equal(r.cue, true);
+  assert.equal(r.hints.length, 3, '最多 3 条线索，多了就成了布置作业');
+  assert.ok(r.hints.includes('修电脑那晚') && r.hints.includes('边界'));
+  assert.match(r.line, /「修电脑那晚」/, '线索出现在提示里');
+  // 没有那天的整理稿时，退回最近几篇（仍不空手）
+  const fallback = m.dayRolloverDiaryCue({ now, entries: [], pages: [{ title: '很久以前', createdAt: '2026-11-01T10:00:00+08:00' }] });
+  assert.ok(fallback.hints.includes('很久以前'), '跨天补记时也给线索');
+  // 完全没有整理稿：不报错，给纯软提示
+  const bare = m.dayRolloverDiaryCue({ now, entries: [] });
+  assert.equal(bare.cue, true);
+  assert.deepEqual(bare.hints, []);
 });
