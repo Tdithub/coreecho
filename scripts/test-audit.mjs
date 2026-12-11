@@ -271,6 +271,10 @@ const tests = [
   'test-notes-qq.mjs',
   // [localpatch:memory-intent-wire] 3d 接线：预筛不拉卡、匹配到才动、群里不答盘点、失败可见。
   'test-memory-intent-wire.mjs',
+  // [localpatch:memory-cues] 2026-12-11 开发侧任务 2/3/4：收尾提示、跨天补写、记忆钩子。
+  //   三件事的共同坑都是「core 判据对、接线没挂」——表现和「不该提」一样（提示词里没有那行字），
+  //   所以每条都断言两遍：core 判据 + 源码里的调用点。
+  'test-memory-cues.mjs',
   // 2026-12-07：掉层提示的功能断言（diffStageDemotions/stageCountsOf 真实调用，不是源码字符串）
   'test-memory-stage-demotions.mjs',
   // [localpatch:stage-pending] 3e 降档触发侧：攒批提议（优先插件 pending 查询，失败回退事件流）→ 她表态 → keep/let-go。

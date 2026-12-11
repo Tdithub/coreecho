@@ -113,7 +113,7 @@ test('睡前那一刻：唤醒提示词摆候选清单', async () => {
     h.setMode('reserved2');
     const prompt = String(h.buildWakePromptV2('group:456', 'message') || '');
     assert.ok(!prompt.includes('【我整理过的】'), '锚点该由全局段给，桥接别再注入');
-    assert.ok(prompt.includes('撑不住了'), '睡前那一刻应摆出候选');
+    assert.ok(prompt.includes('今天还可以留的'), '睡前那一刻应摆出候选清单（用清单抬头判，别用某条记忆的内容判——钩子行也会带出同一句）');
   } finally { await h.close(); }
 });
 
@@ -131,7 +131,7 @@ test('正聊着：唤醒提示词不摆候选', async () => {
     h.setMode('reserved2');
     const prompt = String(h.buildWakePromptV2('group:456', 'message') || '');
     assert.ok(!prompt.includes('【我整理过的】'), '锚点该由全局段给，桥接别再注入');
-    assert.ok(!prompt.includes('撑不住了'), '正聊着不该摆候选');
+    assert.ok(!prompt.includes('今天还可以留的'), '正聊着不该摆候选清单（钩子行【这几件还记得】照常出现，那是记忆索引不是候选）');
   } finally { await h.close(); }
 });
 
@@ -146,7 +146,7 @@ test('收尾提醒：带候选清单（这才是真正的睡前那一刻）', as
     h.setMode('reserved2');
     const prompt = String(h.buildWakeReminderPromptV2('group:456') || '');
     assert.ok(!prompt.includes('【我整理过的】'), '锚点该由全局段给，桥接别再注入');
-    assert.ok(prompt.includes('撑不住了'), '收尾提醒缺候选（睡前那一刻必须摆）');
+    assert.ok(prompt.includes('今天还可以留的'), '收尾提醒缺候选清单（睡前那一刻必须摆）');
   } finally { await h.close(); }
 });
 

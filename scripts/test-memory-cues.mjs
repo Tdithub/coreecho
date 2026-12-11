@@ -1,0 +1,148 @@
+#!/usr/bin/env node
+// test-memory-cues.mjs — 开发侧 2026-12-11 任务 2/3/4 的回归钉子。
+//
+// 三件事，共同点都是「该说一句的时候说一句，其余时候闭嘴」：
+//   任务 2 会话收尾 → sessionCloseReviewCue（挂在 closeConversationV2，不是 preSleep）
+//   任务 3 跨天     → dayRolloverDiaryCue（按天补漏，同一天只提一次）
+//   任务 4 记忆钩子 → composeAnchorLines 并行进 review 档 + anchorDensityDigest 记一行
+//
+// 为什么要这些钉子：三个都是「判据在 core、接线在 bridge」。core 侧写对但没接线，
+// 表现和「判据说不用提」一模一样——都是提示词里没有那行字，日志里也没有原因。
+// 所以每个都断言两件事：① core 判据对；② 接线确实存在（读源码断言调用点）。
+
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { test } from 'node:test';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const HOUR = 3_600_000;
+const BRIDGE = fs.readFileSync(path.join(ROOT, 'src/bridge.js'), 'utf8');
+
+// ── 任务 2：会话收尾提示 ──
+test('sessionCloseReviewCue：收尾且没写过才提；写过了/刚提过/到上限都不提', async () => {
+  const m = await import('../src/review-anchor.js');
+  const now = Date.now();
+  const base = { closedAt: now, lastReviewAt: now - 2 * HOUR, lastCueAt: 0, cuesToday: 0, now };
+  const yes = m.sessionCloseReviewCue(base);
+  assert.equal(yes.cue, true);
+  assert.equal(yes.reason, 'session-closed');
+  assert.match(yes.line, /这段聊完了/);
+  // 不列条目：提示语里不能出现「今天聊了什么」这类布置作业的写法
+  assert.doesNotMatch(yes.line, /今天聊了|明白了什么|没说出口/);
+
+  assert.equal(m.sessionCloseReviewCue({ ...base, lastReviewAt: now }).reason, 'already-reviewed');
+  assert.equal(m.sessionCloseReviewCue({ ...base, lastCueAt: now - 60_000 }).reason, 'too-soon');
+  assert.equal(m.sessionCloseReviewCue({ ...base, cuesToday: 6 }).reason, 'daily-cap');
+  assert.equal(m.sessionCloseReviewCue({ ...base, closedAt: 0 }).reason, 'no-close');
+});
+
+test('接线：收尾那一刻 arm，且提示只摆一次', async () => {
+  const at = BRIDGE.indexOf('function closeConversationV2(');
+  assert.ok(at > 0, '找不到 closeConversationV2');
+  const body = BRIDGE.slice(at, BRIDGE.indexOf('\n  }\n', at));
+  assert.match(body, /armReviewCueV2\(key, st, record\.at\)/, '收尾必须 arm 提示（任务 2 挂在这里，不是 preSleep）');
+  // 必须在落盘之前：它写 st.reviewCue*，要跟着同一次 saveSocialV2State 走
+  assert.ok(body.indexOf('armReviewCueV2') < body.indexOf('saveSocialV2State()'), 'arm 要在 saveSocialV2State 之前');
+
+  const fn = BRIDGE.indexOf('function reviewCuePromptLine(');
+  assert.ok(fn > 0, '找不到 reviewCuePromptLine');
+  const fnBody = BRIDGE.slice(fn, BRIDGE.indexOf('\n}\n', fn));
+  assert.match(fnBody, /reviewCueShownAt = at/, '摆过一次要记 shownAt，否则每次唤醒都念一遍');
+});
+
+// ── 任务 3：跨天补写日记 ──
+test('dayRolloverDiaryCue：昨天空着就提，且带她自己写过的标题当线索', async () => {
+  const m = await import('../src/self-memory.js');
+  const now = Date.now();
+  const yesterday = new Date(now - 26 * HOUR);
+  const p = (n) => String(n).padStart(2, '0');
+  const yKey = `${yesterday.getFullYear()}-${p(yesterday.getMonth() + 1)}-${p(yesterday.getDate())}`;
+  const pages = [{ title: '修电脑那晚', createdAt: yesterday.toISOString() }];
+
+  const yes = m.dayRolloverDiaryCue({ now, entries: [], pages });
+  assert.equal(yes.cue, true);
+  assert.equal(yes.reason, 'missing-day');
+  assert.equal(yes.day, yKey);
+  assert.deepEqual(yes.hints, ['修电脑那晚']);
+  assert.match(yes.line, /还空着/);
+  // 不是任务：提示语不能变成「请写一篇日记」
+  assert.doesNotMatch(yes.line, /请写|必须写|今天要写/);
+
+  // 写过了就不提
+  const entries = [{ at: yesterday.toISOString(), text: '那天的事' }];
+  assert.equal(m.dayRolloverDiaryCue({ now, entries, pages }).reason, 'all-written');
+  // 同一天提过一次就不再提
+  assert.equal(m.dayRolloverDiaryCue({ now, entries: [], pages, lastCueAt: now - HOUR }).reason, 'already-cued-today');
+});
+
+test('接线：跨天提示进提示词，且按天记 diaryCueDay 防重复', async () => {
+  const fn = BRIDGE.indexOf('function diaryRolloverCueLine(');
+  assert.ok(fn > 0, '找不到 diaryRolloverCueLine');
+  // 切函数体：用「下一个顶层 function」当右边界——里面还有嵌套花括号，
+  // 拿 '\n}\n' 当边界会切歪（第一版就这样，断言读到了别的函数的代码）。
+  const nextFn = BRIDGE.indexOf('\nfunction ', fn + 10);
+  const fnBody = BRIDGE.slice(fn, nextFn > 0 ? nextFn : fn + 3000);
+  assert.match(fnBody, /diaryCueDay === day/, '同一天必须短路，否则每次唤醒都念');
+  assert.match(fnBody, /dayRolloverDiaryCue\(/, '判据必须走 core');
+  // [2026-12-11 真机] 第一版这里调了 main() 作用域里的 readReviewPagesForHooks，
+  //   模块级函数看不见它 → ReferenceError 被 catch 咽成「[diary-cue] 跳过」，
+  //   和「今天不用补」长得一模一样。模块级只能调模块级。
+  assert.doesNotMatch(fnBody, /readReviewPagesForHooks\(/, '模块级函数不能调 main() 作用域里的东西（会被 catch 咽掉）');
+  assert.match(fnBody, /readReviewPagesForDigest\(/, '要用模块作用域那份读页');
+  assert.match(BRIDGE, /\+ pendingLine \+ reviewCueLine \+ diaryCueLine;/, '两条提示都要进 base 拼装');
+});
+
+// ── 任务 4：记忆钩子并行跑 ──
+test('composeAnchorLines：记忆与整理稿各出一行，来源可分辨', async () => {
+  const m = await import('../src/review-anchor.js');
+  const now = Date.now();
+  const out = m.composeAnchorLines({
+    pages: [{ title: '修电脑那晚', at: now - 2 * HOUR }],
+    records: [{
+      id: 'mem-1', text: '撑不住了，想睡一会儿', weight: 1.4, stage: 'staging',
+      createdAt: new Date(now - HOUR).toISOString(), conversationKey: 'private:10001',
+    }],
+    now,
+  });
+  assert.ok(out.lines.length >= 1, '钩子行不该为空');
+  const joined = out.lines.join('\n');
+  assert.match(joined, /我写的/, '整理稿来源标「我写的」');
+  assert.match(joined, /原文/, '记忆来源标「原文」（原文开头截取，不是系统编的标题）');
+  assert.ok(out.chars > 0 && out.chars <= 1200, '受 maxChars 预算约束');
+  // 太轻的事不进索引
+  const light = m.composeAnchorLines({
+    records: [{ id: 'x', text: '随手一句', weight: 0.1, stage: 'staging', createdAt: new Date(now).toISOString() }],
+    now,
+  });
+  assert.equal(light.lines.length, 0, 'W 低于 minWeight 不该占一行');
+});
+
+test('anchorDensityDigest：密度行可读，太多太少都报', async () => {
+  const m = await import('../src/review-anchor.js');
+  const few = m.anchorDensityDigest({ lines: ['· 12-09 一件'], chars: 12, used: { pages: 1, records: 0 }, omitted: 0 });
+  assert.match(few.line, /^\[anchors\] lines=1 chars=12/);
+  assert.equal(few.over, true, '只有 1 行 = 太少，要报（验收判据 10~40）');
+  const many = m.anchorDensityDigest({
+    lines: Array.from({ length: 60 }, (_, i) => `· 12-09 第${i}件`),
+    chars: 900, used: { pages: 0, records: 60 }, omitted: 0,
+  });
+  assert.equal(many.over, true, '60 行 = 太多，要报');
+  const good = m.anchorDensityDigest({
+    lines: Array.from({ length: 20 }, (_, i) => `· 12-09 第${i}件`),
+    chars: 400, used: { pages: 5, records: 15 }, omitted: 3,
+  });
+  assert.equal(good.over, false, '20 行在判据区间内');
+});
+
+test('接线：钩子行进 review 档，且密度行会打日志', async () => {
+  const fn = BRIDGE.indexOf('function reviewPromptBlock(');
+  assert.ok(fn > 0);
+  const body = BRIDGE.slice(fn, BRIDGE.indexOf('\n}\n', fn));
+  assert.match(body, /composeAnchorLines\(/, '钩子行要拼进 review 档（任务 4）');
+  assert.match(body, /anchorDensityDigest\(/, '密度行要算');
+  assert.match(body, /【这几件还记得】/, '钩子行的抬头');
+  // 并行而不是替换：旧锚点仍在 notes 全局段
+  assert.match(BRIDGE, /renderNotes\(\{/, 'notes 全局段（旧锚点）必须还在，任务 4 是并行跑');
+});

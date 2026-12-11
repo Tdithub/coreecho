@@ -45,7 +45,7 @@ import { safeFetchBuffer, looksLikeImageBuffer } from './safe-fetch.js?rev=20261
 import { SOURCE_DSH_DEFAULT, defaultSelectionOf, effectiveChatModel, writesGlobalDefault } from './dsh-model-follow.js?rev=20261212-v9';
 import { isSpamCommandText } from './command-spam.js?rev=20261212-v9';
 import { parseDiaryMarkdown } from './diary-md.js?rev=20261212-v9'; // [localpatch:diary-md] 日记一天一篇：注入按天读，不再只取最新一条
-import { renderDiaryDigest } from './self-memory.js?rev=20261212-v9'; // [localpatch:diary-md] 最近两天的日记摘要（新的在前、受字数预算）
+import { renderDiaryDigest, dayRolloverDiaryCue } from './self-memory.js?rev=20261212-v9'; // [localpatch:diary-md] 最近两天的日记摘要（新的在前、受字数预算）；[localpatch:diary-cue] 跨天补写提示
 // [localpatch:working-wire] 工作台：把「没说出口的」这一路的判据收回 core（2026-12-10 B）
 import { normalizeWorkingConfig, selectWorkingForInjection, fromPendingThoughts } from './working-memory.js?rev=20261212-v9';
 import { discoverDshBaseUrl, isLoopbackBaseUrl, probeDshBaseUrl } from './dsh-port.js?rev=20261212-v9';
@@ -168,7 +168,7 @@ import { repairPromptText } from './text-repair.js?rev=20261212-v9';
 // [localpatch:prompt-budget] 注入预算分配（2026-12-09 接线）。判据住 core：
 // 每块有 weight/min/max，先满足保底、剩余按权重注水、满 max 的退出再分。
 // 开关在 config.json 的 promptBudget.enabled，默认关（见 roleHintForMode 里的说明）。
-import { applyPromptBudget, promptBudgetDigest, shouldLogPromptBudget } from './prompt-budget.js?rev=20261212-v9';
+import { applyPromptBudget, promptBudgetDigest, shouldLogPromptBudget, resolvePromptBudget } from './prompt-budget.js?rev=20261212-v9';
 // [localpatch:anchor-meta] 会话整理的锚点块：判据取 core/review-anchor.js（经 src 转发 shim）
 import * as reviewAnchor from './review-anchor.js?rev=20261212-v9';
 import { createReviewStore } from './bridge/review-store.js?rev=20261212-v9';
@@ -495,6 +495,22 @@ const DIARY_PUBLIC = path.join(CHARACTER_ROOT_FOR_DIGEST(), 'bili', 'whale-diary
 const DIARY_PRIVATE = path.join(CHARACTER_ROOT_FOR_DIGEST(), 'bili', 'whale-diary-private.md');
 let __diaryCache = { at: 0, text: '' };
 
+/**
+ * [localpatch:diary-cue] 整理稿原始页——**模块作用域**版本。
+ *
+ * 为什么另起一个：`main()` 里那份（readReviewPagesForHooks）跟桥接状态机在一起，
+ * 而 diaryRolloverCueLine 是模块级函数、main 之外——真机第一版就撞了
+ * 「readReviewPagesForHooks is not defined」，被 catch 咽成「[diary-cue] 跳过」，
+ * 表现和「今天不用补」一模一样（2026-12-11 真机日志抓到的）。
+ */
+function readReviewPagesForDigest() {
+  try {
+    const file = path.join(CHARACTER_ROOT_FOR_DIGEST(), 'memory', 'review-pages.json');
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return Array.isArray(raw) ? raw : (Array.isArray(raw?.pages) ? raw.pages : []);
+  } catch { return []; }
+}
+
 function latestDiaryEntry(file, maxAgeDays = 5) {
   try {
     const rawText = fs.readFileSync(file, 'utf8');
@@ -532,6 +548,92 @@ function diaryPrivateLine() {
   const pri = latestDiaryEntry(DIARY_PRIVATE);
   if (!pri) return '';
   return `\n【只给土豆看的那本日记】${pri.date}：${pri.body}`;
+}
+
+/**
+ * [localpatch:review-cue] 2026-12-11 开发侧任务 2：会话**收尾那一刻**决定要不要提一句
+ * 「心里还剩点什么就写两句」。判据住 core（最近一篇、今日上限、冷却都算过），这里只喂状态。
+ *
+ * 为什么不是睡前（用户 2026-12-11 的判断）：睡觉是身体动作，收尾是这件事的结束；
+ * 在她还想着的时候问，比让她睡前一并复盘自然得多。所以挂在 closeConversationV2 上。
+ */
+function armReviewCueV2(key, st, closedAt) {
+  try {
+    const cueCfg = (cfg.review && typeof cfg.review === 'object') ? cfg.review : {};
+    const pages = readReviewPagesForHooks();
+    const lastReviewAt = pages.reduce((max, p) => Math.max(max, Number(p?.at) || 0), 0);
+    const day = new Date().toISOString().slice(0, 10);
+    if (st.reviewCueDay !== day) { st.reviewCueDay = day; st.reviewCuesToday = 0; }
+    const cue = reviewAnchor.sessionCloseReviewCue({
+      closedAt,
+      lastReviewAt,
+      lastCueAt: Number(st.reviewCueAt) || 0,
+      cuesToday: Number(st.reviewCuesToday) || 0,
+      now: Date.now(),
+      config: cueCfg,
+    });
+    if (cue.cue) {
+      st.reviewCueAt = Date.now();
+      st.reviewCuesToday = (Number(st.reviewCuesToday) || 0) + 1;
+      st.reviewCueLine = cue.line;
+      st.reviewCueShownAt = 0;
+    }
+    // 提与不提都留一行：静默的原因（最近写过/今天提过/太近）比"没出现"有用。
+    log(`[review-cue] ${key} ${cue.cue ? '提示' : '不提示'}（${cue.reason}）`);
+  } catch (e) {
+    log(`[review-cue] 跳过：${e?.message ?? e}`);
+  }
+}
+
+/**
+ * 收尾提示进提示词（一次性：摆过一次就不再摆，直到下一次收尾重新 arm）。
+ * 不删字段只标记 shownAt——删了就没法回答「上次到底摆没摆」。
+ */
+function reviewCuePromptLine(st) {
+  try {
+    const line = String(st?.reviewCueLine ?? '').trim();
+    if (!line) return '';
+    const at = Number(st.reviewCueAt) || 0;
+    const shown = Number(st.reviewCueShownAt) || 0;
+    if (!at || shown >= at) return '';
+    if (Date.now() - at > 6 * 3_600_000) return '';   // 六个小时还没等到唤醒就作废
+    st.reviewCueShownAt = at;
+    try { saveSocialV2State(); } catch {}
+    return `\n\n${line}`;
+  } catch { return ''; }
+}
+
+/**
+ * [localpatch:diary-cue] 2026-12-11 开发侧任务 3：跨天时提一句「昨天那篇还空着」。
+ *
+ * 与收尾提示的区别（别混）：日记按**天**（事实层，补漏）；收尾按**会话**（理解层，即时）。
+ * 提示词里只出现一次：第一次拼进提示词就把 diaryCueAt 记成今天，避免同一天反复念。
+ */
+function diaryRolloverCueLine(st) {
+  try {
+    const day = new Date().toISOString().slice(0, 10);
+    if (st?.diaryCueDay === day) return '';        // 今天已经提过（或今天已写过）
+    let entries = [];
+    try { entries = parseDiaryMarkdown(fs.readFileSync(DIARY_PUBLIC, 'utf8')); } catch { entries = []; }
+    const cue = dayRolloverDiaryCue({
+      now: Date.now(),
+      entries,
+      pages: readReviewPagesForDigest(),
+      lastCueAt: Number(st?.diaryCueAt) || 0,
+    });
+    st.diaryCueDay = day;
+    if (!cue.cue) {
+      if (cue.reason !== 'all-written') log(`[diary-cue] 不提示（${cue.reason}）`);
+      return '';
+    }
+    st.diaryCueAt = Date.now();
+    try { saveSocialV2State(); } catch {}
+    log(`[diary-cue] 提示补写 ${cue.day}（hints=${(cue.hints || []).length}）`);
+    return `\n\n${cue.line}`;
+  } catch (e) {
+    log(`[diary-cue] 跳过：${e?.message ?? e}`);
+    return '';
+  }
 }
 
 /**
@@ -10127,6 +10229,9 @@ async function describeImageForModel(buffer, mimeType) {
     st.wakeConfig.noActionCount = 0;
     ensureWakeableV2(st, { key });
     logRestLineV2(key, st); // T7：收尾这一刻就该有一条 [rest]（restDigest 的 closed→rest）
+    // [localpatch:review-cue] 任务 2：会话结束这一刻决定要不要提「还剩点什么就写两句」。
+    //   放在 saveSocialV2State 之前——它要写 st.reviewCue*，跟着同一次落盘走。
+    armReviewCueV2(key, st, record.at);
     // 复用「本轮已收尾」标记：回合结束检查看到它就不会再发「你还没设置唤醒」的提醒。
     markReadCalledKeys.add(key);
     // 刚收尾就别再安排 30 秒后的「回复检查」——那等于自己把自己叫醒。
@@ -12148,6 +12253,18 @@ async function describeImageForModel(buffer, mimeType) {
 // [localpatch:pre-sleep-moment] 缓存必须按 preSleep 分开存：白天算出来的「只有锚点」空块
 // 如果被睡前那一轮命中，她就永远看不到候选清单（3 秒缓存 × 每轮重算，很容易撞上）。
 let reviewAnchorCache = { at: 0, block: '', preSleep: null };
+// [localpatch:memory-hooks] 钩子密度行的采样计数（每 20 次拼装打一行，超阈值立刻打）。
+let anchorDensityTicks = 0;
+
+/** 读整理稿原始页（钩子行要用 pages，不走候选那套「今天挑几条」的口径）。 */
+function readReviewPagesForHooks() {
+  try {
+    const dir = activeMemoryPaths().dir;
+    const raw = readJsonSafe(path.join(dir, 'review-pages.json'), { pages: [] }, false);
+    const pages = Array.isArray(raw) ? raw : (Array.isArray(raw?.pages) ? raw.pages : []);
+    return pages;
+  } catch { return []; }
+}
 let reviewStoreSingleton = null;
 /**
  * @param {{ preSleep?: boolean }} [opts] preSleep = 宿主判断的「此刻是不是睡前那一刻」
@@ -12180,6 +12297,22 @@ function reviewPromptBlock(opts = {}) {
         config: reviewCfg, now, preSleep,
       });
       block = cand.text || '';
+      // [localpatch:memory-hooks] 2026-12-11 开发侧任务 4：钩子行**并行跑**（旧的【我整理过的】
+      //   标题墙还在 notes 全局段里，没替换）——先跑几天看密度，再决定收编谁。
+      //   为什么要有：聊天里真实缺的是「那件事我还记得」，不是「我有很多稿子」。
+      //   pages 用原始整本、records 用整张卡：这里要的是「能想起的事」，不是「今天该整理的」。
+      if (reviewCfg.hooks !== false) {
+        try {
+          const hookRecords = (() => { try { return readMemoryCardForRecall()?.records ?? []; } catch { return []; } })();
+          const hooks = reviewAnchor.composeAnchorLines({ pages: readReviewPagesForHooks(), records: hookRecords, now, maxChars: 1200 });
+          anchorDensityTicks += 1;
+          const dens = reviewAnchor.anchorDensityDigest(hooks, {});
+          if (dens.over || anchorDensityTicks % 20 === 1) log(dens.line);
+          if (hooks.lines?.length) block += `\n\n【这几件还记得】\n${hooks.lines.join('\n')}`;
+        } catch (e) {
+          log(`[review] 钩子行跳过：${e?.message ?? e}`);
+        }
+      }
     }
   } catch (e) {
     log(`[review] 锚点块跳过：${e?.message ?? e}`);
@@ -13965,7 +14098,12 @@ const askWaiters = new Map(); // key -> { qq, at }
     } catch (e) { notesWarnOnce(`[notes] 全局段拼装失败：${e?.message ?? e}`); }
     const diaryLine = isOwnerPrivate ? diaryPrivateLine() : '';
     const pendingLine = stagePendingPromptLine(stagePending);
-    const base = roleLine + identityLine + conversationLine + provenanceLine + adminLine + biliLine + liveLine + personLine + routeGuardLine + memoryCardLine + recallLine + reviewLine + voiceLine + tokenLine + initialPromptLine + antiAiLine + proactiveLine + closureLine + stickerLine + stickerMatchLine + replyLine + statusLine + wakeLine + memoryLine + participationLine + fishGuardLine + preSleepLine + "\n\n【说不准就翻原文】细节记不清的时候，用 memory_find 按原话里的字 / 日期 / 谁说的翻**一次**就够；翻不到就直接说记不清——别反复搜，也别凭印象编。\n" + roomPromptLine() + moodPromptLine() + affectLine + coreLine + cognitionLine + digestPromptLine() + notesLine + diaryLine + leafPromptLine() + worldPromptLine() + pendingLine; // [localpatch:self-world-prompt][localpatch:stage-self-decide][localpatch:diary-share][localpatch:core-wiring][localpatch:bridge-cognition-line][localpatch:review-wake]
+    // [localpatch:review-cue][localpatch:diary-cue] 两个「该说一句」的提示（都是单向、一次性）：
+    //   收尾后问「还剩点什么」，跨天后问「昨天那篇还空着」——都只在她自己的提示词里，
+    //   不主动发消息，也不改她的收尾/唤醒判断。
+    const reviewCueLine = reviewCuePromptLine(st);
+    const diaryCueLine = diaryRolloverCueLine(st);
+    const base = roleLine + identityLine + conversationLine + provenanceLine + adminLine + biliLine + liveLine + personLine + routeGuardLine + memoryCardLine + recallLine + reviewLine + voiceLine + tokenLine + initialPromptLine + antiAiLine + proactiveLine + closureLine + stickerLine + stickerMatchLine + replyLine + statusLine + wakeLine + memoryLine + participationLine + fishGuardLine + preSleepLine + "\n\n【说不准就翻原文】细节记不清的时候，用 memory_find 按原话里的字 / 日期 / 谁说的翻**一次**就够；翻不到就直接说记不清——别反复搜，也别凭印象编。\n" + roomPromptLine() + moodPromptLine() + affectLine + coreLine + cognitionLine + digestPromptLine() + notesLine + diaryLine + leafPromptLine() + worldPromptLine() + pendingLine + reviewCueLine + diaryCueLine; // [localpatch:self-world-prompt][localpatch:stage-self-decide][localpatch:diary-share][localpatch:core-wiring][localpatch:bridge-cognition-line][localpatch:review-wake][localpatch:review-cue][localpatch:diary-cue]
     lastWakePromptMeta = {
       role: roleLine.length,
       identity: identityLine.length,
@@ -13976,6 +14114,8 @@ const askWaiters = new Map(); // key -> { qq, at }
       diary: diaryLine.length,
       notes: notesLine.length,
       pending: pendingLine.length,
+      reviewCue: reviewCueLine.length,
+      diaryCue: diaryCueLine.length,
       memory: memoryCardLine.length,
       recall: recallLine.length,
       recallPicks: recallOut.stats?.picks ?? 0,
