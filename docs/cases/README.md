@@ -6,6 +6,7 @@
 
 | 日期 | 案例 | 一句话 | 版本 |
 | --- | --- | --- | --- |
+| 2026-12-11 | [PC 端落地任务单（2026-12-11）](2026-12-11-pc-landing-task.md) | core 侧推完（rev v9）后给 PC 的接线单：配置点火、四个 digest 接一行、会话整理提示（挂收尾不是潜水前）、日记跨天提示（带她自己写的小标题）、记忆钩子并行跑、回传数据格式与判定 | 未发布 |
 | 2026-12-11 | [会话整理 vs 日记：两个触发点（2026-12-11）](2026-12-11-review-vs-diary-cue.md) | 用户定义：日记按天、会话整理按会话结束；原先整理候选挂在「潜水前」判据上（preSleepMoment），导致时机错位。新增 sessionCloseReviewCue + dayRolloverDiaryCue 两个提示判据（含已整理/太频繁/日上限/同日只提一次） | 未发布 |
 | 2026-12-10 | [A 阶段操作单：点火与观测（2026-12-10）](2026-12-10-phase-a-activation.md) | 只改配置不改代码：memoryCard.stage + promptBudget 两段 JSON、开启分层只会挂起提议不会批量掉层的解释、重启验证关键词、T1/T9/T7 三段日志的判据与回滚方式 | 未发布 |
 | 2026-12-10 | [rebase 解冲突取错侧：bridge 被回退并推到远端（PITFALLS #169）](2026-12-10-rebase-wrong-side.md) | --theirs 在 rebase 里指自己的旧版、origin/main 引用过期、冲突未解完就 push——三错叠加把 PC 的 restLineForV2 冲掉，13 条 wiring 测试红；改正做法：跨提交取文件用显式 sha | 未发布 |

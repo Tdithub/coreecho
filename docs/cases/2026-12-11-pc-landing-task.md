@@ -1,0 +1,123 @@
+# PC 端落地任务单（2026-12-11）
+
+> core 侧这一批已经全部推完（rev `20261212-v9`），判据、出口、观测都在 core。
+> 这份单子只列**你们那边要接的线**，每条都带位置、一行示例、验收方式。
+> 顺序按「先能看见数据 → 再让行为生效」排。
+
+## 任务 0：配置点火（5 分钟，先做）
+
+```json
+// config.json（与现有 memoryCard 段合并，别覆盖）
+{
+  "memoryCard": { "stage": { "enabled": true } },
+  "promptBudget": { "enabled": true, "totalChars": 14000 }
+}
+```
+
+验收：重启后 `plugin.log` 出现 `[stage] ...` 且**不是** disabled；出现 `[prompt] ...`。
+回滚：两项改回 false 重启，不动代码不动数据。
+
+## 任务 1：四个 digest 各接一行（1 小时）
+
+都是纯函数，返回 `{ line, violations, over }`，只负责「什么时候打」。
+
+```js
+import { promptBudgetDigest, shouldLogPromptBudget } from './prompt-budget.js';
+const d = promptBudgetDigest(budgetResult, { enabled: /* promptBudget.enabled */ });
+if (shouldLogPromptBudget(turnNo, d.over, { changed, first }).log) log(d.line);
+```
+
+| digest | 位置 | 输出样例 |
+| --- | --- | --- |
+| `promptBudgetDigest` | 预算裁完之后 | `[prompt] total=5641/14000 persona=36.4% recent=610` |
+| `stageDigest` | 记忆维护结算之后 | `[stage] promoted=0 demoted=2 proposed=1 records=2708` |
+| `restDigest` | 她真的安静下来那一刻 | `[rest] closed→rest=1000ms observeMs=0 verdict=immediate` |
+| `anchorDensityDigest` | 生成锚点行之后 | `[anchors] lines=31 chars=1199 records=31 omitted=9` |
+
+**采样规则统一**（`shouldLogPromptBudget` 已支持四种触发）：
+超阈值立刻打 / 有变化立刻打 / 启动首轮基线 / 其余每 20 轮。
+
+## 任务 2：会话整理提示（30 分钟）
+
+```js
+import { sessionCloseReviewCue } from './review-anchor.js';
+// qq_close_conversation / 自然收尾成功后：
+const cue = sessionCloseReviewCue({
+  closedAt: st.closure?.at, lastReviewAt: /* 该会话最近一次 review_write 时间 */,
+  lastCueAt: st.reviewCueAt, cuesToday: st.reviewCuesToday,
+});
+if (cue.cue) { /* 把 cue.line 拼进下一轮提示；st.reviewCueAt = now; st.reviewCuesToday++ */ }
+```
+
+**要点**：
+- 挂在**会话结束**（`st.closure.at`），不是 `preSleepMoment`（潜水前）
+- `lastCueAt` / `cuesToday` 必须落盘，否则会话重启会重复催
+- 提示语已经是「写感受、不列条目」版，别再自己加条目
+
+## 任务 3：日记跨天提示（30 分钟）
+
+```js
+import { dayRolloverDiaryCue } from './self-memory.js';
+const cue = dayRolloverDiaryCue({
+  now, entries: diaryEntries, pages: reviewPages,   // pages 用来摆「她自己写过的小标题」
+  lastCueAt: st.diaryCueAt,
+});
+if (cue.cue) { /* 拼 cue.line；st.diaryCueAt = now */ }
+```
+
+**要点**：
+- `pages` 传进去，提示会自动带最多 3 条她写过的小标题当回忆线索
+- 同一天只提一次（判据里已处理），`lastCueAt` 必须落盘
+- 她可以空着——提示里已写「不想写就放着」，不要改成催办
+
+## 任务 4：记忆钩子并行跑（1 小时，可先 shadow）
+
+```js
+import { composeAnchorLines, anchorDensityDigest } from './review-anchor.js';
+const { lines, chars, used, omitted } = composeAnchorLines({
+  pages: reviewPages, records: card.records, maxChars: 1200, now,
+});
+// 拼进 review 档；同时
+log(anchorDensityDigest({ lines, chars, used, omitted }).line);
+```
+
+**要点**：
+- **并行跑，不要替换旧锚点**：`selectReviewAnchors` 仍在 notes 全局段，
+  新的走 review 预算档，跑几天对比 `lines` 分布再收编
+- 注入里会同时有「我写的」和「原文」两种来源，这是故意的——让她分得清
+- 别把 `maxChars` 调大：密度靠条数，不靠字数
+
+## 任务 5：回传数据（跑一天后）
+
+```text
+把这几行原样贴回来即可（不需要整理）：
+
+[prompt] total=… persona=…% recent=… review=… memory=…
+[stage] promoted=… demoted=… proposed=… records=… staging=… long=… quantum=… archive=…
+[rest] closed→rest=…ms observeMs=… verdict=…
+[anchors] lines=… chars=… pages=… records=… omitted=…
+
+另外两条问题请直接回答：
+1 她这两天的整理稿/日记篇数：整理稿 __ 篇，日记 __ 天
+2 看到钩子行时，你觉得「一墙标题」了吗？还是刚好
+```
+
+## 判定与下一步
+
+```text
+[stage] 出现且非 disabled          → 分层真跑起来了
+[prompt] total ≤ 12000            → 预算生效
+[rest] verdict=immediate          → 收尾不必干等
+[anchors] lines 在 10~40          → 密度合适（>45 太多，<3 太少）
+[stage] proposed 一天几十条        → 阈值偏松，先调再进 B 阶段
+```
+
+全部达标才进 B 阶段（她四条诉求的收尾：关系带具体事、整理稿改写等）。
+
+## 不需要你们做的（core 已就绪）
+
+```text
+· memorize 钩子的生成、截取、滋味、场景标签、排序、预算截断
+· 三个提示判据的去重条件（已整理 / 太频繁 / 日上限 / 同日只提一次）
+· 所有阈值与口径
+```
