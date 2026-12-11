@@ -51,3 +51,10 @@ test('同一段收尾只记一行（restLoggedAt 去重）', () => {
   assert.match(body, /restLoggedAt = restLine\.closedAt/);
   assert.match(functionBody('restLineForV2'), /restLoggedAt\) === closedAt/);
 });
+
+test('历史收尾不算（不然启动就补出「等了 9.5 小时」的假违规）', () => {
+  // 2026-12-11 实测：进程重启后给昨天的 closure 补了一行 closed→rest=9.5h，
+  // 量到的是桥接停机时间，不是她的行为。
+  assert.match(src, /const PROCESS_STARTED_AT = Date\.now\(\);/);
+  assert.match(functionBody('restLineForV2'), /closedAt < PROCESS_STARTED_AT/);
+});

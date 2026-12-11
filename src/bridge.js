@@ -269,6 +269,9 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const STATE_DIR = path.join(ROOT, 'state');
+// [localpatch:t7-observability] 本进程启动时刻：T7 只统计这之后发生的收尾，
+// 免得启动时给历史 closure 补出一行「等了 9.5 小时」的假违规。
+const PROCESS_STARTED_AT = Date.now();
 // ── [localpatch:mood-state] 情绪状态：让她这几天有连续的脾气，不是每条都重掷 ──
 // 存 state/mood.json：{ emotion, intensity(0-100), since, updatedAt }
 // 衰减：每满 6 小时掉 15；跨过午夜留 30%（"隔夜余温"）。
@@ -9134,6 +9137,10 @@ async function describeImageForModel(buffer, mimeType) {
   function restLineForV2(st, now = Date.now()) {
     const closedAt = Number(st?.closure?.at) || 0;
     if (!closedAt) return null;
+    // [localpatch:t7-observability] 只算「本进程活着的时候发生的那次收尾」。
+    //   2026-12-11 实测：启动时会给历史 closure 补一行，closed→rest 直接变成 25 分钟 / 9.5 小时，
+    //   于是 T7 一起步就两条 ⚠——那量的是桥接停机时间，不是她的行为。历史收尾直接跳过。
+    if (closedAt < PROCESS_STARTED_AT) return null;
     if (Number(st?.restLoggedAt) === closedAt) return null;
     const r = preSleepRestV2(st);
     const digest = restDigest({
