@@ -27,4 +27,4 @@ export {
   resolveFfmpeg,
   processAudioVolume,
   cleanupTemp
-} from './voice-core.js?rev=20261212-v15';
+} from './voice-core.js?rev=20261212-v16';
