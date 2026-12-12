@@ -15,7 +15,7 @@
 //
 // 纯函数零 IO：整理稿正文存在哪（jsonl / md / sqlite）由宿主决定，这里只给结构与判据。
 
-import { stageOf } from './memory-stage.js?rev=20261212-v33';
+import { stageOf } from './memory-stage.js?rev=20261212-v34';
 
 export const REVIEW_ANCHOR_VERSION = 1;
 
@@ -904,7 +904,6 @@ export function composeAnchorLines({ pages = [], records = [], config = {}, now 
   items.sort((a, b) => (Number(b.personHit || 0) - Number(a.personHit || 0)) || (b.score - a.score) || (b.at - a.at));
   // [localpatch:hooks-reserve] 私密组有内容时，正常组让出名额（上限仍是 maxHooks 条）。
   const privateSlots = privateItems.length ? Math.min(privateItems.length, reserve) : 0;
-  const normalCap = Math.max(1, hookCap - privateSlots);
   // [2026-12-11 用户拍板] 两个来源**分成两段、各自抬头**：
   //   【我整理过的】…（我写的）
   //   【这几件还记得】…（原文）
@@ -925,9 +924,17 @@ export function composeAnchorLines({ pages = [], records = [], config = {}, now 
   const used = { pages: 0, records: 0 };
   let lastSource = '';
   let pagesHinted = false;
-  const normalItems = items.slice(0, normalCap);
-  omitted += items.length - normalItems.length;
-  for (const it of normalItems) {
+  // [2026-12-12 真机] 整理稿要单独留一格。它分数天生低（一篇 2 字数的标题 vs 16 条高 W 原话），
+  //   挤进 items 再排序就永远落选——实机 1 篇整理稿 + 39 条 long 时 used.pages 恒为 0，
+  //   【我整理过的】整段从没出现过，那句用法自然也没人看得见。
+  //   pageSlots 默认 1（她写一篇就占一格，多写不给），budget 不够时与其他行一样让位。
+  const pageSlots = pages.length ? 1 : 0;
+  const normalCap = Math.max(1, hookCap - privateSlots - pageSlots);
+  const pageItems = items.filter((it) => it.source === 'page').slice(0, pageSlots);
+  const recordItems = items.filter((it) => it.source !== 'page');
+  const renderItems = [...pageItems, ...recordItems.slice(0, normalCap)];
+  omitted += items.length - renderItems.length;
+  for (const it of renderItems) {
     // 换组时先把抬头当独立一行放进去（不带 · 前缀，和内容行区分）
     if (it.source !== lastSource) {
       const head = it.source === 'page' ? PAGES_HEAD : RECORDS_HEAD;

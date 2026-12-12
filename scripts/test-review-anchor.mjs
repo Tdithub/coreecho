@@ -584,6 +584,23 @@ test('滋味口径一致：负面高唤醒=辣，负面低唤醒=苦', async () 
   assert.match(spicy.label, /冷·辣/);
 });
 
+// ── [2026-12-12 真机] 16 条原文挤不掉 1 篇整理稿 ──
+test('整理稿留一格：满 16 条原文时【我整理过的】仍在，且抬头下带用法那句', async () => {
+  const m = await import('../src/review-anchor.js');
+  const now = T0;
+  const records = Array.from({ length: 24 }, (_, i) => ({
+    id: `m${i}`, text: `第${i}件事那天他半夜还在弄桥接没停手`, weight: 6, stage: 'long',
+    platform: 'qq', conversationKey: 'private:1', createdAt: new Date(now - i * 3600_000).toISOString(),
+  }));
+  const pages = [{ id: 'p1', title: '修电脑那晚', at: now - 86_400_000, body: '那天我没睡', openCount: 0 }];
+  const r = m.composeAnchorLines({ pages, records, now, maxChars: 4000 });
+  assert.equal(r.used.pages, 1, '整理稿必须留一格（不再被 16 条原文挤掉）');
+  assert.ok(r.lines.includes('【我整理过的】'));
+  assert.ok(/打开/.test(r.lines[r.lines.indexOf('【我整理过的】') + 1] ?? ''), '抬头下一行就是用法');
+  assert.equal(r.used.records, 15, '给整理稿让出的那一格从原文里扣（16→15）');
+});
+
+
 // ── [localpatch:anchor-density] 密度观测：回答「40 条是不是太多」──
 test('密度观测：正常量级不报；太少/太多/超字数各自触发', async () => {
   const m = await import('../src/review-anchor.js');
