@@ -15,7 +15,7 @@
 //
 // 纯函数零 IO：整理稿正文存在哪（jsonl / md / sqlite）由宿主决定，这里只给结构与判据。
 
-import { stageOf } from './memory-stage.js?rev=20261212-v25';
+import { stageOf } from './memory-stage.js?rev=20261212-v26';
 
 export const REVIEW_ANCHOR_VERSION = 1;
 
@@ -818,9 +818,16 @@ export function memoryHooks(records = [], { now = Date.now(), config = {}, perso
  *       · 12-09 他说桥接是他自己的事（原文·苦·QQ私聊）
  * @returns {{ lines: string[], chars: number, used: {pages:number, records:number} }}
  */
-export function composeAnchorLines({ pages = [], records = [], config = {}, now = Date.now(), maxChars = 1200, person = null, privacy = '', ownerId = '', allowPrivateMention = false } = {}) {
+export function composeAnchorLines({ pages = [], records = [], config = {}, now = Date.now(), maxChars = 1200, person = null, privacy = '', ownerId = '', allowPrivateMention = false, maxHooks = HOOK_DEFAULTS.maxHooks, privateReserve = 3 } = {}) {
   const cfg = normalizeReviewConfig(config);
   const budget = Math.max(120, Math.floor(Number(maxChars) || 1200));
+  // [localpatch:hooks-reserve] 2026-12-12 主人拍板修两个真 bug：
+  //   ① 这个函数签名收了 maxHooks，但一直没往下传 → 传什么都不生效（永远 16 行）。
+  //   ② 排序是 (personHit → score)，说话人=主人时 16 格全被「他的事」占满，
+  //      私密组（【这些是私底下的事】）永远轮不到输出 → 钥匙③静默失效。
+  //   修法：多取 reserve 条给私密组垫底，正常组让出名额；没私密组时行为与原来一致。
+  const hookCap = Math.max(1, Math.floor(Number(maxHooks) || HOOK_DEFAULTS.maxHooks));
+  const reserve = Math.max(0, Math.min(hookCap, Math.floor(Number(privateReserve) || 0)));
   const items = [];
   for (const pg of Array.isArray(pages) ? pages : []) {
     if (!pg || !String(pg.title ?? '').trim()) continue;
@@ -835,7 +842,10 @@ export function composeAnchorLines({ pages = [], records = [], config = {}, now 
     });
   }
   const privateItems = [];
-  for (const hk of memoryHooks(records, { now, config: cfg, person, privacy, ownerId })) {
+  // 取全部候选再截断：memoryHooks 的 personHit 排序会把「别人的私聊」压到很后面，
+  // 先按 hookCap 截断就永远轮不到它（实测 20 条主人相关 + 1 条私密 → 私密组消失）。
+  const hookScanAll = (Array.isArray(records) ? records.length : 0) + 1;
+  for (const hk of memoryHooks(records, { now, config: cfg, person, privacy, ownerId, maxHooks: hookScanAll })) {
     const day = stampOf(hk.at);
     const meta = ['原文', hk.affect?.label, hk.scene].filter(Boolean).join('·');
     const item = {
@@ -849,6 +859,9 @@ export function composeAnchorLines({ pages = [], records = [], config = {}, now 
   // 但这里合并 pages 后重排——必须同样以 personHit 为先，否则把它冲掉。
   // 2026-12-11 实测教训：这里漏了，导致「认了人等于没认」。）
   items.sort((a, b) => (Number(b.personHit || 0) - Number(a.personHit || 0)) || (b.score - a.score) || (b.at - a.at));
+  // [localpatch:hooks-reserve] 私密组有内容时，正常组让出名额（上限仍是 maxHooks 条）。
+  const privateSlots = privateItems.length ? Math.min(privateItems.length, reserve) : 0;
+  const normalCap = Math.max(1, hookCap - privateSlots);
   // [2026-12-11 用户拍板] 两个来源**分成两段、各自抬头**：
   //   【我整理过的】…（我写的）
   //   【这几件还记得】…（原文）
@@ -864,7 +877,9 @@ export function composeAnchorLines({ pages = [], records = [], config = {}, now 
   let omitted = 0;
   const used = { pages: 0, records: 0 };
   let lastSource = '';
-  for (const it of items) {
+  const normalItems = items.slice(0, normalCap);
+  omitted += items.length - normalItems.length;
+  for (const it of normalItems) {
     // 换组时先把抬头当独立一行放进去（不带 · 前缀，和内容行区分）
     if (it.source !== lastSource) {
       const head = it.source === 'page' ? PAGES_HEAD : RECORDS_HEAD;
@@ -882,10 +897,14 @@ export function composeAnchorLines({ pages = [], records = [], config = {}, now 
   let privateCount = 0;
   if (privateItems.length) {
     const hintLine = `${PRIVATE_HEAD}${PRIVATE_HINT}`;
-    if (chars + hintLine.length + 1 <= budget) {
+    // 上限：总数不超过 hookCap（正常组已经让出 privateSlots 个名额）
+    const privateToRender = privateItems.slice(0, Math.max(0, hookCap - used.records));
+    omitted += privateItems.length - privateToRender.length;
+    // 没有名额（或预算不够）就**不摆抬头**——抬头下面一条都没有，她读了会以为自己在忘事
+    if (privateToRender.length && chars + hintLine.length + 1 <= budget) {
       lines.push(hintLine);
       chars += hintLine.length + 1;
-      for (const it of privateItems) {
+      for (const it of privateToRender) {
         if (chars + it.text.length + 1 > budget) { omitted += 1; continue; }
         lines.push(it.text);
         chars += it.text.length + 1;
@@ -893,7 +912,7 @@ export function composeAnchorLines({ pages = [], records = [], config = {}, now 
         used.records += 1;   // 私密组也是「她记得的事」，计入总数（否则密度判据少算）
       }
     } else {
-      omitted += privateItems.length;
+      omitted += privateToRender.length;
     }
   }
   return {

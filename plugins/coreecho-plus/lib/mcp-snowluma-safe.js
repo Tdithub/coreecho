@@ -17,9 +17,9 @@ import { z } from 'zod';
 // SENSITIVE_RE 校验）：所有 QQ 发送都经由桥接 HTTP API，因此 MCP 侧不再重复实现一遍。
 // 这里 import 只用于「出站审计口径一致」的说明，不在 MCP 内做拦截——
 // 在 MCP 里拦会连「安全拒绝理由」都拿不到，反而让模型无法把话说清楚。
-import { SENSITIVE_RE } from '../../../src/sensitive.js?rev=20261212-v25';
-import { serializeModelData } from './qq-model-view.js?rev=20261212-v25';
-import { EMOTION_LABELS } from './sticker-semantics.js?rev=20261212-v25';
+import { SENSITIVE_RE } from '../../../src/sensitive.js?rev=20261212-v26';
+import { serializeModelData } from './qq-model-view.js?rev=20261212-v26';
+import { EMOTION_LABELS } from './sticker-semantics.js?rev=20261212-v26';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 function resolveRepoRoot(startDir) {
