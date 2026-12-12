@@ -85,18 +85,25 @@ stats.skippedLowInfo           ← 低信息闸拦截量
 ### 4c 首日基线（2026-12-12 PC 回传，一周后对着这组看变化）
 
 ```text
-· 闸已计数：stats.skippedLowInfo=3；plugin.log 10:13:56 一条
-  「记忆卡跳过无信息短句：1 条」；被拦原话可回看 low-info-skipped.jsonl。
+· 闸已计数：stats.skippedLowInfo=3 → 12-12 12:01 到 5；plugin.log 10:13:56「跳过无信息短句：1 条」、
+  12:01:56「…2 条」；被拦原话可回看 low-info-skipped.jsonl。
   （真机闸值按当日样本校准定为 5，不是本单写的 8——见 4b 的读法照旧。）
-· ready=3 恒定一小时：判断线「稳定 0~2→降门槛」门外一点点，先记着不动。
+· ready 走势（更新到 12-12 12:30）：3（10:30~10:52 恒定）→ **11:01:45 promoted=1 首次真提升**
+  （head 2.61→1.69）→ **11:32 起 ready=0 稳定**，head 1.64/1.6 headAge 0.2d。
+  判断线「稳定 0~2→降门槛」**已进线内**，不再只是「门外一点点」；票 #3 可以拍。
 · [prompt] 全天 0 条（12-11 的 bridge.log.1 也只 16 条）——采样行为，不是故障；
   唯一可用值 23:05 total=15483/20000，余 4.5k。
-· [anchors] chars 832→1035（5ade3ab9：锚点带上原话+她接的那句），
-  content 仍顶在 16、omitted=826（+12）——体积变了、条数形状没变：
+  已接日界基线（PC 侧 2026-12-12：bridge.js 传 {dayKey,lastDayKey}，每天首轮必打一行）——
+  **注意这行的 digest 里没有 reason 字段**，判据是「今天出现一条 [prompt]」，不是找 day-baseline 字样。
+· [anchors] chars 832→1035→1111→1077（5ade3ab9 之后体积随原话涨落），
+  content 从 09:02 起一直是 16、omitted=826~827——体积变了、条数形状没变：
   票 #4「一墙标题」按条数看仍开着。
-· 日志分工（12-12 核对结论）：`[stage]/[rest]/[prompt]` 在 bridge.log（仓库 state/ 下），
-  `[notes] [anchors]` 在 plugin.log（$DSH_HOME/coreecho/ 下）——
-  两条线在不同文件里，翻错文件就会贴回旧行。
+· [rest] rejected 开始非零：12:01:22 / 12:02:23 各 rejected=1，verdict 仍 immediate
+  （收尾没被拖住，但这个字段此前全是 0，现在会动）。
+· 日志分工（12-12 逐文件核对，前一条写反了，以此为准）：
+  `[core]/[cognition]/[rest]/[prompt]/[notes][anchors]` 在 `state/bridge.log`（无 ISO 前缀）；
+  **`[stage]` 只在 plugin.log**（$DSH_HOME/coreecho/ 下，带 ISO）；
+  `[notes][anchors]` **两边都打**——plugin.log 那份常更旧，两处都读、按时间戳取新。
 ```
 
 ### 4a 钥匙①（认知块）的验收
