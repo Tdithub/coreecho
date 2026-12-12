@@ -55,6 +55,8 @@
 | 【最近两天的日记 + 我整理过的】 | `plugins/coreecho-plus/host/notes.js` | review | 最近两天的日记 + 整理稿锚点（**全局段**：QQ/DSH 共用一个渲染器） | 场景感知：群聊短、群聊不给私密锚点、dispatch 场景不给；QQ 桥接调同一 `renderNotes`（单一来源，不许各拼一份） |
 | 【我整理过的】 | review anchors | review | 她整理的标题（一行一篇） | 只给标题；正文按需 review_open（现由上面的全局段统一出） |
 | 【我整理过的 · 合并版】 | `composeAnchorLines` | review | 整理稿标题 + **记忆钩子**（原文截 24 字），各带来源/滋味/场景 | 钩子是原文截取不是系统编标题；权重两套各自归一到 0~1 再排序 |
+| 【今天还可以留的】 | `review-store.candidates` → `core.reviewCandidates` | review | **睡前那一刻**的候选清单（挑中的用 review_write 回传；不挑也行，原文不删） | 与上一行是两件事：那是**已经写完**的稿（随时摆），这是**这一刻还能留**（只在收尾/潜水生成）；**仅 QQ 桥接**，DSH 原生会话没有「睡前」这个时刻 → 永不出现；日志看 `[review] chars/items/preSleep`（2026-12-12，PITFALLS #188） |
+| 【有 N 件在变模糊】/【有 N 篇整理稿在退后】 | `stage-pending` / `pendingAnchorRetirements` | review | 挂起清单：记忆到点等她定、整理稿在往下沉 | 有值才出现；**不是**评审意见，不替她做决定 |
 | 【昨天】/【这周】 | digest | misc | 系统摘要 | ⚠ 与日记重叠 → 应降级/退役（见日记定位文档）；2026-12-10 已丢弃 digests 模板垃圾行 |
 | 工作台（没说出口的 / 待接的话头） | `core/working-memory.js` | working | 临时状态（**不是记忆**：无 W、无分层、过期即弃） | 来源只有 socialV2 的 `pendingThoughts`；同类覆盖后只留最新一条（2026-12-10 接线：bridge 的 `formatMemoryV2` 调 `selectWorkingForInjection`） |
 | 【最近常干的】 | leaves | misc | 行为频次统计 | 不是她的记忆，别当叙事项读 |
