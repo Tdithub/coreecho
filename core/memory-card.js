@@ -31,33 +31,33 @@ import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import path from 'node:path';
-import { sliceHead } from './support/safe-text.js?rev=20261212-v31';
-import { normalizeMemoryRouteConfig } from './memory-route.js?rev=20261212-v31';
-import { classifyKnowledgeSource, sourceConfidence, applyConfidenceBoost, DEFAULT_SOURCE_CONF, KNOWLEDGE_SOURCES } from './metacognition.js?rev=20261212-v31';
+import { sliceHead } from './support/safe-text.js?rev=20261212-v32';
+import { normalizeMemoryRouteConfig } from './memory-route.js?rev=20261212-v32';
+import { classifyKnowledgeSource, sourceConfidence, applyConfidenceBoost, DEFAULT_SOURCE_CONF, KNOWLEDGE_SOURCES } from './metacognition.js?rev=20261212-v32';
 // [localpatch:v19-alignment] reinforceAssoc = §5.2 共检索 Hebbian 强化；textSimilarity = 倒摄干扰/前摄拥挤要的相似度。
-import { DEFAULT_ASSOC_CONFIG, normalizeAssocConfig, normalizeAssocList, buildAssoc, decayAssoc, spreadActivation, reinforceAssoc, textSimilarity } from './associative-network.js?rev=20261212-v31';
-import { DEFAULT_SCHEMA_CONFIG, normalizeSchemaConfig, normalizeSchemaList, refreshSchemas, renderSchemaBlock, filterSchemasByVisible } from './schema.js?rev=20261212-v31';
-import { DEFAULT_SATIATION, DEFAULT_PEAK_END, DEFAULT_SPACING, normalizeSatiation, normalizePeakEnd, normalizeSpacing, satiationFactor, peakEndBoost, spacingBoost, W_MAX, distinctLabelDays, applySatiationScale } from './weight-effects.js?rev=20261212-v31';
+import { DEFAULT_ASSOC_CONFIG, normalizeAssocConfig, normalizeAssocList, buildAssoc, decayAssoc, spreadActivation, reinforceAssoc, textSimilarity } from './associative-network.js?rev=20261212-v32';
+import { DEFAULT_SCHEMA_CONFIG, normalizeSchemaConfig, normalizeSchemaList, refreshSchemas, renderSchemaBlock, filterSchemasByVisible } from './schema.js?rev=20261212-v32';
+import { DEFAULT_SATIATION, DEFAULT_PEAK_END, DEFAULT_SPACING, normalizeSatiation, normalizePeakEnd, normalizeSpacing, satiationFactor, peakEndBoost, spacingBoost, W_MAX, distinctLabelDays, applySatiationScale } from './weight-effects.js?rev=20261212-v32';
 // [localpatch:memory-stage] 分层状态机：感时→长期→归档，W 与时间线驱动升降（纯函数，写回由 refreshMemoryStages 做）。
-import { resolveStage, demotionNotices, normalizeStageConfig, stageOf, DEFAULT_STAGE_CONFIG, MEMORY_STAGES } from './memory-stage.js?rev=20261212-v31';
+import { resolveStage, demotionNotices, normalizeStageConfig, stageOf, DEFAULT_STAGE_CONFIG, MEMORY_STAGES } from './memory-stage.js?rev=20261212-v32';
 // [localpatch:liking-feedback] 好感维度反哺（大纲 §16 v6 通路①④⑤）。
-import { DEFAULT_LIKING_CONFIG, normalizeLikingConfig, likingIndex, netOf, retrievalFactor, suppressionScale, weightDelta, recalledValence } from './liking.js?rev=20261212-v31';
+import { DEFAULT_LIKING_CONFIG, normalizeLikingConfig, likingIndex, netOf, retrievalFactor, suppressionScale, weightDelta, recalledValence } from './liking.js?rev=20261212-v32';
 // [localpatch:forgetting-curve] W 连续值驱动的遗忘（设计文档 §4.5/§6）：2026-12-01 用户拍板接管，默认开；只接管 weight 与淡化状态
 // [localpatch:recharge-hook] 检索回冲（§4.3）也从这个模块取：rechargeWeight 是「状态机回冲」那半边（衰减的反向）。
-import { DEFAULT_FORGETTING_CONFIG, normalizeForgettingConfig, stepForgetting, rechargeWeight, rechargeGateOf, suppressionTerm, retroInterference, proactiveCrowd, intrude, extinction, extinctionStep, extinctionRevival } from './forgetting-curve.js?rev=20261212-v31';
+import { DEFAULT_FORGETTING_CONFIG, normalizeForgettingConfig, stepForgetting, rechargeWeight, rechargeGateOf, suppressionTerm, retroInterference, proactiveCrowd, intrude, extinction, extinctionStep, extinctionRevival } from './forgetting-curve.js?rev=20261212-v32';
 // [localpatch:v19-alignment] §27 睡眠巩固 / 闪光灯打标 / 效价翻转更新：此前是"纯函数零接线"的死代码，现在接到
 // 维护器（maintainMemoryCard）与入库路径上，全部由 consolidation.enabled（默认 false）总控，行为零变化。
-import { DEFAULT_CONSOLIDATION_CONFIG, normalizeConsolidationConfig, applyFlashbulb, shouldSleep, sleepConsolidate, resolveByTarget } from './memory-consolidation.js?rev=20261212-v31';
+import { DEFAULT_CONSOLIDATION_CONFIG, normalizeConsolidationConfig, applyFlashbulb, shouldSleep, sleepConsolidate, resolveByTarget } from './memory-consolidation.js?rev=20261212-v32';
 // [localpatch:v19-alignment] §6.2 主动抑制用「回避动机 Avo」，不再拿强度 I 顶替 Avo。
-import { avoidanceOf, arousalOf } from './predict-affect.js?rev=20261212-v31';
+import { avoidanceOf, arousalOf } from './predict-affect.js?rev=20261212-v32';
 // [localpatch:v19-alignment] §7.4 随机检索（softmax + ε 探索 + 熟悉度闸）与 §22 联想跳跃/决策冲动。
-import { DEFAULT_SAMPLING, normalizeSamplingConfig, sampleRecall, applyRif, RIF_THETA, RIF_DECAY } from './recall-sampling.js?rev=20261212-v31';
-import { normalizeSpontaneityConfig, maybeLeap, spontaneousRecall } from './spontaneity.js?rev=20261212-v31';
+import { DEFAULT_SAMPLING, normalizeSamplingConfig, sampleRecall, applyRif, RIF_THETA, RIF_DECAY } from './recall-sampling.js?rev=20261212-v32';
+import { normalizeSpontaneityConfig, maybeLeap, spontaneousRecall } from './spontaneity.js?rev=20261212-v32';
 // [localpatch:kg-persist] 设计稿 v50 F1：知识图落卡 + 睡眠期模板学习（只进图、绝不进权重）。
-import { kgFromJSON, kgToJSON, learnFromRecords, KG_MAX_TRIPLES } from './mind-model.js?rev=20261212-v31';
-import { inboxLockPath, rotateInboxGenerations, withLock } from './support/inbox-lock.js?rev=20261212-v31';
+import { kgFromJSON, kgToJSON, learnFromRecords, KG_MAX_TRIPLES } from './mind-model.js?rev=20261212-v32';
+import { inboxLockPath, rotateInboxGenerations, withLock } from './support/inbox-lock.js?rev=20261212-v32';
 // [localpatch:mood-single-writer] 全局心境 V_cur 的持久化形状与「要不要写」的判定（纯函数）。
-import { applyMoodValence, cardMoodValence, normalizeMoodValence } from './mood-valence.js?rev=20261212-v31';
+import { applyMoodValence, cardMoodValence, normalizeMoodValence } from './mood-valence.js?rev=20261212-v32';
 
 
 // [localpatch:hit-cooldown-cfg] 命中冷却时长：env > config.json 的 memoryCard.hitCooldownHours > 6 小时
@@ -1789,7 +1789,7 @@ export function computeWeight0(scored, cfg = {}) {
 
 /** [localpatch:novelty-split] 新颖度打折与检索排序分的实现在 core/weight-effects.js（唯一实现），
  *  这里只做再导出，保持 `core/memory-card.js` 的旧导入路径不变。 */
-export { applySatiationScale, retrievalScore } from './weight-effects.js?rev=20261212-v31';
+export { applySatiationScale, retrievalScore } from './weight-effects.js?rev=20261212-v32';
 
 /** [localpatch:effect-layers] 加性效果层：峰终（重历抬权）+ 检索回冲（spacing/recharge 的持久化 boost）。
  *  三个重算点都必须走这里，否则 peakEnd / 检索回冲 会被 computeWeight0 覆盖抹掉（与 satiation 同款坑）。 */
@@ -6020,6 +6020,61 @@ export function appendInjectionLog(paths, entry = {}, config = {}) {
   }
 }
 
+/**
+ * [localpatch:stale-write-guard] 旧快照不许覆盖新卡。
+ *
+ * 现象（2026-12-11 两次）：一个几小时前启动的进程把内存里的旧卡写回盘上，
+ * 盘上 1518 条变成 746 条——别人这期间采的 772 条整批消失，日志里一句话都没有。
+ *
+ * 判据只认「盘上 updatedAt 比我的新，且我的条目明显更少」：
+ *   · 盘上不晚于内存 → 没人动过，正常写（同一进程自己改的路径永远走这条）；
+ *   · 盘上更新但我条目更多 → 可能是删过东西，交给调用方写（不猜）；
+ *   · 盘上更新且我更少 → 我是旧快照，写下去就是删别人的新增 → 拦。
+ * 拦住时不动任何文件（json/md/prompt 全不写），并往 state/memory-card-guard.jsonl 记一行，
+ * 让「没写」这件事可查，而不是静默。
+ */
+function guardStaleCardWrite(paths, card, now) {
+  let stat = null;
+  let disk = null;
+  try {
+    stat = fs.statSync(paths.json);
+    disk = JSON.parse(fs.readFileSync(paths.json, 'utf8'));
+  } catch {
+    return { blocked: false, reason: 'no-disk' };
+  }
+  const diskUpdatedAt = typeof disk?.updatedAt === 'string' ? disk.updatedAt : '';
+  const mineUpdatedAt = typeof card?.updatedAt === 'string' ? card.updatedAt : '';
+  const diskRecords = asArray(disk?.records).length;
+  const mineRecords = asArray(card?.records).length;
+  if (!diskUpdatedAt || !mineUpdatedAt || diskUpdatedAt <= mineUpdatedAt) {
+    return { blocked: false, reason: 'not-older' };
+  }
+  if (mineRecords >= diskRecords) {
+    return { blocked: false, reason: 'newer-but-not-smaller', diskRecords, mineRecords };
+  }
+  const record = {
+    at: iso(now),
+    reason: 'disk-newer',
+    diskUpdatedAt,
+    mineUpdatedAt,
+    diskRecords,
+    mineRecords,
+    diskMtimeMs: Math.round(stat.mtimeMs),
+  };
+  try {
+    const dir = path.dirname(paths.json);
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, 'memory-card-guard.jsonl');
+    let keep = '';
+    try {
+      const old = fs.readFileSync(file, 'utf8').trim();
+      if (old) keep = `${old.split('\n').slice(-200).join('\n')}\n`;
+    } catch {}
+    writeTextAtomic(file, `${keep}${JSON.stringify(record)}\n`);
+  } catch {}
+  return { blocked: true, ...record };
+}
+
 export function saveMemoryCardOutputs(paths, card, config = {}, now = Date.now(), runtimeSharing = {}, mood = null, options = {}) {
   const cfg = normalizeMemoryCardConfig(config);
   const sharing = { ...(cfg.sharing ?? {}), ...(runtimeSharing ?? {}) };
@@ -6089,7 +6144,9 @@ export function saveMemoryCardOutputs(paths, card, config = {}, now = Date.now()
   // [localpatch:v25-render-purity] 状态在落盘**之前**算完：它内部还会再渲染三次（容量量算），
   //   以前这一步排在 writeTextAtomic 之后，一旦渲染带副作用，盘上就是旧值、内存是新值。
   const status = memoryCardStatus(card, cfg, now);
-  if (changedOrDaily) {
+  // [localpatch:stale-write-guard] 旧快照不许覆盖新卡（判据见 guardStaleCardWrite）。
+  const staleGuard = changedOrDaily ? guardStaleCardWrite(paths, card, now) : { blocked: false, reason: 'unchanged' };
+  if (changedOrDaily && !staleGuard.blocked) {
     writeTextAtomic(paths.json, `${JSON.stringify(card, null, 2)}\n`);
     writeTextAtomic(paths.markdown, `${full}\n`);
     writeTextAtomic(paths.promptQq, promptQq ? `${promptQq}\n` : '');
@@ -6102,6 +6159,7 @@ export function saveMemoryCardOutputs(paths, card, config = {}, now = Date.now()
     promptBili,
     promptQqGroups,
     status,
+    staleGuard,
   };
 }
 

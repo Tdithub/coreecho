@@ -123,6 +123,8 @@ const tests = [
   'test-bili-interact.mjs',
   // 记忆卡：重要度评分 / 主人锚点 / 每日模糊与遗忘 / 80·90·100% 容量 / 提示词裁剪 / 隐私 scope。
   'test-memory-card.mjs', 'test-memory-card-throttle.mjs', 'test-memory-card-wiring.mjs', 'test-memory-sharing.mjs',
+  // 旧快照不许覆盖新卡：盘上更新 + 内存更少 → 拦，一个文件都不写，留一行证据（PITFALLS #187）。
+  'test-stale-card-write-guard.mjs',
   // 人物卡：眼前这个人是谁（档位/份数/关系事件）+ 只带当前会话里他自己的事；sensitive 与别处记忆不上卡。
   // 衰减曲线（按人分档）：分档系数乘进维持率、tsOf 坏值不误杀、immutable 豁免、一年过期、容量保护、写回由 curve.writeClarity 控制。
   'test-person-card.mjs', 'test-person-card-wiring.mjs', 'test-relations.mjs',

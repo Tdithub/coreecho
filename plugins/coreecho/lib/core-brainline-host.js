@@ -20,10 +20,10 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261212-v31';
-import { perceive } from '../../../src/perceive.js?rev=20261212-v31';
-import { createBrainline, DEFAULT_BRAINLINE_CONFIG } from '../../../src/brainline.js?rev=20261212-v31';
-import { collectGistQueue, createHttpModelCaller, refineGists } from '../../../src/gist.js?rev=20261212-v31';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261212-v32';
+import { perceive } from '../../../src/perceive.js?rev=20261212-v32';
+import { createBrainline, DEFAULT_BRAINLINE_CONFIG } from '../../../src/brainline.js?rev=20261212-v32';
+import { collectGistQueue, createHttpModelCaller, refineGists } from '../../../src/gist.js?rev=20261212-v32';
 
 export const BRAINLINE_HOST_VERSION = 1;
 

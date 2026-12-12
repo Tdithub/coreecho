@@ -32,9 +32,14 @@ async function withHarness(fn) {
 // 另有 live（刚才这一会儿）——真机 116~243 字，**不是** recent 那一档（见下方口径钉子）
 const REAL = { base: 5641, role: 2055, live: 243, recentChat: 610, review: 118, memory: 2786, recall: 0 };
 
-test('真机尺寸 + 普通轮次：不刷屏，但基线随时可取', async () => {
+test('真机尺寸：新进程首轮按日界基线必打一行，但不算违规', async () => {
+  // 12-12 改口径：core 加了「跨天首轮给一个日基线」（shouldLogPromptBudget 的 day-baseline），
+  // 桥接传真实 localDayKey + 上次打点日；刚重启时上次为空 → 首轮必打。
+  // 这条以前写的是「普通轮次不该落盘」，那是日界基线落地前的旧印象——
+  // 「同一天里不刷屏」由 core 的 dayKey==lastDayKey 判据守（test-prompt-budget.mjs:213）。
   const out = await withHarness((h) => h.wakeVolumeLineV2(REAL, BUDGET, 3));
-  assert.equal(out.log, false, '普通轮次不该落盘（采样由 core 判）');
+  assert.equal(out.log, true, '首轮是日界基线，必须落一行');
+  assert.equal(out.reason, 'day-baseline');
   assert.equal(out.over, false);
   assert.match(out.line, /^\[prompt\] total=5641\/14000 persona=36\.4% live=243 recent=610/);
   assert.match(out.line, /review=118 memory=2786/);

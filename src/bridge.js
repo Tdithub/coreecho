@@ -6,11 +6,11 @@
 //
 // 用法：node src/bridge.js （先编辑 ../config.json）
 import fs from 'node:fs';
-import { cardSummary } from './bridge/card-summary.js?rev=20261212-v31'; // [localpatch:card-summary] 卡片段别再只渲染成「[卡片消息]」五个字
-import { recordDegradation } from './degradation-log.js?rev=20261212-v31'; // [localpatch:degradation-log] 静默降级可观测 + 安全总闸的事件来源
-import { tap as obsTap, recent as obsRecent, summary as obsSummary } from './ops-log.js?rev=20261212-v31'; // [localpatch:obs-inrepo] 仓库内模块，不再用仓库外的绝对路径 import
-import { parseImageDimensions, checkImageSendable, createProviderCooldown } from './vision-guard.js?rev=20261212-v31'; // [localpatch:vision-guard] 看图前先看图能不能送、这家还能不能叫
-import { findProfileDir, loadProviders, planDescribeCandidates } from './vision-providers.js?rev=20261212-v31'; // [localpatch:vision-follows-model] 看图用哪个模型：从 DSH 供应商配置现读，跟着对话当前模型走
+import { cardSummary } from './bridge/card-summary.js?rev=20261212-v32'; // [localpatch:card-summary] 卡片段别再只渲染成「[卡片消息]」五个字
+import { recordDegradation } from './degradation-log.js?rev=20261212-v32'; // [localpatch:degradation-log] 静默降级可观测 + 安全总闸的事件来源
+import { tap as obsTap, recent as obsRecent, summary as obsSummary } from './ops-log.js?rev=20261212-v32'; // [localpatch:obs-inrepo] 仓库内模块，不再用仓库外的绝对路径 import
+import { parseImageDimensions, checkImageSendable, createProviderCooldown } from './vision-guard.js?rev=20261212-v32'; // [localpatch:vision-guard] 看图前先看图能不能送、这家还能不能叫
+import { findProfileDir, loadProviders, planDescribeCandidates } from './vision-providers.js?rev=20261212-v32'; // [localpatch:vision-follows-model] 看图用哪个模型：从 DSH 供应商配置现读，跟着对话当前模型走
 import os from 'node:os';
 import http from 'node:http';
 import path from 'node:path';
@@ -26,158 +26,158 @@ function isExtKey(k) {
 }
 import { execFileSync, spawnSync } from 'node:child_process';
 import yaml from 'js-yaml';
-import { extractPresetPrefix, presetPromptBlockers, presetPromptWarnings, renderPresetPromptYaml } from './preset-prompt.js?rev=20261212-v31';
-import { GEN1_ROLE_LINE_RE, parseRoleSections, roleCharStats, roleSectionReport, selectRoleText } from './role-card.js?rev=20261212-v31';
+import { extractPresetPrefix, presetPromptBlockers, presetPromptWarnings, renderPresetPromptYaml } from './preset-prompt.js?rev=20261212-v32';
+import { GEN1_ROLE_LINE_RE, parseRoleSections, roleCharStats, roleSectionReport, selectRoleText } from './role-card.js?rev=20261212-v32';
 import { fileURLToPath } from 'node:url';
 import { SnowLumaWebSocketClient, text } from '@snowluma/sdk';
-import { NodeApiClient, unwrap, createTurnCollector, discoverDshLaunchToken } from './dsh-client.js?rev=20261212-v31';
-import { mdToPlain, splitForQQ, truncateText, truncateTextTail } from './md-to-plain.js?rev=20261212-v31';
-import { SENSITIVE_RE, SECRET_TOKEN_RE } from './sensitive.js?rev=20261212-v31';
-import { looksLikeUnfinished, selectWaitBatch } from './v2-wait.js?rev=20261212-v31';
-import { compactModelMessage } from '../plugins/coreecho-plus/lib/qq-model-view.js?rev=20261212-v31';
-import { recordPromptScene, sceneOfQqKey, SCENES } from '../plugins/coreecho-plus/lib/prompt-scenes.js?rev=20261212-v31'; // [localpatch:notes-scene]
-import { atInfo } from '../plugins/coreecho-plus/lib/qq-at.js?rev=20261212-v31';
+import { NodeApiClient, unwrap, createTurnCollector, discoverDshLaunchToken } from './dsh-client.js?rev=20261212-v32';
+import { mdToPlain, splitForQQ, truncateText, truncateTextTail } from './md-to-plain.js?rev=20261212-v32';
+import { SENSITIVE_RE, SECRET_TOKEN_RE } from './sensitive.js?rev=20261212-v32';
+import { looksLikeUnfinished, selectWaitBatch } from './v2-wait.js?rev=20261212-v32';
+import { compactModelMessage } from '../plugins/coreecho-plus/lib/qq-model-view.js?rev=20261212-v32';
+import { recordPromptScene, sceneOfQqKey, SCENES } from '../plugins/coreecho-plus/lib/prompt-scenes.js?rev=20261212-v32'; // [localpatch:notes-scene]
+import { atInfo } from '../plugins/coreecho-plus/lib/qq-at.js?rev=20261212-v32';
 import {
   historyWatermark, normalizeHistoryConfig,
   selectMissedHistory, summarizeHistoryCatchup,
-} from './history-catchup.js?rev=20261212-v31';
-import { safeFetchBuffer, looksLikeImageBuffer } from './safe-fetch.js?rev=20261212-v31';
-import { SOURCE_DSH_DEFAULT, defaultSelectionOf, effectiveChatModel, writesGlobalDefault } from './dsh-model-follow.js?rev=20261212-v31';
-import { isSpamCommandText } from './command-spam.js?rev=20261212-v31';
-import { parseDiaryMarkdown } from './diary-md.js?rev=20261212-v31'; // [localpatch:diary-md] 日记一天一篇：注入按天读，不再只取最新一条
-import { renderDiaryDigest, dayRolloverDiaryCue } from './self-memory.js?rev=20261212-v31'; // [localpatch:diary-md] 最近两天的日记摘要（新的在前、受字数预算）；[localpatch:diary-cue] 跨天补写提示
+} from './history-catchup.js?rev=20261212-v32';
+import { safeFetchBuffer, looksLikeImageBuffer } from './safe-fetch.js?rev=20261212-v32';
+import { SOURCE_DSH_DEFAULT, defaultSelectionOf, effectiveChatModel, writesGlobalDefault } from './dsh-model-follow.js?rev=20261212-v32';
+import { isSpamCommandText } from './command-spam.js?rev=20261212-v32';
+import { parseDiaryMarkdown } from './diary-md.js?rev=20261212-v32'; // [localpatch:diary-md] 日记一天一篇：注入按天读，不再只取最新一条
+import { renderDiaryDigest, dayRolloverDiaryCue } from './self-memory.js?rev=20261212-v32'; // [localpatch:diary-md] 最近两天的日记摘要（新的在前、受字数预算）；[localpatch:diary-cue] 跨天补写提示
 // [localpatch:working-wire] 工作台：把「没说出口的」这一路的判据收回 core（2026-12-10 B）
-import { normalizeWorkingConfig, selectWorkingForInjection, fromPendingThoughts } from './working-memory.js?rev=20261212-v31';
-import { discoverDshBaseUrl, isLoopbackBaseUrl, probeDshBaseUrl } from './dsh-port.js?rev=20261212-v31';
+import { normalizeWorkingConfig, selectWorkingForInjection, fromPendingThoughts } from './working-memory.js?rev=20261212-v32';
+import { discoverDshBaseUrl, isLoopbackBaseUrl, probeDshBaseUrl } from './dsh-port.js?rev=20261212-v32';
 // [localpatch:stage-pending-wire] 跨进程调插件 API 的凭据：离线铸造一个合法浏览器会话 Cookie
 // （签密钥在 ~/.dsh/.credentials.yaml，同一用户可签；不可用时返回 ''，调用方失败关闭）。
-import { discoverDshSessionCookie } from './dsh-client.js?rev=20261212-v31';
-import { AUDIO_EXTS, cleanupTemp, describeAudio, inspectAudio, listAudioFiles, parseTargetKey, processAudioVolume, resolveAudioProcessing, resolveAudioSource, safeJoinLibrary } from './send-voice-lib.js?rev=20261212-v31';
-import { createVoicePacks } from './voice-packs.js?rev=20261212-v31';
-import { ImportError } from './voice-pack-import.js?rev=20261212-v31';
-import { discoverSnowLumaConnection, persistSnowLumaEndpoint, persistToken } from '../plugins/coreecho-plus/lib/snowluma-conn.js?rev=20261212-v31';
-import { synthesizeToFile } from './voice-tts.js?rev=20261212-v31';
-import { pickZhEmotionTier } from './voice-emotion.js?rev=20261212-v31'; // [localpatch:emotion-route]
-import { classifyVoiceError, pickFallbackRoute } from './voice-diagnostics.js?rev=20261212-v31';
+import { discoverDshSessionCookie } from './dsh-client.js?rev=20261212-v32';
+import { AUDIO_EXTS, cleanupTemp, describeAudio, inspectAudio, listAudioFiles, parseTargetKey, processAudioVolume, resolveAudioProcessing, resolveAudioSource, safeJoinLibrary } from './send-voice-lib.js?rev=20261212-v32';
+import { createVoicePacks } from './voice-packs.js?rev=20261212-v32';
+import { ImportError } from './voice-pack-import.js?rev=20261212-v32';
+import { discoverSnowLumaConnection, persistSnowLumaEndpoint, persistToken } from '../plugins/coreecho-plus/lib/snowluma-conn.js?rev=20261212-v32';
+import { synthesizeToFile } from './voice-tts.js?rev=20261212-v32';
+import { pickZhEmotionTier } from './voice-emotion.js?rev=20261212-v32'; // [localpatch:emotion-route]
+import { classifyVoiceError, pickFallbackRoute } from './voice-diagnostics.js?rev=20261212-v32';
 import { hardenDir, manualDirCommand } from './state-acl.mjs';
-import { extractForwardIds, forwardIdFromData, sanitizeForwardId, formatForwardResponse } from '../plugins/coreecho-plus/lib/forward.js?rev=20261212-v31';
-import { buildProvenanceBlock, buildSelfIdentityBlock, selfIdentityPath } from './self-identity.js?rev=20261212-v31';
+import { extractForwardIds, forwardIdFromData, sanitizeForwardId, formatForwardResponse } from '../plugins/coreecho-plus/lib/forward.js?rev=20261212-v32';
+import { buildProvenanceBlock, buildSelfIdentityBlock, selfIdentityPath } from './self-identity.js?rev=20261212-v32';
 import {
   GREETING_RETRY_MS, buildMorningGreetingPrompt, localDateKey, parseGreetingTime,
   pickGreetingTheme, planMorningGreeting,
-} from './greeting-schedule.js?rev=20261212-v31';
+} from './greeting-schedule.js?rev=20261212-v32';
 import {
   analyzePersona, applyPurposeOutcome, buildPurposePrompt, collectMaterials, composeIntention, deriveDrives,
   ensurePurposeDay, ensurePurposeSchedule, evaluatePurposeTick, formGoalHypotheses,
   markPurposeDelivered, markPurposeSkip, minePurposeSeeds, normalizePurposeConfig,
   normalizePurposeState, parsePurposeMemo, planNextFire, purposeMemoryRecord, selectPurpose, summarizePurposeState,
-} from './purpose-engine.js?rev=20261212-v31';
+} from './purpose-engine.js?rev=20261212-v32';
 // [localpatch:outreach-cognition] 主动搭话的认知链：selectPurpose 选出的「想做」→ cognize，
 // 主人回应 → 好感 delta。两个函数都在 src/outreach-cognition.js（core 旁路的薄封装）。
-import { cognizeOutreach, cooledFeedbackRecord, frustrationOf, noteOutreachFeedback } from './outreach-cognition.js?rev=20261212-v31';
+import { cognizeOutreach, cooledFeedbackRecord, frustrationOf, noteOutreachFeedback } from './outreach-cognition.js?rev=20261212-v32';
 // [localpatch:stage-pending-wire] 3e 触发侧：掉档提议攒批问一次、她表态（keep/letGo）再落档。
 // 模块零 import，依赖构造时注入；VM harness 靠 context 注入 ...stagePendingModule。
-import { createStagePending, renderPendingSelfPrompt } from './bridge/stage-pending.js?rev=20261212-v31';
+import { createStagePending, renderPendingSelfPrompt } from './bridge/stage-pending.js?rev=20261212-v32';
 // [localpatch:memory-intent-wire] 3d：自然语言表态（「这条留着」「忘了吧」「你还记得什么」）。
 // 规则在 core/memory-intent.js（纯函数、过线才动作），这里只接候选池与插件动作。
-import { createMemoryIntentWire } from './bridge/memory-intent-wire.js?rev=20261212-v31';
-import { detectMemoryIntent } from './memory-intent.js?rev=20261212-v31';
-import { resolvePriceTable, isPeakAt } from './model-prices.js?rev=20261212-v31';
-import { catalogChoices, findCatalogModel, pickCatalogFallback } from './model-options.js?rev=20261212-v31';
-import { createOutbox } from './outbox.js?rev=20261212-v31';
+import { createMemoryIntentWire } from './bridge/memory-intent-wire.js?rev=20261212-v32';
+import { detectMemoryIntent } from './memory-intent.js?rev=20261212-v32';
+import { resolvePriceTable, isPeakAt } from './model-prices.js?rev=20261212-v32';
+import { catalogChoices, findCatalogModel, pickCatalogFallback } from './model-options.js?rev=20261212-v32';
+import { createOutbox } from './outbox.js?rev=20261212-v32';
 import {
   DEFAULT_QQ_FISH_GUARD, appendFishGuardTrigger, assessFishDensity, fishGuardPromptLine, fishGuardReasonText,
   isFishName, normalizeQqFishGuard,
-} from '../plugins/coreecho-plus/lib/fish-guard.js?rev=20261212-v31';
+} from '../plugins/coreecho-plus/lib/fish-guard.js?rev=20261212-v32';
 import {
   assessConversationClosure, classifyMessage, closeGate, closurePromptBlock, closureStatus,
   closureSuppressesWake, makeClosureRecord, normalizeClosureConfig,
   normalizeClosureRecord, reopenClosure,
-} from './conversation-closure.js?rev=20261212-v31';
+} from './conversation-closure.js?rev=20261212-v32';
 import {
   adminFromQqConfig, adminMarker, adminPromptBlock,
-} from './admin-identity.js?rev=20261212-v31';
-import { isOwnerOnlyFrame, canConsumePending, buildQuestionAnswers } from './question-answers.js?rev=20261212-v31';
-import { createOwnerAudit } from './owner-audit.js?rev=20261212-v31';
-import { createTokenLedger } from './token-ledger.js?rev=20261212-v31';
+} from './admin-identity.js?rev=20261212-v32';
+import { isOwnerOnlyFrame, canConsumePending, buildQuestionAnswers } from './question-answers.js?rev=20261212-v32';
+import { createOwnerAudit } from './owner-audit.js?rev=20261212-v32';
+import { createTokenLedger } from './token-ledger.js?rev=20261212-v32';
 import {
   buildHandoffBlock, handoffIsUseful, normalizeRolloverConfig, shouldRollSession,
-} from './session-rollover.js?rev=20261212-v31';
-import { batchWindowFor, normalizeBatchWindows } from './wake-batch.js?rev=20261212-v31';
-import { evaluateLocalFilter, normalizeLocalFilter, FILTER_LABELS } from './wake-filter.js?rev=20261212-v31';
-import { createTurnGuard } from './turn-guard.js?rev=20261212-v31';
-import { createGateEventStore } from './gate-events.js?rev=20261212-v31';
-import { normalizeAllowlist, pickBacklogSessions } from './allowlist.js?rev=20261212-v31';
-import { buildPersonaIdentity, personaNameFromCard } from './persona-identity.js?rev=20261212-v31';
-import { createBiliMemory } from '../plugins/coreecho-plus/lib/bili-memory.js?rev=20261212-v31';
+} from './session-rollover.js?rev=20261212-v32';
+import { batchWindowFor, normalizeBatchWindows } from './wake-batch.js?rev=20261212-v32';
+import { evaluateLocalFilter, normalizeLocalFilter, FILTER_LABELS } from './wake-filter.js?rev=20261212-v32';
+import { createTurnGuard } from './turn-guard.js?rev=20261212-v32';
+import { createGateEventStore } from './gate-events.js?rev=20261212-v32';
+import { normalizeAllowlist, pickBacklogSessions } from './allowlist.js?rev=20261212-v32';
+import { buildPersonaIdentity, personaNameFromCard } from './persona-identity.js?rev=20261212-v32';
+import { createBiliMemory } from '../plugins/coreecho-plus/lib/bili-memory.js?rev=20261212-v32';
 import {
   DEFAULT_MEMORY_CARD_CONFIG, appendMemoryInboxEvent, looksNoteworthyMessage, resolveMemoryCardPaths, recallFullMemory,
   normalizeMemoryCardConfig, selectVisibleRecords, ruleEmotion, ensurePromptBlocksFresh,
-} from './memory-card.js?rev=20261212-v31';
+} from './memory-card.js?rev=20261212-v32';
 // [localpatch:memory-stage-keep] 3b：认知块里的分层状态（长期层盘点）。纯函数，只读卡。
-import { stageInventory } from './memory-stage.js?rev=20261212-v31';
+import { stageInventory } from './memory-stage.js?rev=20261212-v32';
 // [localpatch:inbox-salience] 入站显著性：让记忆 inbox 带上 salience，选择性编码才有输入。
 // [localpatch:inbox-salience 已撤回 2026-12-07] 原先这里 import perceive 给 inbox 算显著性，
 // 改由核心 core/memory-card.js 的 salienceOfInbox 自算（桥接通道没有情绪，算出来是残缺量）。
 // [localpatch:recall-rerank] 唤醒时二次重排 + 多步导航（规则版，零模型调用）。
-import { navigateRecall, renderRecallBlock } from './recall-rerank.js?rev=20261212-v31';
-import { normalizeLikingConfig, likingIndex } from './liking.js?rev=20261212-v31'; // [localpatch:liking-recall] 翻旧事也按好感偏置
+import { navigateRecall, renderRecallBlock } from './recall-rerank.js?rev=20261212-v32';
+import { normalizeLikingConfig, likingIndex } from './liking.js?rev=20261212-v32'; // [localpatch:liking-recall] 翻旧事也按好感偏置
 // [localpatch:recall-purpose] 设计稿 v38 回想目的性：同一池记忆，目的不同、想起的不同。
 // inferPurpose 把「这句话要干什么」判成 answer/decide/predict/regulate/plan（纯规则）；
 // recallFor 在 navigateRecall 的基础分上叠一层目的偏置（rerank.purpose.enabled 才生效）。
-import { inferPurpose, recallFor } from './recall-purpose.js?rev=20261212-v31';
+import { inferPurpose, recallFor } from './recall-purpose.js?rev=20261212-v32';
 // [localpatch:mood-single-writer] 回想余味的进程内交接（bridge 写 → runtime.tick 取走落盘）
-import { noteAffect } from './affect-mailbox.js?rev=20261212-v31';
-import { cognize, kgFromJSON } from './mind-model.js?rev=20261212-v31';
+import { noteAffect } from './affect-mailbox.js?rev=20261212-v32';
+import { cognize, kgFromJSON } from './mind-model.js?rev=20261212-v32';
 // [localpatch:persona-stance] F2：人格卡「价值立场」小节的确定性推导（cognition-line 的兜底 stance）。
-import { personaStanceSection } from './stance.js?rev=20261212-v31';
+import { personaStanceSection } from './stance.js?rev=20261212-v32';
 // [localpatch:v19-alignment] 心境 → 效价投影的唯一入口（§9 affect 因子 / §29 检索滤镜）。
 // 与插件宿主 plugins/coreecho/lib 共用同一份表，避免 mood.json 在两处被换算成不同的 V_cur。
-import { valenceFromMood, cardMoodValence } from './mood-valence.js?rev=20261212-v31';
+import { valenceFromMood, cardMoodValence } from './mood-valence.js?rev=20261212-v32';
 // [localpatch:memory-route] 检索路由：按消息类型决定要不要注入长期记忆 + 给什么 guard。
-import { routeDecision } from './memory-route.js?rev=20261212-v31';
+import { routeDecision } from './memory-route.js?rev=20261212-v32';
 // [localpatch:affect] 每轮情绪判定（规则版，零模型）：判眼前这句话的语气，给一句气口提示。
-import { judgeTurnTone, affectPromptLine } from './affect.js?rev=20261212-v31';
+import { judgeTurnTone, affectPromptLine } from './affect.js?rev=20261212-v32';
 // [localpatch:core-wiring] 把 CORE 终端（语气/场地/图式/好感/情绪预测+决策）接进唤醒提示：
 //   以前 queryCore 只被脚本调用，真正回话时只用了 judgeTurnTone，六个引擎大半白写。
-import { queryCore, corePromptBlock, coreShadowRecord, normalizeCoreTerminalConfig, composeInnerStance } from './core-terminal.js?rev=20261212-v31';
+import { queryCore, corePromptBlock, coreShadowRecord, normalizeCoreTerminalConfig, composeInnerStance } from './core-terminal.js?rev=20261212-v32';
 // [localpatch:core-tier-pool] CORE 遥测要能算出「套上 tier 过滤会剩几条」——只用它的过滤器口径，
 //   不改终端行为（真实接线见 docs/cases/2026-12-06-core-ignition.md 的 tier 缺口一节）。
-import { tierRecordFilter } from './memory-orchestration.js?rev=20261212-v31';
+import { tierRecordFilter } from './memory-orchestration.js?rev=20261212-v32';
 // [localpatch:bridge-core-line] Phase 5 第一波：CORE 提示词块抽成依赖注入工厂（VM harness 靠 context 注入同名导出）
-import { createCoreLine } from './bridge/core-line.js?rev=20261212-v31';
+import { createCoreLine } from './bridge/core-line.js?rev=20261212-v32';
 // [localpatch:bridge-cognition-line] 设计稿 v40 三支柱：默认 shadow，只写观测、不进提示词。
-import { createCognitionLine } from './bridge/cognition-line.js?rev=20261212-v31';
+import { createCognitionLine } from './bridge/cognition-line.js?rev=20261212-v32';
 // [localpatch:bridge-llm-line] 设计稿 P0-3：统一纯文本模型调用注入点（记忆审阅 / 知识图抽取共用一条通路）。
-import { createLlmLine } from './bridge/llm-line.js?rev=20261212-v31';
+import { createLlmLine } from './bridge/llm-line.js?rev=20261212-v32';
 // [localpatch:review-wiring] 2026-12-02 W3：角色卡审阅 / 上下文压缩的编排层（三条红线写在那里）。
-import { createReviewLine } from './bridge/review-line.js?rev=20261212-v31';
+import { createReviewLine } from './bridge/review-line.js?rev=20261212-v32';
 // [localpatch:person-card] 人物卡：眼前这个人的名字/称呼/关系/几件最牢的事（只读 relations.json）
 import {
   buildPersonCard, loadRelations, relationsPathFor,
-} from './person-card.js?rev=20261212-v31';
+} from './person-card.js?rev=20261212-v32';
 // [localpatch:cognition-relation-slot] 关系栏的唯一口径出口（core 层）。
 // 认知块「关系：…」这一行由它拼装，人物卡/场地闸共用同一套档位与提示语，不各造一份。
 // [localpatch:tier-single-source] relationTierOfPoints 是 core-line 的必填依赖
 //   （缺了 core-line 构造时直接抛 TypeError，桥接会秒崩）；与 relationSlotOf 同源同文件。
-import { relationSlotOf, relationTierOfPoints } from '../core/support/venue-gate.js?rev=20261212-v31';
+import { relationSlotOf, relationTierOfPoints } from '../core/support/venue-gate.js?rev=20261212-v32';
 // [localpatch:text-repair] 拼提示词前的文本整形（2026-12-09 接线）。判据住 core：
 // 写入方（*-daily.json 生成器，不在本仓库）会吐出「昨天跟他说了」×3 + 尾部「。。」这种坏文本，
 // 读取侧原来纯透传，坏行原样进提示词。这里压重复 → 折标点 → 按预算断在句读处。
-import { repairPromptText } from './text-repair.js?rev=20261212-v31';
+import { repairPromptText } from './text-repair.js?rev=20261212-v32';
 // [localpatch:prompt-budget] 注入预算分配（2026-12-09 接线）。判据住 core：
 // 每块有 weight/min/max，先满足保底、剩余按权重注水、满 max 的退出再分。
 // 开关在 config.json 的 promptBudget.enabled，默认关（见 roleHintForMode 里的说明）。
-import { applyPromptBudget, promptBudgetDigest, shouldLogPromptBudget, resolvePromptBudget } from './prompt-budget.js?rev=20261212-v31';
+import { applyPromptBudget, promptBudgetDigest, shouldLogPromptBudget, resolvePromptBudget } from './prompt-budget.js?rev=20261212-v32';
 // [localpatch:anchor-meta] 会话整理的锚点块：判据取 core/review-anchor.js（经 src 转发 shim）
-import * as reviewAnchor from './review-anchor.js?rev=20261212-v31';
-import { createReviewStore } from './bridge/review-store.js?rev=20261212-v31';
+import * as reviewAnchor from './review-anchor.js?rev=20261212-v32';
+import { createReviewStore } from './bridge/review-store.js?rev=20261212-v32';
 // [localpatch:attend-gate] 统一门控（shadow 记录 + enforce 真门，两个开关独立）
 // 2026-12-06：判据已上移到核心层 core/wake-rhythm.js，这里只留旧名字的转出。
 // [localpatch:wake-canonical-name] 2026-12-10：调用点改用正名 decideWakeRhythm。
 // 别名 decideAttendEnforcement 仍在 core/wake-rhythm.js 保留（旧名兼容），
 // 但这里用正名——之前 grep 「decideWakeRhythm」0 命中，让人误以为它没接上。
-import { computeAttendScore, decideWakeRhythm, normalizeAttendGate, judgeRest, restDigest } from './attend-gate.js?rev=20261212-v31';
+import { computeAttendScore, decideWakeRhythm, normalizeAttendGate, judgeRest, restDigest } from './attend-gate.js?rev=20261212-v32';
 // 废弃配置只告警一次（每次启动归零），避免每条唤醒都刷日志。
 let attendDeprecationWarned = false;
 // [localpatch:wake-rhythm] 旧键 socialV2.attendGate 的迁移提示，只喊一次。
@@ -190,50 +190,50 @@ let cognitionLoggedAt = 0;
 let coreLineLoggedAt = 0;
 // [localpatch:config-bom] 统一配置读取失败的节流（失败必须可见，但不许刷屏）。
 let configReadFailAt = 0;
-import { parseConfigText } from './bridge/config-read.js?rev=20261212-v31';
-import { decideWake } from './wake-decision.js?rev=20261212-v31';
-import { buildLocalComplete } from './local-models.js?rev=20261212-v31';
+import { parseConfigText } from './bridge/config-read.js?rev=20261212-v32';
+import { decideWake } from './wake-decision.js?rev=20261212-v32';
+import { buildLocalComplete } from './local-models.js?rev=20261212-v32';
 import {
   createVectorRecallCache, effectiveVectorMemoryConfig, embedTexts, finalizeVectorHits,
   normalizeVectorMemoryConfig, readVectorIndex, renderVectorRecallBlock, resolveVectorMemoryPaths,
   scoreVectorHits, vectorIndexRevision,
-} from './vector-memory.js?rev=20261212-v31';
+} from './vector-memory.js?rev=20261212-v32';
 import {
   activeMemoryPaths, activePersonaFile, activePersonaLayers, activePlatformStateDir, characterPaths, readCurrentCharacter,
   readCurrentCharacterStance, readPersonaLayerText,
-} from './character-persona.js?rev=20261212-v31';
-import { composePersonaLayers, personaSceneFromKey } from './persona-layers.js?rev=20261212-v31';
+} from './character-persona.js?rev=20261212-v32';
+import { composePersonaLayers, personaSceneFromKey } from './persona-layers.js?rev=20261212-v32';
 // [localpatch:skill-catalog] 技能层（叶）：读盘在 src/skill-catalog.js，选段在 core/skill-panel.js。
-import { loadSkillCatalog } from './skill-catalog.js?rev=20261212-v31';
-import { selectSkills } from './skill-panel.js?rev=20261212-v31';
-import { isHardDirectWakeReason, hasStrictDirectUnread } from './wake-policy.js?rev=20261212-v31';
-import { DEFAULT_GROUP_POLICY, normalizeGroupPolicy, groupTier, shouldSkipTriggerForTier } from './group-policy.js?rev=20261212-v31';
-import { buildContextSnapshot, DEFAULT_SNAPSHOT_CAPS } from './context-snapshot.js?rev=20261212-v31';
-import { planClose } from './action-planner.js?rev=20261212-v31';
-import { buildRepeatBlock, findRepeatSend, repeatGuardOptions } from './repeat-guard.js?rev=20261212-v31'; // [localpatch:repeat-guard]
+import { loadSkillCatalog } from './skill-catalog.js?rev=20261212-v32';
+import { selectSkills } from './skill-panel.js?rev=20261212-v32';
+import { isHardDirectWakeReason, hasStrictDirectUnread } from './wake-policy.js?rev=20261212-v32';
+import { DEFAULT_GROUP_POLICY, normalizeGroupPolicy, groupTier, shouldSkipTriggerForTier } from './group-policy.js?rev=20261212-v32';
+import { buildContextSnapshot, DEFAULT_SNAPSHOT_CAPS } from './context-snapshot.js?rev=20261212-v32';
+import { planClose } from './action-planner.js?rev=20261212-v32';
+import { buildRepeatBlock, findRepeatSend, repeatGuardOptions } from './repeat-guard.js?rev=20261212-v32'; // [localpatch:repeat-guard]
 import {
   buildReplyStateLine, buildWaitNote, replyStateOf, snapshotReplyState,
-} from './reply-ledger.js?rev=20261212-v31'; // [localpatch:reply-ledger]
-import { dedupeSessionMappings } from './session-map.js?rev=20261212-v31';
-import { checkProfileMcp, presetMismatch } from './dsh-health.js?rev=20261212-v31';
-import { createContextTelemetry } from './context-telemetry.js?rev=20261212-v31';
-import { createBiliDynamicsSync } from '../plugins/coreecho-plus/lib/bili-dynamics.js?rev=20261212-v31';
-import { createBiliShareScheduler } from '../plugins/coreecho-plus/lib/bili-share-scheduler.js?rev=20261212-v31';
+} from './reply-ledger.js?rev=20261212-v32'; // [localpatch:reply-ledger]
+import { dedupeSessionMappings } from './session-map.js?rev=20261212-v32';
+import { checkProfileMcp, presetMismatch } from './dsh-health.js?rev=20261212-v32';
+import { createContextTelemetry } from './context-telemetry.js?rev=20261212-v32';
+import { createBiliDynamicsSync } from '../plugins/coreecho-plus/lib/bili-dynamics.js?rev=20261212-v32';
+import { createBiliShareScheduler } from '../plugins/coreecho-plus/lib/bili-share-scheduler.js?rev=20261212-v32';
 // [localpatch:notes-qq] QQ 这条路的提示词是桥接自己拼的，DSH 的 systemPrompt 段到不了这里，
 // 所以「最近两天的日记 + 锚点」在 QQ 侧必须由桥接调同一个渲染出口（按场景给额度）。
-import { renderNotes } from '../plugins/coreecho-plus/host/notes.js?rev=20261212-v31';
-import { createBiliCardSender, normalizeCardMode } from '../plugins/coreecho-plus/lib/bili-card.js?rev=20261212-v31';
-import { matchesBiliRoute, handleBiliRoute } from '../plugins/coreecho-plus/lib/routes-bili.js?rev=20261212-v31';
-import { matchesSlangRoute, handleSlangRoute } from '../plugins/coreecho-plus/lib/routes-slang.js?rev=20261212-v31';
-import { matchesStickerAdminRoute, handleStickerAdminRoute } from '../plugins/coreecho-plus/lib/routes-stickers.js?rev=20261212-v31';
-import { handleSendRoutes } from '../plugins/coreecho-plus/lib/routes-send.js?rev=20261212-v31';
-import { handleSocialV2QueryRoutes } from '../plugins/coreecho-plus/lib/routes-socialv2-query.js?rev=20261212-v31';
-import { handleSocialV2WaitRoutes } from '../plugins/coreecho-plus/lib/routes-socialv2-wait.js?rev=20261212-v31';
-import { handleSocialV2MediaRoutes } from '../plugins/coreecho-plus/lib/routes-socialv2-media.js?rev=20261212-v31';
-import { handleSocialV2SendRoutes } from '../plugins/coreecho-plus/lib/routes-socialv2-send.js?rev=20261212-v31';
-import { handleSocialV2SessionRoutes } from '../plugins/coreecho-plus/lib/routes-socialv2-session.js?rev=20261212-v31';
-import { handleSocialRoutes } from '../plugins/coreecho-plus/lib/routes-social.js?rev=20261212-v31';
-import { fetchVideoInfo } from '../plugins/coreecho-plus/lib/bili-api.js?rev=20261212-v31';
+import { renderNotes } from '../plugins/coreecho-plus/host/notes.js?rev=20261212-v32';
+import { createBiliCardSender, normalizeCardMode } from '../plugins/coreecho-plus/lib/bili-card.js?rev=20261212-v32';
+import { matchesBiliRoute, handleBiliRoute } from '../plugins/coreecho-plus/lib/routes-bili.js?rev=20261212-v32';
+import { matchesSlangRoute, handleSlangRoute } from '../plugins/coreecho-plus/lib/routes-slang.js?rev=20261212-v32';
+import { matchesStickerAdminRoute, handleStickerAdminRoute } from '../plugins/coreecho-plus/lib/routes-stickers.js?rev=20261212-v32';
+import { handleSendRoutes } from '../plugins/coreecho-plus/lib/routes-send.js?rev=20261212-v32';
+import { handleSocialV2QueryRoutes } from '../plugins/coreecho-plus/lib/routes-socialv2-query.js?rev=20261212-v32';
+import { handleSocialV2WaitRoutes } from '../plugins/coreecho-plus/lib/routes-socialv2-wait.js?rev=20261212-v32';
+import { handleSocialV2MediaRoutes } from '../plugins/coreecho-plus/lib/routes-socialv2-media.js?rev=20261212-v32';
+import { handleSocialV2SendRoutes } from '../plugins/coreecho-plus/lib/routes-socialv2-send.js?rev=20261212-v32';
+import { handleSocialV2SessionRoutes } from '../plugins/coreecho-plus/lib/routes-socialv2-session.js?rev=20261212-v32';
+import { handleSocialRoutes } from '../plugins/coreecho-plus/lib/routes-social.js?rev=20261212-v32';
+import { fetchVideoInfo } from '../plugins/coreecho-plus/lib/bili-api.js?rev=20261212-v32';
 import {
   loadSlang,
   saveSlang,
@@ -247,7 +247,7 @@ import {
   mergeEvidence,
   SLANG_STATUS,
   SLANG_MAX_ENTRIES
-} from '../plugins/coreecho-plus/lib/slang-learner.js?rev=20261212-v31';
+} from '../plugins/coreecho-plus/lib/slang-learner.js?rev=20261212-v32';
 import {
   loadStickerStore,
   saveStickerStore,
@@ -258,13 +258,13 @@ import {
   buildStickerStrategyHint,
   applyStickerNote,
   markStickerUsed
-} from '../plugins/coreecho-plus/lib/sticker-lib.js?rev=20261212-v31';
+} from '../plugins/coreecho-plus/lib/sticker-lib.js?rev=20261212-v32';
 import {
   buildStickerMatchHint,
   detectEmotions,
   ensureStickerIndex,
   rankStickers
-} from '../plugins/coreecho-plus/lib/sticker-semantics.js?rev=20261212-v31';
+} from '../plugins/coreecho-plus/lib/sticker-semantics.js?rev=20261212-v32';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
