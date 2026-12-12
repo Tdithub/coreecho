@@ -395,7 +395,7 @@ function latestDigestLine(maxAgeDays) {
   return "";
 }
 // [localpatch:digest-daily] 昨天的三行（发生了什么 / 心情 / 没说完的）
-function latestDailyLine(maxAgeDays) {
+function latestDaily(maxAgeDays) {
   try {
     const files = fs.readdirSync(DIGEST_DIR).filter((f) => /-daily\.json$/.test(f)).sort();
     for (const f of files.reverse()) {
@@ -409,10 +409,22 @@ function latestDailyLine(maxAgeDays) {
       //   不是那天的事。它照样被当摘要念进提示词，读起来像给别人下的指令。
       //   判据：出现这些元话术就整条丢弃，宁可少一行，也别把模板当回忆。
       if (d && d.line && /字内|第三行|旁白视角|不要写|具体的人\/事/.test(String(d.line))) continue;
-      if (d && d.line) return String(d.line).split("|").map((s) => s.trim()).filter(Boolean);
+      if (d && d.line) {
+        const lines = String(d.line).split('|').map((s) => s.trim()).filter(Boolean);
+        // [localpatch:digest-stamp] 2026-12-12 用户：「有一点地方只显示日期没时间」。
+        //   【昨天】这行原来是裸散文（「我昨天跟他说…」），连是哪天都没交代；
+        //   日期取 json 的 period（那天发生的事），由调用方拼进抬头。
+        const period = String(d.period ?? '').trim() || (/^(\d{4}-\d{2}-\d{2})/.exec(f)?.[1] ?? '');
+        return { period, lines };
+      }
     }
   } catch {}
-  return [];
+  return { period: '', lines: [] };
+}
+
+// 兼容旧调用：只要文本的话用它
+function latestDailyLine(maxAgeDays) {
+  return latestDaily(maxAgeDays).lines;
 }
 // [localpatch:leaf-prompt] 把 leaves.json 的账本用起来：最近常用的小事，一句轻提示（≤50 字）
 const LEAF_FILE = path.join(CHARACTER_ROOT_FOR_DIGEST(), "leaves.json")
@@ -469,7 +481,8 @@ function digestPromptLine() {
   if (now - __digestCache.at < 600000) return __digestCache.text;
     // [localpatch:digest-format] 分成「昨天 / 这周」两行，别糊成一句
     const segs = [];
-    const daily = latestDailyLine(2);
+    const dailyDigest = latestDaily(2);
+    const daily = dailyDigest.lines;
     if (daily.length) {
       // [localpatch:text-repair] 先整形再拼：原来直接 join + slice(0,110)，既不压重复、
       // 又可能把半句话从中截断。repairPromptText 会压掉三连重复、折标点、断在句读处。
@@ -478,7 +491,10 @@ function digestPromptLine() {
         // 可观测：dropped>0 说明上游 daily 生成器又吐了坏文本（不是本层的锅）
         log(`【昨天】整形：压掉 ${body.dropped} 段重复（${daily.join("；").length} → ${body.chars} 字）`);
       }
-      if (body.text) segs.push("【昨天】" + body.text + (body.truncated ? "" : "。"));
+      // [localpatch:digest-stamp] 抬头带那天：`【昨天 · 2026-12-10】`——
+      //   与记忆卡 / 锚点同一口径（时间由我们写，正文照旧是那边生成的散文）。
+      const head = dailyDigest.period ? `【昨天 · ${dailyDigest.period}】` : "【昨天】";
+      if (body.text) segs.push(head + body.text + (body.truncated ? "" : "。"));
     }
     // [localpatch:diary-md] 定位文档 §四5：「这周 / 这个月」退役。
     //   那两个是系统生成的摘要（author=generated），跟她日记里写的东西本来就重复，
