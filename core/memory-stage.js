@@ -18,7 +18,7 @@
 export const MEMORY_STAGE_VERSION = 2; // v2：加量子层（感时在中间的枢纽结构）
 
 // [localpatch:schema-lowinfo] 2026-12-11：低信息记录不进「一直记得」盘点（判据与入卡闸同口径，单一来源）
-import { isLowInfoRecord } from './schema.js?rev=20261212-v35';
+import { isLowInfoRecord } from './schema.js?rev=20261212-v36';
 
 export const MEMORY_STAGES = Object.freeze(['staging', 'long', 'quantum', 'archive']);
 
@@ -368,6 +368,9 @@ export function demotionNotices(changed, { maxChars = 40, maxItems = 8 } = {}) {
       kind: item.kind ?? 'proposed',
       id: rec.id ?? null,
       gist: String(rec.gist ?? rec.text ?? '').trim().slice(0, maxChars),
+      // [localpatch:stage-attribution] 同 stageInventory：归属另给，不进 gist。
+      //   注意这是落盘字段——只有本次及以后新产生的提议带 who，老账本没有，读端要容忍空。
+      who: String(rec.isSelf === true ? '我' : (rec.speaker || '')).trim(),
       from: item.from,
       to: item.to,
       reason: item.reason,
@@ -423,6 +426,10 @@ export function stageInventory(card, { stage = 'long', maxItems = 20, maxChars =
     items.push({
       id: rec.id ?? null,
       gist: String(rec.gist ?? rec.text ?? '').trim().slice(0, maxChars),
+      // [localpatch:stage-attribution] 「一直记得」也要能回答是谁的事（2026-12-12）。
+      //   与 core/mind-model.js recalledRefs 同一口径：isSelf→我，否则取 speaker；
+      //   拿不到就空串，渲染侧不指名。不拼进 gist——gist 会被 slice 截，名字在头部先被切掉。
+      who: String(rec.isSelf === true ? '我' : (rec.speaker || '')).trim(),
       weight: Math.round(num(rec.weight, 0) * 100) / 100,
       silenceDays: Math.round(silenceAgeDays(rec, now) * 10) / 10,
       keepCount: Math.max(0, Math.floor(Number(rec.keepCount) || 0)),

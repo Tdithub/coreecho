@@ -87,9 +87,21 @@ export function cognitionPromptBlock(out, opt = {}) {
   // 两段都只在有内容时才出现——分层关着 / 卡里没有长期记忆时，这一块完全不存在（旧行为）。
   const stage = opt.stage && typeof opt.stage === 'object' ? opt.stage : null;
   if (stage) {
-    const long = (Array.isArray(stage.long) ? stage.long : []).map((s) => clip(s, 26)).filter(Boolean).slice(0, 3);
+    // [localpatch:stage-attribution] 条目现在是 {gist, who}；兼容老的纯字符串（历史 stub / 旧账本）。
+    //   名字占几个字就少留几个字给正文，26 字篇幅不变；who 为空或正文已以它开头 → 不重复。
+    const line = (s) => {
+      const gist = String(s?.gist ?? s ?? '').trim();
+      const who = String(s?.who ?? '').trim();
+      if (!gist) return '';
+      const body = clip(gist, who ? 26 - who.length - 1 : 26);
+      // 去重只认「名字真的在正文开头」。单字归属（「我」）太容易误伤以它开头的正文
+      // （「我自己的想法」）→ 一律保留前缀，宁可重复一个字也不把归属吞掉。
+      const dup = who.length > 1 && gist.startsWith(who);
+      return who && !dup ? `${who}：${body}` : body;
+    };
+    const long = (Array.isArray(stage.long) ? stage.long : []).map(line).filter(Boolean).slice(0, 3);
     if (long.length) parts.push(`一直记得：${long.join('；')}`);
-    const fading = (Array.isArray(stage.fading) ? stage.fading : []).map((s) => clip(s, 26)).filter(Boolean).slice(0, 3);
+    const fading = (Array.isArray(stage.fading) ? stage.fading : []).map(line).filter(Boolean).slice(0, 3);
     if (fading.length) parts.push(`正在变模糊：${fading.join('；')}`);
   }
   // [localpatch:cognition-relation-slot] 关系栏：由好感度决定的一行事实，写法在 core（relationSlotOf）。
@@ -213,8 +225,14 @@ export function createCognitionLine(deps = {}) {
           // 才该写「正在变模糊」让她有机会表态；confirmed（已落档/已忘）再写就成了幽灵提示。
           // 老账本没有 kind（v1 之前）→ 按 confirmed 读，宁可少提也不重复提已经落档的。
           const proposed = notices.filter((n) => n?.kind === 'proposed');
-          const fading = proposed.slice(0, 3).map((n) => n?.gist).filter(Boolean);
-          const long = (Array.isArray(longItems) ? longItems : []).map((i) => i?.gist).filter(Boolean);
+          // [localpatch:stage-attribution] 带上 who（2026-12-12）。gist 仍是纯正文，
+          //   who 另给——渲染处才拼「谁：…」，避免名字被 clip 从头部切掉。
+          //   老账本的 notice 没有 who（落盘时还没这个字段）→ 空串，渲染时不指名。
+          const pack = (list) => (Array.isArray(list) ? list : [])
+            .map((x) => ({ gist: String(x?.gist ?? '').trim(), who: String(x?.who ?? '').trim() }))
+            .filter((x) => x.gist);
+          const fading = pack(proposed).slice(0, 3);
+          const long = pack(longItems).slice(0, 3);
           if (long.length || fading.length) stageInfo = { long, fading };
         } catch { stageInfo = null; }
       }

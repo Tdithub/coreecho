@@ -617,3 +617,22 @@ test('t9-ready 接线：插件真的把 ready 喂进 stageDigest', () => {
   assert.ok(pluginSrc.includes('readyToRise: readyCount.ready'), '插件没把 ready 喂给 stageDigest');
   assert.ok(facadeSrc.includes('countReadyToRise'), 'core/index.js 门面没导出 countReadyToRise');
 });
+
+test('[归属] 盘点与掉层提示都带 who：是我 / 是谁说的；没有就空串', () => {
+  const card = { records: [
+    rec({ id: 'a', gist: '一起吃饭', weight: 1.9, stage: 'long', lastSeenAt: NOW - 2 * DAY, speaker: '土豆' }),
+    rec({ id: 'b', gist: '我自己的想法', weight: 1.8, stage: 'long', lastSeenAt: NOW - 3 * DAY, isSelf: true }),
+  ] };
+  const inv = stageInventory(card, { stage: 'long', now: NOW });
+  const byId = new Map(inv.map((i) => [i.id, i.who]));
+  assert.equal(byId.get('a'), '土豆', '别人的事带名字');
+  assert.equal(byId.get('b'), '我', '自己的事标我');
+
+  const changed = [
+    { to: 'quantum', from: 'staging', kind: 'proposed', reason: 'sink', record: rec({ id: 'c', gist: '晚安', speaker: '土豆' }) },
+    { to: 'quantum', from: 'staging', kind: 'proposed', reason: 'sink', record: rec({ id: 'd', gist: '随便一句' }) },
+  ];
+  const notices = demotionNotices(changed);
+  assert.equal(notices.find((n) => n.id === 'c').who, '土豆', '掉层提示带说话人');
+  assert.equal(notices.find((n) => n.id === 'd').who, '', '没有说话人就空串，不指名');
+});

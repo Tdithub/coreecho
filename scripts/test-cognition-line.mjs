@@ -301,7 +301,8 @@ test('[stage] 影子记录带上分层快照（事后校准）', () => {
   });
   createCognitionLine(deps).cognitionPromptLine('private:10001', '在吗', null);
   const line = JSON.parse(fs.readFileSync(path.join(deps.coreDir, 'cognition-shadow.jsonl'), 'utf8').trim());
-  assert.deepEqual(line.stage, { long: ['一起吃饭'], fading: [] });
+  // [localpatch:stage-attribution] long/fading 从纯字符串改为 {gist, who}（who 可空）。
+  assert.deepEqual(line.stage, { long: [{ gist: '一起吃饭', who: '' }], fading: [] });
 });
 
 // [localpatch:cognition-relation-slot] 关系栏：好感度决定她怎么看待眼前这个人。
@@ -406,4 +407,16 @@ test('[归属] 「想起」要能看出是谁说的；旧形状（只有 recalle
   assert.doesNotMatch(withWho, /；：/, '空归属不许留下孤零零的冒号');
   const legacy = cognitionPromptBlock({ recalled: ['一起吃饭'] });
   assert.match(legacy, /想起：一起吃饭/, '旧数据（无 recalledRefs）照旧纯正文');
+});
+
+test('[归属] 一直记得 / 正在变模糊 带名字；旧的纯字符串照旧', () => {
+  const block = cognitionPromptBlock({}, {
+    stage: {
+      long: [{ gist: '一起吃饭', who: '土豆' }, { gist: '我自己的想法', who: '我' }],
+      fading: [{ gist: '晚安', who: '土豆' }, '随便一句'],
+    },
+  });
+  assert.match(block, /一直记得：土豆：一起吃饭；我：我自己的想法/, '长期层带归属');
+  assert.match(block, /正在变模糊：土豆：晚安/, '掉层带归属');
+  assert.match(block, /土豆：晚安；随便一句/, '旧的纯字符串条目不加冒号');
 });
