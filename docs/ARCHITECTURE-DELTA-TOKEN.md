@@ -146,7 +146,7 @@ delivered latency p50=3386ms p90=5272ms avg=6911ms
 | --- | --- | --- | --- |
 | `role.maxInjectChars` | 6000 | 人格总预算 | bridge/B站/桌宠 |
 | `promptBudget.totalChars` | 12000（core）/ 20000（本机） | 注入预算的**尺子**：只决定 `[prompt] total=X/N` 的告警线 | bridge |
-| `promptBudget.personaMaxChars` | 3000（core）/ 4000（本机） | 人格块自己的硬上限，**和总量分开**：抬总量不自动放宽人格，反之亦然 | bridge |
+| `promptBudget.personaMaxChars` | 3000（core）/ 6000（本机） | 人格块自己的硬上限，**和总量分开**：抬总量不自动放宽人格，反之亦然 | bridge |
 | `persona.md` | 角色核心 | 身份/底线/风格 | 三端注入 |
 | `persona.daily.md` | 空 | 近期状态 | 三端注入 |
 | `persona.scenes/*.md` | 空 | 平台场景 | 按平台/会话选 |
@@ -168,6 +168,11 @@ delivered latency p50=3386ms p90=5272ms avg=6911ms
 > 会让 `[prompt]` **每轮**都算 `over`（"超阈值立刻打"变成每轮都打）。主人选的是
 > 「先不拿 3000 收她」，persona-lite（把人整理成核心 + 可裁层）那条债仍然欠着——
 > 抬上限只是不再用告警替她做决定。
+>
+> **2026-12-12 更正（4000 → 6000）**：4000 也不够——接入细节层后**私聊人格实测 4693**
+> （见「群分层 + 人格语气」那节的实测），4000 会长期告警。本机现已抬到 **6000**
+> （`~/.dsh/coreecho/config.json` 顶层 `promptBudget.personaMaxChars`；`totalChars` 仍 20000），
+> **core 默认仍是 3000**。persona-lite 那条债一并还欠着：抬上限只是别拿告警替她做决定。
 
 ---
 
