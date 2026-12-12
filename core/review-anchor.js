@@ -910,6 +910,10 @@ export function composeAnchorLines({ pages = [], records = [], config = {}, now 
   //   【这几件还记得】…（原文）
   // 不分的话，混排在同一列表里，以后读提示词会以为是同一类内容重复了两轮。
   const PAGES_HEAD = '【我整理过的】';
+  // [2026-12-12 用户拍板「加」] 抬头下面那一句是写给**她自己**的工具提醒：说「打开」+标题，
+  //   review_open 就能按标题翻到那篇。12-11 收编进 core 时被当成说明文字丢了，她也就少了这条线索。
+  // 代价：整理稿标题 10~20 字，这句固定 26 字；只在真有整理稿且预算够时出。
+  const PAGES_HINT = '（想细看哪篇，说「打开」+标题，我按标题就能开）';
   const RECORDS_HEAD = '【这几件还记得】';
   // [2026-12-11 用户定义] 私底下的事单独成组 + 一句规则：她知道，但群里不主动提；
   //   主人要求时可以例外（allowPrivateMention=true → 并入正常组、不加规则句）。
@@ -920,6 +924,7 @@ export function composeAnchorLines({ pages = [], records = [], config = {}, now 
   let omitted = 0;
   const used = { pages: 0, records: 0 };
   let lastSource = '';
+  let pagesHinted = false;
   const normalItems = items.slice(0, normalCap);
   omitted += items.length - normalItems.length;
   for (const it of normalItems) {
@@ -930,6 +935,12 @@ export function composeAnchorLines({ pages = [], records = [], config = {}, now 
       lines.push(head);
       chars += head.length + 1;
       lastSource = it.source;
+      // 第一次摆整理稿抬头时补那句用法；预算不够就先不给正文，抬头+提示一起让位
+      if (it.source === 'page' && chars + PAGES_HINT.length + 1 <= budget) {
+        lines.push(PAGES_HINT);
+        chars += PAGES_HINT.length + 1;
+        pagesHinted = true;
+      }
     }
     if (chars + it.text.length + 1 > budget) { omitted += 1; continue; }
     lines.push(it.text);
@@ -960,7 +971,9 @@ export function composeAnchorLines({ pages = [], records = [], config = {}, now 
   }
   return {
     lines, chars, used, omitted, privateCount,
+    hinted: pagesHinted,
     heads: { pages: PAGES_HEAD, records: RECORDS_HEAD, private: PRIVATE_HEAD },
+    hints: { pages: PAGES_HINT, private: PRIVATE_HINT },
   };
 }
 
