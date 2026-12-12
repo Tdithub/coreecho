@@ -29,10 +29,15 @@ if (shouldLogPromptBudget(turnNo, d.over, { changed, first }).log) log(d.line);
 
 | digest | 位置 | 输出样例 |
 | --- | --- | --- |
-| `promptBudgetDigest` | 预算裁完之后 | `[prompt] total=5641/14000 persona=36.4% recent=610` |
-| `stageDigest` | 记忆维护结算之后 | `[stage] promoted=0 demoted=2 proposed=1 records=2708` |
-| `restDigest` | 她真的安静下来那一刻 | `[rest] closed→rest=1000ms observeMs=0 verdict=immediate` |
-| `anchorDensityDigest` | 生成锚点行之后 | `[anchors] lines=31 chars=1199 records=31 omitted=9` |
+| `promptBudgetDigest` | 预算裁完之后 | `[prompt] total=15483/20000 persona=32.0% live=200 review=0 memory=3931` |
+| `stageDigest` | 记忆维护结算之后 | `[stage] promoted=0 demoted=0 proposed=0 records=1370 staging=1290 long=80 quantum=0 archive=0 ready=3 head=1.59/1.6 headAge=0.7d` |
+| `restDigest` | 她真的安静下来那一刻 | `[rest] closed→rest=0ms observeMs=300000 rejected=0 verdict=immediate` |
+| `anchorDensityDigest` | 生成锚点行之后 | `[anchors] lines=31 content=16 chars=1035 pages=2 records=14 omitted=826` |
+
+**（2026-12-12 更正）**上表样例已按真机日志实测对齐：原样例缺
+`staging/long/quantum/archive/ready/head/headAge`、`content`、`rejected` 等字段——
+照旧样例抄格式回传会缺字段。**回传一律整行原样贴回，字段以日志实际输出为准**
+（日志侧加字段不需要同步改这边，别按样例数）。
 
 **采样规则统一**（`shouldLogPromptBudget` 已支持四种触发）：
 超阈值立刻打 / 有变化立刻打 / 启动首轮基线 / 其余每 20 轮。
@@ -90,12 +95,12 @@ log(anchorDensityDigest({ lines, chars, used, omitted }).line);
 ## 任务 5：回传数据（跑一天后）
 
 ```text
-把这几行原样贴回来即可（不需要整理）：
+把这几行原样贴回来即可（不需要整理，字段以日志实际输出为准）：
 
-[prompt] total=… persona=…% recent=… review=… memory=…
-[stage] promoted=… demoted=… proposed=… records=… staging=… long=… quantum=… archive=…
-[rest] closed→rest=…ms observeMs=… verdict=…
-[anchors] lines=… chars=… pages=… records=… omitted=…
+[prompt] total=…/… persona=…% live=… review=… memory=…
+[stage] promoted=… demoted=… proposed=… records=… staging=… long=… quantum=… archive=… ready=… head=… headAge=…
+[rest] closed→rest=…ms observeMs=… rejected=… verdict=…
+[anchors] lines=… content=… chars=… pages=… records=… omitted=…
 
 另外两条问题请直接回答：
 1 她这两天的整理稿/日记篇数：整理稿 __ 篇，日记 __ 天
@@ -106,9 +111,9 @@ log(anchorDensityDigest({ lines, chars, used, omitted }).line);
 
 ```text
 [stage] 出现且非 disabled          → 分层真跑起来了
-[prompt] total ≤ 12000            → 预算生效
+[prompt] total ≤ totalChars（真机 20000）→ 预算生效；盯余量别只盯「超没超」
 [rest] verdict=immediate          → 收尾不必干等
-[anchors] lines 在 10~40          → 密度合适（>45 太多，<3 太少）
+[anchors] content（pages+records）≤ 16 → 密度合适（上限 12-11 已校准 40→16，与 maxHooks 同口径；<3 太少）
 [stage] proposed 一天几十条        → 阈值偏松，先调再进 B 阶段
 ```
 

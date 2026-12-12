@@ -63,12 +63,33 @@ config.json 加：
 ## 四、一周后要回的数字
 
 ```text
-[stage] … ready=N              ← 阈值拍板依据（稳定0~2→降门槛/上升→不动/晃→等）
-[prompt] total persona recent  ← 预算达标
-[rest] verdict                 ← 收尾时长
-[anchors] lines content        ← 密度（16 内）
+[stage]   plugin.log——整行**原样贴回**（真行比本单旧样例多 6 个字段：
+          staging/long/quantum/archive/head/headAge，可能带 ⚠ 和中文注解）。
+          ready=N 是阈值拍板依据：稳定0~2→降门槛 / 上升→不动 / 晃→等。
+[prompt]  bridge.log——**采样行，不是每轮行**：只在 超阈值/有变化/首轮/每20轮 打；
+          全天 0 条属正常，不代表没在跑。出现时盯**余量**
+          （如 total=15483/20000 → 离上限只剩 4.5k），比「超没超」更值得看。
+[rest]    bridge.log——verdict ← 收尾时长
+[anchors] plugin.log（形如 [notes] [anchors] …，同样采样）——
+          content= 才是密度行数（pages+records，16 内）；chars 只管体积，
+          判「一墙标题」看条数不看字数。
 cognition-shadow.jsonl vs 真注入 ← 认知效果对比
 stats.skippedLowInfo           ← 低信息闸拦截量
+            （另有留样 low-info-skipped.jsonl + plugin.log「跳过无信息短句：N 条」）
+```
+
+### 4c 首日基线（2026-12-12 PC 回传，一周后对着这组看变化）
+
+```text
+· 闸已计数：stats.skippedLowInfo=3；plugin.log 10:13:56 一条
+  「记忆卡跳过无信息短句：1 条」；被拦原话可回看 low-info-skipped.jsonl。
+  （真机闸值按当日样本校准定为 5，不是本单写的 8——见 4b 的读法照旧。）
+· ready=3 恒定一小时：判断线「稳定 0~2→降门槛」门外一点点，先记着不动。
+· [prompt] 全天 0 条（12-11 的 bridge.log.1 也只 16 条）——采样行为，不是故障；
+  唯一可用值 23:05 total=15483/20000，余 4.5k。
+· [anchors] chars 832→1035（5ade3ab9：锚点带上原话+她接的那句），
+  content 仍顶在 16、omitted=826（+12）——体积变了、条数形状没变：
+  票 #4「一墙标题」按条数看仍开着。
 ```
 
 ### 4a 钥匙①（认知块）的验收
