@@ -2199,4 +2199,9 @@ test('低信息闸的条数从 ingestInboxLines 的结果里出来', () => {
   assert.equal(out.added, 1, '只有长句入库');
   assert.equal(out.skippedLowInfo, 2, '拦了 2 条必须从结果里出来');
   assert.equal(card.stats.skippedLowInfo, 2, 'stats 留痕');
+  // 真机踩过：被挡的行如果不算「处理过」，维护就不会落盘，同一句每分钟重判一次
+  assert.equal(out.processed, 3, '三行都算处理过（含被挡的两行）');
+  const again = ingestInboxLines(card, [mk('好好', NOW - 60_000), mk('嗯', NOW - 30_000)], cfg, NOW + 60_000);
+  assert.equal(again.processed, 0, '同一句第二轮不该再被判一次');
+  assert.equal(again.skippedLowInfo, 0, '第二轮不该再记数');
 });

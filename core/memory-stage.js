@@ -18,7 +18,7 @@
 export const MEMORY_STAGE_VERSION = 2; // v2：加量子层（感时在中间的枢纽结构）
 
 // [localpatch:schema-lowinfo] 2026-12-11：低信息记录不进「一直记得」盘点（判据与入卡闸同口径，单一来源）
-import { isLowInfoRecord } from './schema.js?rev=20261212-v28';
+import { isLowInfoRecord } from './schema.js?rev=20261212-v29';
 
 export const MEMORY_STAGES = Object.freeze(['staging', 'long', 'quantum', 'archive']);
 
