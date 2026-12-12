@@ -209,3 +209,17 @@ test('shouldLogPromptBudget：超阈值 / 首轮基线 / 有变化 / 采样，�
   assert.equal(m.shouldLogPromptBudget(1, false, { first: true }).reason, 'first-baseline', '启动首轮给基线');
   assert.equal(m.shouldLogPromptBudget(5, false, { changed: true }).reason, 'changed', '真有升降/变化立刻打');
 });
+
+test('shouldLogPromptBudget：跨天首轮给一个日基线（2026-12-12 增，不动采样节奏）', async () => {
+  const m = await import('../src/prompt-budget.js');
+  // 跨天且非采样轮也要打：这是「晚上不会整天空着」的保证
+  assert.equal(m.shouldLogPromptBudget(3, false, { dayKey: '2026-12-12', lastDayKey: '2026-12-11' }).reason, 'day-baseline');
+  assert.equal(m.shouldLogPromptBudget(3, false, { dayKey: '2026-12-12', lastDayKey: '2026-12-11' }).log, true);
+  // 同一天内不重复打（基线只给一次，采样规则照旧接管）
+  assert.equal(m.shouldLogPromptBudget(3, false, { dayKey: '2026-12-12', lastDayKey: '2026-12-12' }).log, false);
+  assert.equal(m.shouldLogPromptBudget(20, false, { dayKey: '2026-12-12', lastDayKey: '2026-12-12' }).reason, 'sample', '同日仍然采样');
+  // 不传 dayKey → 与旧版完全一致（老调用方零影响）
+  assert.equal(m.shouldLogPromptBudget(3, false, {}).log, false);
+  assert.equal(m.shouldLogPromptBudget(1, false, { dayKey: '2026-12-12', lastDayKey: '2026-12-11', first: true }).reason, 'first-baseline', '首轮仍优先于日界');
+  assert.equal(m.shouldLogPromptBudget(9, true, { dayKey: '2026-12-12', lastDayKey: '2026-12-11' }).reason, 'over-threshold', '超阈值最高优先');
+});

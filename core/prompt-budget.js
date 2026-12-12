@@ -313,14 +313,25 @@ export function promptBudgetDigest(result, { alert = PROMPT_BUDGET_ALERT, enable
  * @param {boolean} over promptBudgetDigest().over
  * @returns {{ log:boolean, reason:string }}
  */
-export function shouldLogPromptBudget(turnNo, over, { sampleEvery = 20, changed = false, first = false } = {}) {
-  // 四种触发（2026-12-10 与 PC 端口径对齐）：
+export function shouldLogPromptBudget(turnNo, over, { sampleEvery = 20, changed = false, first = false, dayKey = '', lastDayKey = '' } = {}) {
+  // [localpatch:prompt-day-baseline] 2026-12-12 真机验收缺口：
+  //   采样规则本身没错，但它保证不了「每天至少一个点」——12-11 全天只有 23:05 那一条，
+  //   12-14 回看预算那栏基本是空的（PC 实测 bridge.log.1 也只有 16 条），
+  //   「一天一个可用值」比「整天零条」对拍板更有意义。
+  //   这里只加**日界触发**，不动采样节奏：跨天后的第一轮多打一行基线（reason=day-baseline）。
+  //   调用方契约：传本地日 key（YYYY-MM-DD）与本地上次打点日（首轮传 ''）；打完后把它更新成 dayKey。
+  //   不传 dayKey 时行为与旧版逐字节一致（老调用方不受影响）。
+  // 五种触发（2026-12-12 增第 ⑤）：
   //   ① 超阈值      → 立刻打（出事要第一时间看见）
   //   ② 有变化      → 立刻打（分层/预算真正动过的那一轮最有信息量）
   //   ③ 启动首轮    → 打一条基线（否则采样间隔内永远没数据）
-  //   ④ 其余        → 每 sampleEvery 轮打一行（默认 20）
+  //   ④ 跨天首轮    → 每天保一个点（验收栏不会整天空着）
+  //   ⑤ 其余        → 每 sampleEvery 轮打一行（默认 20）
   if (over) return { log: true, reason: 'over-threshold' };
   if (first) return { log: true, reason: 'first-baseline' };
+  const day = String(dayKey ?? '');
+  const lastDay = String(lastDayKey ?? '');
+  if (day && day !== lastDay) return { log: true, reason: 'day-baseline' };
   if (changed) return { log: true, reason: 'changed' };
   const n = Math.max(0, Math.floor(Number(turnNo) || 0));
   const every = Math.max(1, Math.floor(Number(sampleEvery) || 20));

@@ -66,11 +66,15 @@ config.json 加：
 [stage]   plugin.log——整行**原样贴回**（真行比本单旧样例多 6 个字段：
           staging/long/quantum/archive/head/headAge，可能带 ⚠ 和中文注解）。
           ready=N 是阈值拍板依据：稳定0~2→降门槛 / 上升→不动 / 晃→等。
-[prompt]  bridge.log——**采样行，不是每轮行**：只在 超阈值/有变化/首轮/每20轮 打；
-          全天 0 条属正常，不代表没在跑。出现时盯**余量**
-          （如 total=15483/20000 → 离上限只剩 4.5k），比「超没超」更值得看。
+[prompt]  bridge.log——**采样行，不是每轮行**：只在 超阈值/有变化/首轮/跨天首轮/每20轮 打；
+          全天少条属正常，不代表没在跑。2026-12-12 起 core 加了**日界基线**：
+          跨天后第一轮必打一条（reason=day-baseline），验收栏每天至少一个点。
+          出现时盯**余量**（如 total=15483/20000 → 离上限只剩 4.5k），比「超没超」更值得看。
 [rest]    bridge.log——verdict ← 收尾时长
-[anchors] plugin.log（形如 [notes] [anchors] …，同样采样）——
+[anchors] **plugin.log**，形如 `[notes] [anchors] lines=… content=… …`（同样采样）。
+          ⚠ 别去 bridge.log 找：`6850ca3c`（12-11 收编）起锚点只有 notes 一个出生地，
+          桥接不再拼也不再打——bridge.log 里若还有 `[anchors]`，那是收编**之前**的旧行，
+          抓它就把旧数字贴回来了（PC 12-12 的核对点正是这里）。
           content= 才是密度行数（pages+records，16 内）；chars 只管体积，
           判「一墙标题」看条数不看字数。
 cognition-shadow.jsonl vs 真注入 ← 认知效果对比
@@ -90,6 +94,9 @@ stats.skippedLowInfo           ← 低信息闸拦截量
 · [anchors] chars 832→1035（5ade3ab9：锚点带上原话+她接的那句），
   content 仍顶在 16、omitted=826（+12）——体积变了、条数形状没变：
   票 #4「一墙标题」按条数看仍开着。
+· 日志分工（12-12 核对结论）：`[stage]/[rest]/[prompt]` 在 bridge.log（仓库 state/ 下），
+  `[notes] [anchors]` 在 plugin.log（$DSH_HOME/coreecho/ 下）——
+  两条线在不同文件里，翻错文件就会贴回旧行。
 ```
 
 ### 4a 钥匙①（认知块）的验收

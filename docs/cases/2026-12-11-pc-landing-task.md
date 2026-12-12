@@ -39,8 +39,26 @@ if (shouldLogPromptBudget(turnNo, d.over, { changed, first }).log) log(d.line);
 照旧样例抄格式回传会缺字段。**回传一律整行原样贴回，字段以日志实际输出为准**
 （日志侧加字段不需要同步改这边，别按样例数）。
 
-**采样规则统一**（`shouldLogPromptBudget` 已支持四种触发）：
-超阈值立刻打 / 有变化立刻打 / 启动首轮基线 / 其余每 20 轮。
+**采样规则统一**（`shouldLogPromptBudget` 已支持五种触发，2026-12-12 增第五种）：
+超阈值立刻打 / 有变化立刻打 / 启动首轮基线 / **跨天首轮基线** / 其余每 20 轮。
+
+**任务 1.5（2026-12-12 追加，5 分钟）：把日界基线接上**——采样规则保证不了「每天有一个点」，
+12-11 全天只有 23:05 那一条，回看时预算那栏基本空着。core 侧已加好，桥接只传两个参数：
+
+```js
+// 模块级（和 promptTurnNo 放一起）
+let promptDayKey = '';                  // 上次打点那天（'YYYY-MM-DD'，首轮空串）
+const localDayKey = () => { const d = new Date(); 
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
+
+// 调用处
+const day = localDayKey();
+const decision = shouldLogPromptBudget(Number(turnNo) || 0, digest.over, { dayKey: day, lastDayKey: promptDayKey });
+if (decision.log) promptDayKey = day;   // 打完之后才更新
+```
+
+不传 `dayKey` 时行为与旧版完全一致（老调用零影响）；判断优先级
+超阈值 > 首轮 > 跨天 > 有变化 > 采样。测试：`test-prompt-budget` 新增一例守着。
 
 ## 任务 2：会话整理提示（30 分钟）
 
