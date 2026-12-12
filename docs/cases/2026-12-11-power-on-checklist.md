@@ -1,5 +1,11 @@
 # 终端通电检查单（2026-12-11）
 
+> **2026-12-12 更正（已通电，勿重复点火）**：本单「已通电／待开」两栏已部分过期——
+> `memoryCard.cognition` 现为 `{"enabled":true,"shadow":false}`，`bridge.log` 已出 14 条
+> `[cognition] 认知块 chars=…`（116→186 在变长），`cognition-shadow.jsonl` 停写（12-07 起），
+> `minInfoChars=5`。现状与证据见 [`2026-12-12-acceptance-board.md`](2026-12-12-acceptance-board.md)。
+> 另：本单里的「total ≤12000 / persona ≤3000」是 core 默认口径，本机 `promptBudget` 是 20000/6000。
+
 > 背景：认知闭环结构已闭合（记忆→认知→注入→说话→记忆，每一半都有测试守着），
 > 但**终端有半口气没通**：认知块默认 shadow，她的倾向/结论/矛盾注解不在她眼前——
 > 环在转，只是「系统自言自语」，她说的话不知道自己的认知。
