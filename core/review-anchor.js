@@ -15,7 +15,7 @@
 //
 // 纯函数零 IO：整理稿正文存在哪（jsonl / md / sqlite）由宿主决定，这里只给结构与判据。
 
-import { stageOf } from './memory-stage.js?rev=20261212-v30';
+import { stageOf } from './memory-stage.js?rev=20261212-v31';
 
 export const REVIEW_ANCHOR_VERSION = 1;
 
@@ -818,10 +818,18 @@ export function memoryHooks(records = [], { now = Date.now(), config = {}, perso
     const reply = cutSmart(replyRaw, replyMax);
     const rawScore = Math.min(1, w / 10);   // W 归一到 0~1（与整理稿的 /2.5 对齐）
     const score = Math.min(1, involvesPerson(rec, person) ? rawScore * 1.5 : rawScore);
+    // [localpatch:anchor-speaker] 说话人要写出来（2026-12-12 用户：「一些地方没有名字」）。
+    //   记忆卡那边已经是 `土豆说「…」 → 我回「…」`，锚点这边很多行只有原话没指名，
+    //   同一份提示词里两种写法，读起来像两批不同来源的碎片。
+    //   名字取 record.speaker（实测 1171 条是「土豆」，267 条 isSelf 写「我」）；
+    //   正文自己已经以名字开头的（`土豆说「…」`）不再前置，免成「土豆说「土豆说…」」。
+    const whoRaw = String(rec.isSelf ? '我' : (rec.speaker ?? '')).trim();
+    const who = whoRaw && !text.startsWith(whoRaw) ? whoRaw : '';
     out.push({
       id: String(rec.id ?? ''),
       hook,
       reply,                                    // 她当时接的那句（没有就是空串）
+      who,                                      // 原话是谁说的（已自带名字时为空串）
       source: 'record',
       personHit: involvesPerson(rec, person),   // 可观测：这行是不是因为认人才靠前
       privateMark: isOtherPrivate,              // 私底下的事：她知道，但群聊里不主动提
@@ -878,9 +886,14 @@ export function composeAnchorLines({ pages = [], records = [], config = {}, now 
     const meta = [hk.affect?.label, hk.scene].filter(Boolean).join('·');
     const said = hk.reply ? ` → 我：${hk.reply}` : '';
     const tail = meta ? `（${meta}）` : '';
+    // 说话人写在原话前面（与记忆卡同一口径）；已经带名字的 hk.who 是空串，不再重复。
+    //   钩子文本里可能残留半对引号（清洗只剥 markdown，不配对「」），
+    //   直接再包一层会得到「小回光」是我自己…这种断句，所以先去掉原引号再统一包。
+    const lead = hk.who ? `${hk.who}说` : '';
+    const body = hk.who ? `「${String(hk.hook).replace(/[「」]/g, '')}」` : hk.hook;
     const item = {
       source: 'record', id: hk.id, at: hk.at, score: hk.score, personHit: hk.personHit === true,
-      text: `· ${day ? `${day} ` : ''}${hk.hook}${said}${tail}`,
+      text: `· ${day ? `${day} ` : ''}${lead}${body}${said}${tail}`,
     };
     if (hk.privateMark === true && allowPrivateMention !== true) privateItems.push(item);
     else items.push(item);

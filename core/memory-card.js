@@ -31,33 +31,33 @@ import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import path from 'node:path';
-import { sliceHead } from './support/safe-text.js?rev=20261212-v30';
-import { normalizeMemoryRouteConfig } from './memory-route.js?rev=20261212-v30';
-import { classifyKnowledgeSource, sourceConfidence, applyConfidenceBoost, DEFAULT_SOURCE_CONF, KNOWLEDGE_SOURCES } from './metacognition.js?rev=20261212-v30';
+import { sliceHead } from './support/safe-text.js?rev=20261212-v31';
+import { normalizeMemoryRouteConfig } from './memory-route.js?rev=20261212-v31';
+import { classifyKnowledgeSource, sourceConfidence, applyConfidenceBoost, DEFAULT_SOURCE_CONF, KNOWLEDGE_SOURCES } from './metacognition.js?rev=20261212-v31';
 // [localpatch:v19-alignment] reinforceAssoc = §5.2 共检索 Hebbian 强化；textSimilarity = 倒摄干扰/前摄拥挤要的相似度。
-import { DEFAULT_ASSOC_CONFIG, normalizeAssocConfig, normalizeAssocList, buildAssoc, decayAssoc, spreadActivation, reinforceAssoc, textSimilarity } from './associative-network.js?rev=20261212-v30';
-import { DEFAULT_SCHEMA_CONFIG, normalizeSchemaConfig, normalizeSchemaList, refreshSchemas, renderSchemaBlock, filterSchemasByVisible } from './schema.js?rev=20261212-v30';
-import { DEFAULT_SATIATION, DEFAULT_PEAK_END, DEFAULT_SPACING, normalizeSatiation, normalizePeakEnd, normalizeSpacing, satiationFactor, peakEndBoost, spacingBoost, W_MAX, distinctLabelDays, applySatiationScale } from './weight-effects.js?rev=20261212-v30';
+import { DEFAULT_ASSOC_CONFIG, normalizeAssocConfig, normalizeAssocList, buildAssoc, decayAssoc, spreadActivation, reinforceAssoc, textSimilarity } from './associative-network.js?rev=20261212-v31';
+import { DEFAULT_SCHEMA_CONFIG, normalizeSchemaConfig, normalizeSchemaList, refreshSchemas, renderSchemaBlock, filterSchemasByVisible } from './schema.js?rev=20261212-v31';
+import { DEFAULT_SATIATION, DEFAULT_PEAK_END, DEFAULT_SPACING, normalizeSatiation, normalizePeakEnd, normalizeSpacing, satiationFactor, peakEndBoost, spacingBoost, W_MAX, distinctLabelDays, applySatiationScale } from './weight-effects.js?rev=20261212-v31';
 // [localpatch:memory-stage] 分层状态机：感时→长期→归档，W 与时间线驱动升降（纯函数，写回由 refreshMemoryStages 做）。
-import { resolveStage, demotionNotices, normalizeStageConfig, stageOf, DEFAULT_STAGE_CONFIG, MEMORY_STAGES } from './memory-stage.js?rev=20261212-v30';
+import { resolveStage, demotionNotices, normalizeStageConfig, stageOf, DEFAULT_STAGE_CONFIG, MEMORY_STAGES } from './memory-stage.js?rev=20261212-v31';
 // [localpatch:liking-feedback] 好感维度反哺（大纲 §16 v6 通路①④⑤）。
-import { DEFAULT_LIKING_CONFIG, normalizeLikingConfig, likingIndex, netOf, retrievalFactor, suppressionScale, weightDelta, recalledValence } from './liking.js?rev=20261212-v30';
+import { DEFAULT_LIKING_CONFIG, normalizeLikingConfig, likingIndex, netOf, retrievalFactor, suppressionScale, weightDelta, recalledValence } from './liking.js?rev=20261212-v31';
 // [localpatch:forgetting-curve] W 连续值驱动的遗忘（设计文档 §4.5/§6）：2026-12-01 用户拍板接管，默认开；只接管 weight 与淡化状态
 // [localpatch:recharge-hook] 检索回冲（§4.3）也从这个模块取：rechargeWeight 是「状态机回冲」那半边（衰减的反向）。
-import { DEFAULT_FORGETTING_CONFIG, normalizeForgettingConfig, stepForgetting, rechargeWeight, rechargeGateOf, suppressionTerm, retroInterference, proactiveCrowd, intrude, extinction, extinctionStep, extinctionRevival } from './forgetting-curve.js?rev=20261212-v30';
+import { DEFAULT_FORGETTING_CONFIG, normalizeForgettingConfig, stepForgetting, rechargeWeight, rechargeGateOf, suppressionTerm, retroInterference, proactiveCrowd, intrude, extinction, extinctionStep, extinctionRevival } from './forgetting-curve.js?rev=20261212-v31';
 // [localpatch:v19-alignment] §27 睡眠巩固 / 闪光灯打标 / 效价翻转更新：此前是"纯函数零接线"的死代码，现在接到
 // 维护器（maintainMemoryCard）与入库路径上，全部由 consolidation.enabled（默认 false）总控，行为零变化。
-import { DEFAULT_CONSOLIDATION_CONFIG, normalizeConsolidationConfig, applyFlashbulb, shouldSleep, sleepConsolidate, resolveByTarget } from './memory-consolidation.js?rev=20261212-v30';
+import { DEFAULT_CONSOLIDATION_CONFIG, normalizeConsolidationConfig, applyFlashbulb, shouldSleep, sleepConsolidate, resolveByTarget } from './memory-consolidation.js?rev=20261212-v31';
 // [localpatch:v19-alignment] §6.2 主动抑制用「回避动机 Avo」，不再拿强度 I 顶替 Avo。
-import { avoidanceOf, arousalOf } from './predict-affect.js?rev=20261212-v30';
+import { avoidanceOf, arousalOf } from './predict-affect.js?rev=20261212-v31';
 // [localpatch:v19-alignment] §7.4 随机检索（softmax + ε 探索 + 熟悉度闸）与 §22 联想跳跃/决策冲动。
-import { DEFAULT_SAMPLING, normalizeSamplingConfig, sampleRecall, applyRif, RIF_THETA, RIF_DECAY } from './recall-sampling.js?rev=20261212-v30';
-import { normalizeSpontaneityConfig, maybeLeap, spontaneousRecall } from './spontaneity.js?rev=20261212-v30';
+import { DEFAULT_SAMPLING, normalizeSamplingConfig, sampleRecall, applyRif, RIF_THETA, RIF_DECAY } from './recall-sampling.js?rev=20261212-v31';
+import { normalizeSpontaneityConfig, maybeLeap, spontaneousRecall } from './spontaneity.js?rev=20261212-v31';
 // [localpatch:kg-persist] 设计稿 v50 F1：知识图落卡 + 睡眠期模板学习（只进图、绝不进权重）。
-import { kgFromJSON, kgToJSON, learnFromRecords, KG_MAX_TRIPLES } from './mind-model.js?rev=20261212-v30';
-import { inboxLockPath, rotateInboxGenerations, withLock } from './support/inbox-lock.js?rev=20261212-v30';
+import { kgFromJSON, kgToJSON, learnFromRecords, KG_MAX_TRIPLES } from './mind-model.js?rev=20261212-v31';
+import { inboxLockPath, rotateInboxGenerations, withLock } from './support/inbox-lock.js?rev=20261212-v31';
 // [localpatch:mood-single-writer] 全局心境 V_cur 的持久化形状与「要不要写」的判定（纯函数）。
-import { applyMoodValence, cardMoodValence, normalizeMoodValence } from './mood-valence.js?rev=20261212-v30';
+import { applyMoodValence, cardMoodValence, normalizeMoodValence } from './mood-valence.js?rev=20261212-v31';
 
 
 // [localpatch:hit-cooldown-cfg] 命中冷却时长：env > config.json 的 memoryCard.hitCooldownHours > 6 小时
@@ -1045,6 +1045,21 @@ function dateOnly(value) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+/**
+ * [localpatch:unified-stamp] 注入里「给人看的时间」只有一个口径：`2026-11-16 00:49`（本地时区）。
+ *
+ * 2026-12-12 用户：「注入的没有完全统一，有一点地方只显示日期没时间」——记忆卡一直是
+ * `- 2026-12-04`，锚点却是 `2026-11-16 00:49`，两套时间格式摆在同一份提示词里。
+ * 模糊档（level≥1）仍走 voiceCoarseTime 的「前几天 / 那次」，那是她自己的口气，不算不统一。
+ */
+function dateTimeOf(value) {
+  const t = typeof value === 'number' ? value : Date.parse(String(value ?? ''));
+  if (!Number.isFinite(t)) return '????-??-?? ??:??';
+  const d = new Date(t);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
 function asArray(value) {
   return Array.isArray(value) ? value : [];
 }
@@ -1774,7 +1789,7 @@ export function computeWeight0(scored, cfg = {}) {
 
 /** [localpatch:novelty-split] 新颖度打折与检索排序分的实现在 core/weight-effects.js（唯一实现），
  *  这里只做再导出，保持 `core/memory-card.js` 的旧导入路径不变。 */
-export { applySatiationScale, retrievalScore } from './weight-effects.js?rev=20261212-v30';
+export { applySatiationScale, retrievalScore } from './weight-effects.js?rev=20261212-v31';
 
 /** [localpatch:effect-layers] 加性效果层：峰终（重历抬权）+ 检索回冲（spacing/recharge 的持久化 boost）。
  *  三个重算点都必须走这里，否则 peakEnd / 检索回冲 会被 computeWeight0 覆盖抹掉（与 satiation 同款坑）。 */
@@ -5063,7 +5078,9 @@ function voicePlaceTag(record, compact) {
 function voiceQuote(text) {
   const s = String(text ?? '').trim();
   if (!s) return '';
-  return (s.startsWith('「') || s.startsWith('“')) ? s : `「${s}」`;
+  // 已经自带引号（或本身就是一个带引号的转述，如「土豆说「…」」）就不再套一层
+  if (s.startsWith('「') || s.startsWith('“') || s.includes('「')) return s;
+  return `「${s}」`;
 }
 
 export function recordLine(record, { platform = 'qq', full = false, ownerLabel = DEFAULT_MEMORY_CARD_CONFIG.ownerLabel, voice = null, now = Date.now() } = {}) {
@@ -5078,9 +5095,12 @@ export function recordLine(record, { platform = 'qq', full = false, ownerLabel =
     // —— 拟人化口吻 ——
     const ageDays = Math.max(0, (now - timeOf(record.createdAt, now)) / 86400000);
     const level = voiceLevel(record, v, ageDays);
+    // [localpatch:unified-speaker] 说话人缺失时不再写「有人」——那是把「不知道是谁」
+    //   摊到提示词里（用户 2026-12-12：「一些地方没有名字」）。拿不到名字就不指名，
+    //   直接给原话；原名已经在正文里的（`土豆说「…」`）也不重复。
     const who = String(record.isSelf ? '我'
       : record.isOwner ? ownerLabel
-        : (record.speaker === '主人' ? ownerLabel : (record.speaker || '有人'))).trim() || '有人';
+        : (record.speaker === '主人' ? ownerLabel : (record.speaker || ''))).trim();
     let gist;
     if (record.clarity === 'fuzzy') gist = short(rawText, 42);
     else if (record.clarity === 'trace') gist = record.title ? `「${short(record.title, 22)}」` : '';
@@ -5089,19 +5109,20 @@ export function recordLine(record, { platform = 'qq', full = false, ownerLabel =
     // 模糊档把精确日期 / 数字换成「那次」——人不会记得「50公里」这种细节。
     if (level >= 1) gist = gist.replace(VOICE_PRECISE_RE, '那次');
     let line;
-    if (!gist) line = `关于${who}的一些事，只剩个模糊印象`;
-    else if (level >= 2) line = `隐约记得${who}提过${voiceQuote(gist)}（只剩个大概）`;
-    else if (level === 1) line = `${who}说过${voiceQuote(gist)}（细节有点模糊）`;
-    else line = `${who}说${voiceQuote(gist)}`;
+    if (!gist) line = who ? `关于${who}的一些事，只剩个模糊印象` : '有一件事只剩个模糊印象';
+    else if (level >= 2) line = who ? `隐约记得${who}提过${voiceQuote(gist)}（只剩个大概）` : `隐约记得${voiceQuote(gist)}（只剩个大概）`;
+    else if (level === 1) line = who ? `${who}说过${voiceQuote(gist)}（细节有点模糊）` : `说过${voiceQuote(gist)}（细节有点模糊）`;
+    else line = who ? `${who}说${voiceQuote(gist)}` : voiceQuote(gist);
     if (record.botReply) {
       const reply = redactForMemory(record.botReply, { scope, maxChars: 160 });
       const replyText = short(String(reply).replace(/\s+/g, ' ').trim(), record.clarity === 'vivid' ? 160 : 100);
       if (replyText) line += ` → ${level >= 2 ? '我好像回了' : '我回'}${voiceQuote(replyText)}`;
     }
     const coarse = level >= 1 ? voiceCoarseTime(ageDays) : '';
-    const stamp = coarse || dateOnly(record.createdAt);
+    // 清晰档给到分钟（与锚点同一口径）；模糊档才用「前几天 / 那次」
+    const stamp = coarse || dateTimeOf(record.createdAt);
     const place = voicePlaceTag(record, v.compactPlace);
-    return `- ${stamp}${place}${line}`;
+    return `- ${stamp}${place} ${line}`;
   }
   // —— 旧格式（voice 关掉 / full 模式时逐字节一致）——
   let body;
@@ -5125,7 +5146,7 @@ export function recordLine(record, { platform = 'qq', full = false, ownerLabel =
     body += ` → ${petFace ? '小鲸鱼' : '她'}回：${short(reply, record.clarity === 'vivid' ? 160 : 100)}`;
   }
   // [localpatch:place-tag] 方框标地点：一眼看出这条是在哪个平台/哪个群说的。
-  const head = `- ${dateOnly(record.createdAt)} [${CLARITY_LABEL[record.clarity] ?? '清楚'}] 【${memoryPlaceLabel(record)}】`;
+  const head = `- ${dateTimeOf(record.createdAt)} [${CLARITY_LABEL[record.clarity] ?? '清楚'}] 【${memoryPlaceLabel(record)}】`;
   return full ? `${head}${body}（重要 ${record.importance}）` : `${head}${body}`;
 }
 
