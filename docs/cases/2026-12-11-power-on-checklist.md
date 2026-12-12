@@ -91,9 +91,9 @@ stats.skippedLowInfo           ← 低信息闸拦截量
 · ready 走势（更新到 12-12 12:30）：3（10:30~10:52 恒定）→ **11:01:45 promoted=1 首次真提升**
   （head 2.61→1.69）→ **11:32 起 ready=0 稳定**，head 1.64/1.6 headAge 0.2d。
   判断线「稳定 0~2→降门槛」**已进线内**，不再只是「门外一点点」；票 #3 可以拍。
-· [prompt] 全天 0 条（12-11 的 bridge.log.1 也只 16 条）——采样行为，不是故障；
-  唯一可用值 23:05 total=15483/20000，余 4.5k。
-  已接日界基线（PC 侧 2026-12-12：bridge.js 传 {dayKey,lastDayKey}，每天首轮必打一行）——
+· [prompt] 12:52 之前全天 0 条（12-11 的 bridge.log.1 也只 16 条）——采样行为，不是故障。
+  **日界基线已接并已见效**（PC 侧 2026-12-12：bridge.js 传 {dayKey,lastDayKey}，每天首轮必打一行）：
+  12:52:11 首条落地 `total=15790/20000 persona=29.7% live=211 review=0 memory=4238`（余 4210）。
   **注意这行的 digest 里没有 reason 字段**，判据是「今天出现一条 [prompt]」，不是找 day-baseline 字样。
 · [anchors] chars 832→1035→1111→1077（5ade3ab9 之后体积随原话涨落），
   content 从 09:02 起一直是 16、omitted=826~827——体积变了、条数形状没变：
