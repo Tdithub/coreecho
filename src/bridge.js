@@ -14099,15 +14099,14 @@ const askWaiters = new Map(); // key -> { qq, at }
     const lastIncoming = Number(st.lastIncomingAt) || 0;
     return satisfiedAt > 0 && (!lastIncoming || lastIncoming <= satisfiedAt);
   })();
-  const reviewText = reviewPromptBlock({ preSleep: preSleepMoment });
-  const reviewLine = reviewText ? `${reviewText}\n\n` : '';
+  const reviewText = reviewPromptBlock({ preSleep: preSleepMoment });  const reviewLine = reviewText ? `${reviewText}\n\n` : '';
   // [localpatch:review-sampling] 候选块自带采样（2026-12-12 用户口径 B：一个字段一套判据）。
   //   它只在「这一轮要收尾/潜水」那一刻才可能非 0，搭 [prompt] 首轮采样永远读成 0——
   //   这不是它被吞了，是采样点和生成点错开。所以采样点跟着它自己走：
   //   ①睡前那一刻必打一次（判据有值的那次），②平时只有非 0 才打，③跨天再补一次基线。
   try {
     const items = (String(reviewText ?? '').match(/(?:^|\n)\s*\d+\.\s/g) || []).length;
-    const dayTag = new Date(cNow).toDateString();
+    const dayTag = new Date(Date.now()).toDateString();
     const baseline = !preSleepMoment && !reviewText && reviewSampleDay !== dayTag;
     if (preSleepMoment || reviewText || baseline) {
       reviewSampleDay = dayTag;
