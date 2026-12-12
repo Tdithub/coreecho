@@ -12,10 +12,10 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { runTool } from '../../../src/agent-toolbox.js?rev=20261212-v29';
-import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261212-v29';
-import { createReviewStore } from '../../../src/bridge/review-store.js?rev=20261212-v29';
-import { reviewAnchor } from '../../../core/index.js?rev=20261212-v29';
+import { runTool } from '../../../src/agent-toolbox.js?rev=20261212-v30';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261212-v30';
+import { createReviewStore } from '../../../src/bridge/review-store.js?rev=20261212-v30';
+import { reviewAnchor } from '../../../core/index.js?rev=20261212-v30';
 
 const WRITE_DESCRIPTION =
   '会话整理：把这一天（或这几天）的事写成一篇你自己的叙述，只用一个标题挂进记忆，'

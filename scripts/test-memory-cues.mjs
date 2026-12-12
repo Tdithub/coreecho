@@ -112,7 +112,8 @@ test('composeAnchorLines：记忆与整理稿各出一行，来源可分辨', as
   assert.ok(out.lines.length >= 1, '钩子行不该为空');
   const joined = out.lines.join('\n');
   assert.match(joined, /我写的/, '整理稿来源标「我写的」');
-  assert.match(joined, /原文/, '记忆来源标「原文」（原文开头截取，不是系统编的标题）');
+  assert.ok(!joined.includes('原文'), '不再贴「原文」标签——锚点直接给原话本身');
+  assert.match(joined, /撑不住了/, '记忆行是原文开头，不是系统编的标题');
   assert.ok(out.chars > 0 && out.chars <= 1200, '受 maxChars 预算约束');
   // 太轻的事不进索引
   const light = m.composeAnchorLines({

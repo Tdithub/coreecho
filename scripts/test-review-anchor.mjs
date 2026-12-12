@@ -520,7 +520,7 @@ test('记忆钩子：按 W 过滤、截原文、带滋味与场景；钩子是�
   const hooks = m.memoryHooks(records, { now });
   assert.equal(hooks.length, 1, '太轻的、归档的都不进索引');
   assert.equal(hooks[0].source, 'record', '来源是原文，不是她写的');
-  assert.ok(hooks[0].hook.length <= 24, '钩子截到 24 字内');
+  assert.ok(hooks[0].hook.length <= 32, '钩子截到 32 字内');
   assert.equal(hooks[0].scene, 'QQ私聊');
   assert.equal(hooks[0].affect.flavor, '甜');
 });
@@ -544,7 +544,7 @@ test('合成行：两类来源**分两段各自抬头**，短句不进索引，�
   assert.ok(pageIdx !== recIdx && pageIdx >= 0 && recIdx >= 0);
   // 抬头下的行各自带来源标记
   assert.ok(r.lines.some((l) => l.includes('我写的')), '整理稿标「我写的」');
-  assert.ok(r.lines.some((l) => l.includes('原文')), '记忆标「原文」');
+  assert.ok(!r.lines.some((l) => l.includes('原文')), '不再贴「原文」标签（用户 2026-12-12）');
   assert.ok(r.lines.some((l) => l.includes('QQ私聊')), '带场景层');
   // 预算收紧：只放得下一条
   const tight = m.composeAnchorLines({ pages, records, now, maxChars: 120 });
@@ -684,4 +684,29 @@ test('私密不是硬筛：群聊里她知道全部，私事单独一组 + 不�
   // 私聊：不标记
   const priv = m.composeAnchorLines({ pages: [], records, now, maxChars: 900 });
   assert.equal(priv.privateCount, 0, '私聊里什么都不用标');
+});
+
+// ── [localpatch:anchor-reply] 锚点里是「原记忆 + 她当时接的那句」（2026-12-12 用户拍板）──
+test('锚点行：带她说的话（→ 我：…）；没有就不带；不再贴「原文」标签', async () => {
+  const m = await import('../src/review-anchor.js');
+  const now = T0;
+  const at = new Date(now - 3600_000).toISOString();
+  const records = [
+    { id: 'a', text: '土豆说他今天不想上班，想在家躺着', botReply: '那就躺着，我陪你', weight: 6, stage: 'long', platform: 'qq', conversationKey: 'private:10001', createdAt: at },
+    { id: 'b', text: '他把桥接切成自己的事了，谁也别管', weight: 6, stage: 'long', platform: 'qq', conversationKey: 'private:10001', createdAt: at },
+  ];
+  const hooks = m.memoryHooks(records, { now });
+  const withReply = hooks.find((h) => h.id === 'a');
+  const noReply = hooks.find((h) => h.id === 'b');
+  assert.equal(withReply.reply, '那就躺着，我陪你', '钩子带出她当时说的话');
+  assert.equal(noReply.reply, '', '没有她那句时是空串');
+  const r = m.composeAnchorLines({ pages: [], records, now });
+  const lineA = r.lines.find((l) => l.includes('不想上班'));
+  const lineB = r.lines.find((l) => l.includes('桥接切成'));
+  assert.ok(lineA.includes('→ 我：那就躺着，我陪你'), '同一行里接着写她那句');
+  assert.ok(!lineB.includes('→ 我：'), '她那句缺席时不硬造');
+  assert.ok(!r.lines.some((l) => l.includes('原文')), '不贴「原文」标签');
+  assert.ok(lineA.length <= 32 + 16 + 24, `一行不会长到读不下去（${lineA.length}）`);
+  // 预算：她那句算进 chars（否则会悄悄超 1200）
+  assert.ok(r.chars >= lineA.length + lineB.length, '两行都计进字数');
 });

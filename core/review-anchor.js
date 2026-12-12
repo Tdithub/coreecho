@@ -15,7 +15,7 @@
 //
 // 纯函数零 IO：整理稿正文存在哪（jsonl / md / sqlite）由宿主决定，这里只给结构与判据。
 
-import { stageOf } from './memory-stage.js?rev=20261212-v29';
+import { stageOf } from './memory-stage.js?rev=20261212-v30';
 
 export const REVIEW_ANCHOR_VERSION = 1;
 
@@ -634,8 +634,9 @@ export function sessionCloseReviewCue({
 //   原文一个字都不进注入，要看再打开。
 //
 // 纪律（与「标题归她」不冲突）：
-//   · 记忆的钩子是**原文开头截取**，不是系统编的标题——注入里标 `原文`，
-//     整理稿标 `我写的`，两者来源一眼可分。
+//   · 记忆的钩子是**原文开头截取**，不是系统编的标题；一条记忆 + 她当时接的那句
+//     直接写在同一行里，整理稿标题后标 `我写的`——两处都不再贴「原文」这种来源标签
+//     （2026-12-12 用户：「不是全部加一个原文在旁边」）。
 //   · 权重不混用：记忆用 W 归一（W/10），整理稿用 reviewAnchorScore/2.5，
 //     各自归一到 0~1 再排序——否则整理稿会永远垫底或永远压顶。
 //   · 滋味同口径：复用 flavorOf + 时间衰减（45 天半程），不另写一套。
@@ -646,7 +647,8 @@ export const HOOK_DEFAULTS = Object.freeze({
   //   且 minWeight 0.5 把「好」「这就想念它啦」这种认不出是哪件事的也放进来了。
   //   三条一起收紧：行数上限治一墙、字数下限治无信息、W 略提配合。
   maxHooks: 16,        // 最多 16 行（多了像一墙；想看更多靠打开后翻）
-  hookChars: 24,       // 钩子取原文前 24 字
+  hookChars: 32,       // 钩子取原文前 32 字（2026-12-12 用户：24 字太短，像摘要不像原话）
+  replyChars: 20,      // 她当时接的那句，取前 20 字（句读优先截，不硬切半个词）
   minChars: 8,         // 正文短于 8 字不进索引——短到看不出是什么事
   minWeight: 0.6,      // W 低于此不进索引
   includeStages: ['staging', 'long'],
@@ -738,6 +740,29 @@ export function involvesPerson(record, person) {
 }
 
 /**
+ * [localpatch:smart-cut] 截断优先落在句读上（2026-12-12 真机看到「别一刀砍成白纸。该删的是那种「…」很别扭）。
+ * 窗口里最后一个句号/逗号如果不太靠前，就切在那儿；否则硬切。自然语言（拉丁词）另做词边界回退。
+ */
+export function cutSmart(text, max) {
+  const s = String(text ?? '');
+  const cap = Math.max(2, Math.floor(Number(max) || 2));
+  if (s.length <= cap) return s;
+  const win = s.slice(0, cap - 1);
+  let cut = win.length;
+  // ① 句读优先：句末标点 > 逗号顿号
+  for (const marks of [['。', '！', '？', '；'], ['，', '、']]) {
+    const p = Math.max(...marks.map((c) => win.lastIndexOf(c)));
+    if (p >= Math.floor(cap * 0.5)) { cut = p + 1; break; }
+  }
+  // ② 没有句读可切：别把拉丁词切一半
+  if (cut === win.length) {
+    const wordy = /[\p{L}\p{N}]/u;
+    while (cut > Math.ceil(cap * 0.6) && wordy.test(win[cut - 1] ?? '') && wordy.test(win[cut] ?? '')) cut -= 1;
+  }
+  return `${s.slice(0, cut).trimEnd()}…`;
+}
+
+/**
  * 记忆 → 钩子列表（已按归一分数排序）。
  * @param {Array} records 记忆卡记录
  * @returns {Array<{id,hook,source:'record',score,weight,affect,scene,at}>}
@@ -784,19 +809,19 @@ export function memoryHooks(records = [], { now = Date.now(), config = {}, perso
     // 有效字排除数字：纯日期/时间戳行（— — 2026-12-9 — — 17:11）剥掉数字就什么都不剩
     const effective = text.replace(/[\s\p{P}\p{N}]+/gu, '');
     if (effective.length < minChars) continue;
-    let hook = text;
-    if (text.length > maxChars) {
-      let cut = maxChars - 1;
-      // 词边界回退：切点若落在词中间（前一个字符是字母/数字/汉字且切点是字母数字），往后找分隔
-      const wordy = /[\p{L}\p{N}]/u;
-      while (cut > maxChars - 5 && wordy.test(text[cut - 1] ?? '') && wordy.test(text[cut] ?? '')) cut -= 1;
-      hook = `${text.slice(0, cut)}…`;
-    }
+    let hook = cutSmart(text, maxChars);
+    // [2026-12-12 用户定义] 锚点里要的是「原记忆 + 她当时说的那句」，
+    //   **不是**给每条后面统一贴一个「原文」标签（用户原话见 docs/PITFALLS #185）。
+    //   她说的话取 record.botReply——一问一答里并进去的那句（core/memory-card.js:4507 起）。
+    const replyRaw = cleanHookText(String(rec.botReply ?? ''));
+    const replyMax = Math.max(4, Math.floor(Number(o.replyChars) || HOOK_DEFAULTS.replyChars));
+    const reply = cutSmart(replyRaw, replyMax);
     const rawScore = Math.min(1, w / 10);   // W 归一到 0~1（与整理稿的 /2.5 对齐）
     const score = Math.min(1, involvesPerson(rec, person) ? rawScore * 1.5 : rawScore);
     out.push({
       id: String(rec.id ?? ''),
       hook,
+      reply,                                    // 她当时接的那句（没有就是空串）
       source: 'record',
       personHit: involvesPerson(rec, person),   // 可观测：这行是不是因为认人才靠前
       privateMark: isOtherPrivate,              // 私底下的事：她知道，但群聊里不主动提
@@ -815,7 +840,7 @@ export function memoryHooks(records = [], { now = Date.now(), config = {}, perso
 /**
  * 把「她写的整理稿」与「记忆钩子」合成注入行（2026-12-11 用户要的落地形态）。
  * 格式：· 12-10 修电脑那晚（我写的·暖·甜）
- *       · 12-09 他说桥接是他自己的事（原文·苦·QQ私聊）
+ *       · 12-09 他说桥接是他自己的事 → 我：那我不管了（苦·QQ私聊）
  * @returns {{ lines: string[], chars: number, used: {pages:number, records:number} }}
  */
 export function composeAnchorLines({ pages = [], records = [], config = {}, now = Date.now(), maxChars = 1200, person = null, privacy = '', ownerId = '', allowPrivateMention = false, maxHooks = HOOK_DEFAULTS.maxHooks, privateReserve = 3 } = {}) {
@@ -847,10 +872,15 @@ export function composeAnchorLines({ pages = [], records = [], config = {}, now 
   const hookScanAll = (Array.isArray(records) ? records.length : 0) + 1;
   for (const hk of memoryHooks(records, { now, config: cfg, person, privacy, ownerId, maxHooks: hookScanAll })) {
     const day = stampOf(hk.at);
-    const meta = ['原文', hk.affect?.label, hk.scene].filter(Boolean).join('·');
+    // [2026-12-12 用户拍板] 不再给每条统一贴「原文」标签——那只是在说「这是原话」，
+    //   而锚点要的是**那条原话本身 + 她当时接的那句**（见 PITFALLS #185）。
+    //   一行读下来：`· 11-16 00:49 土豆说「…」 → 我：「行吧，这名字我认了」（温·平·QQ私聊）`
+    const meta = [hk.affect?.label, hk.scene].filter(Boolean).join('·');
+    const said = hk.reply ? ` → 我：${hk.reply}` : '';
+    const tail = meta ? `（${meta}）` : '';
     const item = {
       source: 'record', id: hk.id, at: hk.at, score: hk.score, personHit: hk.personHit === true,
-      text: `· ${day ? `${day} ` : ''}${hk.hook}（${meta}）`,
+      text: `· ${day ? `${day} ` : ''}${hk.hook}${said}${tail}`,
     };
     if (hk.privateMark === true && allowPrivateMention !== true) privateItems.push(item);
     else items.push(item);
