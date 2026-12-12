@@ -3,11 +3,31 @@
 > 目的：以后出问题，先看“哪道闸门 / 哪个文件 / 谁决定”，再改。
 > 本文只记录本次实际落地的差异；设计过但没实现的，单列在最后。
 
+## 目录
+
+- §一 一张图看差异
+- §二 验收指标（Phase 4）
+- §三 新增的模块与文件
+- §四 新增的“闸门”
+- §五 控制台 / 配置旋钮
+- §六 数据文件在哪
+- §七 判定权
+- §八 以后出问题怎么查
+- §九 回滚
+- §十 设计了但没实现
+- §十一 A+B 账单（自动写 Markdown）
+- §十二 补充：群分层 · 人格语气 · 快照与工具面
+
+> **编号规则（2026-12-12 起）**：一级用「§一…§十二」；小节一律写成父级前缀的 `父级.序号`
+> （`1.1`、`4.3`、`12.2`），**不要再出现裸编号 `### 6.`**——历史上正因为小节用裸编号，
+> 后面追加两节时把 `6.`/`7.` 挂到了第十一章底下，跟父级对不上。
+> 新增章节时：改一级标题末尾的序号 + 正文里的 `§x` 引用 + 上面的目录，三处一起改。
+
 ---
 
 ## 一、一张图看差异
 
-### 改动前
+### 1.1 改动前
 
 ```text
 SnowLuma
@@ -24,7 +44,7 @@ DSH agent loop
   └─ 没有逐唤醒/逐工具账单
 ```
 
-### 改动后
+### 1.2 改动后
 
 ```text
 SnowLuma
@@ -48,7 +68,7 @@ DSH agent loop
   └─ context-call-chain-report（wake→turn→tool 路径）
 ```
 
-## 一.5 验收指标（Phase 4）
+## 二、验收指标（Phase 4）
 
 调用链报告新增：
 
@@ -69,7 +89,7 @@ delivered latency p50=3386ms p90=5272ms avg=6911ms
 
 ---
 
-## 二、新增的模块与文件
+## 三、新增的模块与文件
 
 | 文件 | 作用 | 是否影响模型行为 |
 | --- | --- | --- |
@@ -86,9 +106,9 @@ delivered latency p50=3386ms p90=5272ms avg=6911ms
 
 ---
 
-## 三、新增的“闸门”
+## 四、新增的“闸门”
 
-### 1. 人格层预算闸门（输入内容，不是唤醒）
+### 4.1 人格层预算闸门（输入内容，不是唤醒）
 
 位置：`src/persona-layers.js` + 三个注入点。
 
@@ -104,7 +124,7 @@ delivered latency p50=3386ms p90=5272ms avg=6911ms
 - **谁决定选哪层：代码**（QQ group/private、B站、桌宠）；
 - **模型不能自动改写**。
 
-### 2. backlog 补历史闸门
+### 4.2 backlog 补历史闸门
 
 位置：`src/bridge.js` `wakeBacklogConversations`。
 
@@ -114,7 +134,7 @@ delivered latency p50=3386ms p90=5272ms avg=6911ms
 - 其余保留 unread，等自然唤醒；
 - **谁决定：代码；用户可改配置**。
 
-### 3. 观测点（不是闸门）
+### 4.3 观测点（不是闸门）
 
 - 唤醒：`wakeId / reason / promptChars / layers / unreadCount / historyCount`；
 - 模型：usage 四桶；
@@ -122,7 +142,7 @@ delivered latency p50=3386ms p90=5272ms avg=6911ms
 - 回合：turn start/end、模型调用数、工具数；
 - **只记录，不阻断**。
 
-### 4. question direct 闸门
+### 4.4 question direct 闸门
 
 位置：`src/wake-policy.js` + `src/bridge.js`。
 
@@ -130,7 +150,7 @@ delivered latency p50=3386ms p90=5272ms avg=6911ms
 - `question` 仍能唤醒，但受 `maxWakesPerDay` 与最小间隔；
 - unread 的严格 direct 只认 owner/引用自己/真实 @ 或昵称。
 
-### 5. 没有新增的闸门
+### 4.5 没有新增的闸门
 
 - 没有自动 close；
 - 没有 keyword 退避；
@@ -140,7 +160,7 @@ delivered latency p50=3386ms p90=5272ms avg=6911ms
 
 ---
 
-## 四、控制台 / 配置旋钮
+## 五、控制台 / 配置旋钮
 
 | 旋钮 | 默认 | 作用 | 改动后谁读 |
 | --- | --- | --- | --- |
@@ -176,7 +196,7 @@ delivered latency p50=3386ms p90=5272ms avg=6911ms
 
 ---
 
-## 五、数据文件在哪
+## 六、数据文件在哪
 
 | 文件 | 内容 | 谁写 |
 | --- | --- | --- |
@@ -190,7 +210,7 @@ delivered latency p50=3386ms p90=5272ms avg=6911ms
 
 ---
 
-## 六、判定权
+## 七、判定权
 
 | 事情 | 谁决定 | 代码位置 |
 | --- | --- | --- |
@@ -206,7 +226,7 @@ delivered latency p50=3386ms p90=5272ms avg=6911ms
 
 ---
 
-## 七、以后出问题怎么查
+## 八、以后出问题怎么查
 
 | 症状 | 先看什么 | 常见原因 |
 | --- | --- | --- |
@@ -221,7 +241,7 @@ delivered latency p50=3386ms p90=5272ms avg=6911ms
 
 ---
 
-## 八、回滚
+## 九、回滚
 
 - 人格层：停止读 daily/scenes，只读 `persona.md`；
 - 遥测：移除 bridge/插件接线，或停止写文件；
@@ -230,7 +250,7 @@ delivered latency p50=3386ms p90=5272ms avg=6911ms
 
 ---
 
-## 九、设计了但没实现
+## 十、设计了但没实现
 
 以下只是方法论，不要以为已经在跑：
 
@@ -246,7 +266,7 @@ delivered latency p50=3386ms p90=5272ms avg=6911ms
 
 ---
 
-## 十、A+B 账单（自动写 Markdown）
+## 十一、A+B 账单（自动写 Markdown）
 
 角色一份、每个 QQ 群/私聊一份：
 
@@ -264,7 +284,14 @@ delivered latency p50=3386ms p90=5272ms avg=6911ms
 - 不记录正文、不调用模型；
 - 群内个人不精确分摊；只有群/私聊和角色账单。
 
-### 6. 群分层 + 人格语气
+---
+
+## 十二、补充：群分层 · 人格语气 · 快照与工具面
+
+> 这两节是历次追加时直接写在文末的，原先用裸编号 `### 6.` / `### 7.`，挂在「§十一 A+B 账单」
+> 底下，跟父级对不上。**内容一个字没改**，只是归位成独立章节、小节号改成 `12.x`。
+
+### 12.1 群分层 + 人格语气
 
 - 群分层：`src/group-policy.js`；阈值 `socialV2.groupPolicy.largeThreshold` / `activeMessageThreshold`；手动覆盖 `overrides`；设置页 QQ → 群分层。
 - 小群：保留 question/keyword/probability/direct；大群：只保留 @/名字/拍一拍/私聊/管理员/引用自己。
@@ -275,7 +302,7 @@ delivered latency p50=3386ms p90=5272ms avg=6911ms
   实测（本机角色包）：群聊 11408 字里人格 3863（33.8%）；私聊 10452 字里人格 4693（44.9%，其中细节层 1991）。「群短私长」靠的就是这一层，不再靠把同一份核心重复注入。
   阈值：`promptBudget.personaMaxChars` 是**尺子**（超了在 `[prompt]` 行告警，不裁剪），本机抬到 6000 才容得下私聊；`totalChars` 同理（本机 20000）。
 
-### 7. 快照 / 工具面 / step guard
+### 12.2 快照 / 工具面 / step guard
 
 - `src/context-snapshot.js`：默认 caps unread 12 / recent 10 / text 200 / active 8；truncated + refs；
 - `GET /api/socialV2/snapshot` + MCP `qq_get_context_snapshot`；

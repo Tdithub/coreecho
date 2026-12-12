@@ -95,7 +95,7 @@ state/bridge.log.1（12-11 21:25 起那一段，字数更短——说明它在�
 
 ### 2. 「≤12000 / ≤3000」是 core 默认，不是本机实测
 
-`docs/ARCHITECTURE-DELTA-TOKEN.md:148` 写的是「12000（core）/ 20000（本机）」，`:165` 更直接：「core 默认仍是 12000，别在 core 里改默认值来对付本机需求」。
+`docs/ARCHITECTURE-DELTA-TOKEN.md:168` 写的是「12000（core）/ 20000（本机）」，`:185` 更直接：「core 默认仍是 12000，别在 core 里改默认值来对付本机需求」。（2026-12-12 该文档重新编号，行号会漂；按小节名找更稳：**§五 控制台 / 配置旋钮** 的旋钮表与注解。）
 
 本机实读（注意 `promptBudget` 在**顶层**，不在 `memoryCard` 下）：
 
@@ -109,7 +109,7 @@ state/bridge.log.1（12-11 21:25 起那一段，字数更短——说明它在�
 - 要判「没超」，判据换成 **total ≤ 20000、persona ≤ 6000**；
 - 想退回 12000 得**改配置**，不是等它自己降——而这两天别改（§四）。
 
-**顺带记一笔（已修，`18d7883` 之后同一分支上）**：`ARCHITECTURE-DELTA-TOKEN.md` 的旋钮表和 §四 注解原先都写「本机 personaMaxChars 抬到 4000」，而实读是 **6000**——更糟的是同一文件「群分层 + 人格语气」那节自己写的已经是 6000，文档**内部先打架**。已按实读改成 6000、补一行更正，core 默认 3000 不动。这类「文档里的数 vs 配置里的数」正是看板必须钉采样时刻的原因（§〇）。
+**顺带记一笔（已修）**：`ARCHITECTURE-DELTA-TOKEN.md` 的旋钮表和那一节注解原先都写「本机 personaMaxChars 抬到 4000」，而实读是 **6000**——更糟的是同一文件「群分层 + 人格语气」那节自己写的已经是 6000，文档**内部先打架**。已按实读改成 6000、补一行更正，core 默认 3000 不动。这类「文档里的数 vs 配置里的数」正是看板必须钉采样时刻的原因（§〇）。
 
 ### 3. 判据提醒：`[cognition]` 行有 10 分钟节流
 
@@ -139,8 +139,8 @@ state/bridge.log.1（12-11 21:25 起那一段，字数更短——说明它在�
 
 ## 六 交接块
 
-- **改了哪些文件**：本文件；`docs/cases/README.md` 加一行索引；`docs/cases/2026-12-11-power-on-checklist.md` 顶部加一行更正指向；`docs/ARCHITECTURE-DELTA-TOKEN.md` 把「本机 personaMaxChars 4000」按实读改成 6000（表格 + §四 注解各一处，core 默认 3000 不动）。
-- **测过什么、结果**：纯文档改动，未触碰任何代码/配置/状态文件；在独立工作树 `C:\Users\Muxi\coreecho-acceptance-board`（分支 `docs/acceptance-board`，起点 `81c023d`）完成，**没有在正在跑的那份 checkout 里动过一个字节**。自查三项：① 本文件 12012 字节、**CR 字节数 0**（纯 LF，符合 `.gitattributes` 的 eol=lf 约定）；② 文中三处引用行号逐一核对——`docs/ARCHITECTURE-DELTA-TOKEN.md:148` 与 `:165` 内容相符（`:167` 的 4000 已过期见 §三-2）、`src/bridge.js:14184` 仍是那条 `[cognition]` 日志；③ 交叉链接（看板 ↔ 通电检查单）可解析。**`npm run test:eol` 在本机任何 checkout 上都红**（`core.autocrlf=true`，主树 `C:\Users\Muxi\coreecho` 跑同样失败：`.gitattributes` 缺 `* text=auto eol=lf` 兜底、索引里 69 个文件被判 `i/-text`），是环境性失败，与本次改动无关。
+- **改了哪些文件**：本文件；`docs/cases/README.md` 加一行索引；`docs/cases/2026-12-11-power-on-checklist.md` 顶部加一行更正指向；`docs/ARCHITECTURE-DELTA-TOKEN.md` 两件事——①「本机 personaMaxChars 4000」按实读改成 6000（旋钮表 + 那节注解各一处，core 默认 3000 不动）；② 结构理顺：`一.5` 改成 `§二`、整体下移一位（原 §四 旋钮表 → §五）、`§12.1/12.2` 归位成新的一章（原来两个裸编号 `### 6./7.` 悬在 §十一 底下）、小节号统一成 `父级.序号`、卷首加目录和编号规则。
+- **测过什么、结果**：纯文档改动，未触碰任何代码/配置/状态文件；在独立工作树 `C:\Users\Muxi\coreecho-acceptance-board`（分支 `docs/acceptance-board`，起点 `81c023d`）完成，**没有在正在跑的那份 checkout 里动过一个字节**。自查：① 本文件 **CR 字节数 0**（纯 LF，符合 `.gitattributes` 的 eol=lf 约定）；② 引用可解析——`docs/ARCHITECTURE-DELTA-TOKEN.md` 的旋钮表（`:168`）与注解（`:185`）、`src/bridge.js:14184` 仍是那条 `[cognition]` 日志；③ 交叉链接（看板 ↔ 通电检查单）可解析；④ 改完逐行核对 DELTA 的标题树：**22 个标题全部成序、`### N.` 裸编号残留 0 处、正文一字未删**（插入 46 行、删除 19 行，净增都是标题/目录/注解）。**`npm run test:eol` 在本机任何 checkout 上都红**（`core.autocrlf=true`，主树 `C:\Users\Muxi\coreecho` 跑同样失败：`.gitattributes` 缺 `* text=auto eol=lf` 兜底、索引里 69 个文件被判 `i/-text`），是环境性失败，与本次改动无关。
 - **建议 patch 还是 minor**：都不算——docs-only，不触发版本。
 - **改动层级与向后兼容**：文档层；对运行时零影响；两份 config 的读法写进 §〇 供后来者复用。
 - **完整逻辑与爆炸半径**：看板的结论来自「日志实读数 + 进程/配置时间线」，爆炸半径是**误导后来的验收**——如果看板写了错的「未开」，下一个人会重复去点火一个已经在跑的东西。
@@ -151,3 +151,4 @@ state/bridge.log.1（12-11 21:25 起那一段，字数更短——说明它在�
 
 - 16–19 是新增工作（agent-loop 侧认知注入、`reviseReviewPage`、情绪五件归属表、统一 `InjectionContext`），不进本看板验收口径；要做另立任务单。
 - 注入流水里没有认知块字段：想知道「这次醒来的提示词里认知块到底写了什么」，目前只能从 `bridge.log` 的 chars 推断字数，拿不到正文。若要把 #7/#9/#10 这类「肉眼确认」变成可复核的，得给注入流水补一段认知块原文（或落一份采样）。
+- `release/install-manifest.json` 里登记着 `docs/ARCHITECTURE-DELTA-TOKEN.md` 的 sha256，本轮改了这份文档，所以清单那一条**现在就是过期的**。别手工改 hash —— 发版时 `node scripts/release-manifest.mjs` 会按 HEAD 统一重生成（`docs/cases/README.md` 里 2026-11-27 P4 那条已有同样先例）。
