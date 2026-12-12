@@ -542,6 +542,13 @@ test('合成行：两类来源**分两段各自抬头**，短句不进索引，�
   const pageIdx = r.lines.indexOf('【我整理过的】');
   const recIdx = r.lines.indexOf('【这几件还记得】');
   assert.ok(pageIdx !== recIdx && pageIdx >= 0 && recIdx >= 0);
+  // [2026-12-12 用户「加」] 抬头下一行就是把 review_open 递到她手上的那句
+  assert.ok(/打开/.test(r.lines[pageIdx + 1] ?? ''), '整理稿抬头下给一句用法');
+  assert.equal(r.hinted, true);
+  // 只有整理稿时才出；纯原文组里不该冒出这句
+  const onlyRecords = m.composeAnchorLines({ pages: [], records, now });
+  assert.equal(onlyRecords.hinted, false);
+  assert.ok(!onlyRecords.lines.some((l) => /打开/.test(l)), '没有整理稿就不提');
   // 抬头下的行各自带来源标记
   assert.ok(r.lines.some((l) => l.includes('我写的')), '整理稿标「我写的」');
   assert.ok(!r.lines.some((l) => l.includes('原文')), '不再贴「原文」标签（用户 2026-12-12）');
