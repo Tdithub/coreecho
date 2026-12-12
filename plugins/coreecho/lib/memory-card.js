@@ -1041,6 +1041,9 @@ export function runMemoryCardMaintenance({ forceDecay = false, config = memoryCa
       addedPet: result.pet ?? 0,
       // [localpatch:low-salience-count] 本轮被选择性编码挡下的条数 + 当时的阈值（只用于日志说明）。
       skippedLowSalience: result.skippedLowSalience ?? 0,
+      // [localpatch:low-info-count] 2026-12-12：同一个坑再踩一次——这个手写映射会静默丢字段，
+      //   丢了以后日志不会报错，只是永远不响（和 stage 那次一模一样）。
+      skippedLowInfo: result.skippedLowInfo ?? 0,
       selectiveEncodingTheta: normalizeMemoryCardConfig(config).selectiveEncoding?.theta,
       addedFull: result.full?.added ?? 0,
       status: memoryCardStatusNow(config),

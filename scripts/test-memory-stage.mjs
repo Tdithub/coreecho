@@ -566,6 +566,16 @@ test('stageDigest：传 undefined 与「返回对象漏 stage」都要能被抓�
   assert.match(body, /stageNotices:\s*result\.stageNotices/, 'notices 也要带出去：认知块/掉层落盘靠它');
 });
 
+// 同一个坑的第二个实例（2026-12-12）：低信息闸的数出来了，映射手写漏字段 → 日志永远不响。
+// 判据同 #178：core 有这个字段、插件壳的返回对象也必须显式带上，缺了不报错只沉默。
+test('runMemoryCardMaintenance 的返回对象必须带 skippedLowInfo（否则「跳过无信息短句」永远不响）', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'plugins/coreecho/lib/memory-card.js'), 'utf8');
+  const at = src.lastIndexOf('export function runMemoryCardMaintenance');
+  assert.ok(at > 0, '找不到 runMemoryCardMaintenance');
+  const body = src.slice(at, src.indexOf("\n}\n", at));
+  assert.match(body, /skippedLowInfo:\s*result\.skippedLowInfo/, '漏了它，插件里 result.skippedLowInfo > 0 永远为假');
+});
+
 // ── [localpatch:t9-ready] readyToRise：阈值调不调，等一周的数字 ──
 test('countReadyToRise：够格=1（太新不算、差一点不算、低权重不算）', async () => {
   const m = await import('../src/memory-stage.js');
