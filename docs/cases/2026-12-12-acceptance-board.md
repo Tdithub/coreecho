@@ -80,8 +80,8 @@ state/bridge.log.1（12-11 21:25 起那一段，字数更短——说明它在�
 01:51Z    [notes] [anchors] lines=17 content=16 chars=832 pages=0 records=16 omitted=826
 ```
 
-注入流水 `memory-injection-log.jsonl` 最后一条（ts `2026-12-12T01:30:14Z`）：
-一条记录的全部字段是 `at, platform, key, surfaced, layered, privateGroup, held, chars, ids, sampling, spontaneity, spontaneous`——**没有正文、没有 prompt 文本**。所以「全文搜『认知』0 命中」这件事本身是无效判据（不是「没注入」的证据），同理也查不到「私密组有没有泄露」的内容。今天私聊 18 条记录一律 `surfaced=40 layered=10 privateGroup=0 held=59 chars=3662~4199`。
+注入流水 `memory-injection-log.jsonl`（今天私聊侧最后一条，字段见 §三-4）：
+一条记录的全部字段是 `at, platform, key, surfaced, layered, privateGroup, held, chars, ids, sampling, spontaneity, spontaneous`——**没有正文**（这意味着什么见 §三-4）。今天私聊 18 条一律 `surfaced=40 layered=10 privateGroup=0 held=59 chars=3662~4199`。
 
 ## 三 三处口径更正 + 两处判据提醒
 
@@ -116,6 +116,8 @@ state/bridge.log.1（12-11 21:25 起那一段，字数更短——说明它在�
 那条 `log()` 带 10 分钟节流（原引用 `src/bridge.js:14184`，12-12 当天文件又长了，行号已漂，按 `log(\`[cognition] 认知块 chars=` 搜）。所以「半小时没新行」不等于没注入，只是节流窗口内。评估认知效果**不要数行数**，要看真机提示词里【认知】那一段的字和语气。
 
 ### 4. 判据提醒：注入流水没有正文，「搜不到」证明不了什么
+
+`memory-injection-log.jsonl` 落的是**计量记录**，不是提示词副本：判 #4（锚点像不像一墙标题）可以用它的 `surfaced/layered/chars`，判 #1（认知块有没有进提示词）、#8（私密组有没有泄露）**不能用它**——它压根没有文本字段，`Select-String '认知'` 0 命中只说明「这文件没存正文」。这两条只能看真机提示词，或者看 `[cognition]` 行的 chars 与 `privateGroup` 字段本身。
 
 ### 5. `[rest]` 里的 `rejected=` 是「连续被拦次数」，不是「这次被拒」
 
