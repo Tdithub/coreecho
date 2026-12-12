@@ -106,6 +106,10 @@ stats.skippedLowInfo           ← 低信息闸拦截量
   票 #4「一墙标题」按条数看仍开着。
 · [rest] rejected 开始非零：12:01:22 / 12:02:23 各 rejected=1，verdict 仍 immediate
   （收尾没被拖住，但这个字段此前全是 0，现在会动）。
+  **更正（12-12 13:20 追到源码）**：`rejected=` 读的是 `rejectedStreak`（`core/wake-rhythm.js:371` 的拼法），
+  是「连续被拦计数」——被 `PRE_SLEEP_WAIT_REQUIRED` 拦一次 +1，**成功开口才清零**（`src/bridge.js:16838`）。
+  所以稳定 `rejected=1` 的真实含义是「自 12:01 起没有成功开口」，**不是这次收尾被拒**；
+  判据别写「零→非零」，要写「有开口就该归零、没开口就停在 N」。详见看板 §三-5。
 · 日志分工（12-12 逐文件核对，前一条写反了，以此为准）：
   `[core]/[cognition]/[rest]/[prompt]/[notes][anchors]` 在 `state/bridge.log`（无 ISO 前缀）；
   **`[stage]` 只在 plugin.log**（$DSH_HOME/coreecho/ 下，带 ISO）；
