@@ -15,12 +15,12 @@
 //
 // 刻意没做的：调 rerank 模型（插件用宿主 Provider，CoreEcho 没有；本地 llama.cpp 一次 ~5s 会拖垮唤醒）、
 // 图谱遍历（插件用 LLM 抽实体建 node/edge，重资产；这里先用 tags + senderId 做轻量一层）。
-import { lexicalScore } from './vector-memory.js?rev=20261212-v26';
-import { normalizeRerankConfig, recordLine } from './memory-card.js?rev=20261212-v26';
-import { DEFAULT_LIKING_CONFIG, normalizeLikingConfig, netOf, retrievalFactor } from './liking.js?rev=20261212-v26';
+import { lexicalScore } from './vector-memory.js?rev=20261212-v27';
+import { normalizeRerankConfig, recordLine } from './memory-card.js?rev=20261212-v27';
+import { DEFAULT_LIKING_CONFIG, normalizeLikingConfig, netOf, retrievalFactor } from './liking.js?rev=20261212-v27';
 import {
   evokedFromRecall, reactivateValence, RHO_V, G_REXP, REACTIVATE_THETA,
-} from './mood-valence.js?rev=20261212-v26';
+} from './mood-valence.js?rev=20261212-v27';
 
 const GENERIC_TAGS = new Set([
   'owner', 'private', 'group', 'pet', 'bili', 'qq', 'memory', 'manual', 'first',

@@ -16,12 +16,12 @@ import path from 'node:path';
 import { BACKUP_DIR, QQ_CONFIG, QQ_STATE_DIR, STATE_DIR, maskPath } from './paths.js';
 import {
   activeMemoryPaths, activePlatformStateDir,
-} from '../../../src/character-persona.js?rev=20261212-v26';
+} from '../../../src/character-persona.js?rev=20261212-v27';
 // [localpatch:self-model] 伙伴「自我」shadow：tick 里算一份（只算不注入），落观测行看「她对自己的认知」。
-import { buildSelfModel } from '../../../src/self-model.js?rev=20261212-v26';
+import { buildSelfModel } from '../../../src/self-model.js?rev=20261212-v27';
 // [localpatch:review-schema] 她的整理稿并进「稳定认知」再预生成 prompt（交接单 §3，路线 D）
-import { withReviewSchemas } from '../../../src/review-schema.js?rev=20261212-v26';
-import { REVIEW_STORE_FILE } from '../../../src/bridge/review-store.js?rev=20261212-v26';
+import { withReviewSchemas } from '../../../src/review-schema.js?rev=20261212-v27';
+import { REVIEW_STORE_FILE } from '../../../src/bridge/review-store.js?rev=20261212-v27';
 import { backupFile, listBackups, readJson, readUnified, writeJsonAtomic, writeTextAtomic } from './store.js';
 import {
   DEFAULT_MEMORY_CARD_CONFIG, addManualMemory, addMemoryRecord, archiveDecayedToFull, clearFirstMeeting,
@@ -29,21 +29,23 @@ import {
   markOwnerNotified, memoryCardStatus, mergeMemories, normalizeMemoryCardConfig,
   readAllFullRecords, recallFullMemory, refreshInitialState, renderFullMemoryCard, renderMemoryCard,
   saveFullMemoryCard, saveMemoryCardOutputs, shouldNotifyOwner,
-} from '../../../core/index.js?rev=20261212-v26';
-import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.js?rev=20261212-v26';
-import { readMoodValence } from '../../../core/index.js?rev=20261212-v26';
-import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261212-v26';
-import { mineUserEntries } from '../../../src/user-model-miner.js?rev=20261212-v26';
-import { diaryImpulse, diaryPromptHint } from '../../../src/diary.js?rev=20261212-v26';
-import { emergencyState } from '../../../src/emergency-switch.js?rev=20261212-v26';
-import { recentDegradations } from '../../../src/degradation-log.js?rev=20261212-v26';
-import { orchestrateMemory, securityRecordFilter, tierRecordFilter } from '../../../src/memory-orchestration.js?rev=20261212-v26';
+} from '../../../core/index.js?rev=20261212-v27';
+import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.js?rev=20261212-v27';
+// [localpatch:low-info-sample] 2026-12-12：低信息闸的「被拦样本」走 core 的模块级 sink。
+import { memoryCard as coreMemoryCard } from '../../../core/index.js?rev=20261212-v27';
+import { readMoodValence } from '../../../core/index.js?rev=20261212-v27';
+import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261212-v27';
+import { mineUserEntries } from '../../../src/user-model-miner.js?rev=20261212-v27';
+import { diaryImpulse, diaryPromptHint } from '../../../src/diary.js?rev=20261212-v27';
+import { emergencyState } from '../../../src/emergency-switch.js?rev=20261212-v27';
+import { recentDegradations } from '../../../src/degradation-log.js?rev=20261212-v27';
+import { orchestrateMemory, securityRecordFilter, tierRecordFilter } from '../../../src/memory-orchestration.js?rev=20261212-v27';
 // [localpatch:memory-stage-keep] 记忆自主权（keep / letGo）与分层盘点：一律走 core/index.js 门面
 // （直连 src/memory-*.js 会被 test-core-rev-sync 判为跨层裸 import）。
-import { keepMemoryRecord, letGoMemoryRecord, postponeDemotion } from '../../../core/index.js?rev=20261212-v26';
+import { keepMemoryRecord, letGoMemoryRecord, postponeDemotion } from '../../../core/index.js?rev=20261212-v27';
 // [localpatch:memory-correction] 第四支笔：纠正（保留原文 + 记正确说法 + 降可信度）
-import { correctMemoryRecord, listMemoryCorrections } from '../../../core/index.js?rev=20261212-v26';
-import { stageInventory, stageOf, pendingDemotions, stageDigest, countReadyToRise, silenceAgeDays } from '../../../core/index.js?rev=20261212-v26';
+import { correctMemoryRecord, listMemoryCorrections } from '../../../core/index.js?rev=20261212-v27';
+import { stageInventory, stageOf, pendingDemotions, stageDigest, countReadyToRise, silenceAgeDays } from '../../../core/index.js?rev=20261212-v27';
 import { createCoreRuntime } from '../../../runtime/index.js';
 import { DSH_HOME } from './paths.js';
 
@@ -95,7 +97,11 @@ const TICK_MS = 60 * 1000;
 
 /** 当前角色的记忆路径；没有角色系统时回退旧布局。每次调用都重新解析（切换角色后立即生效）。 */
 function pathsNow() {
-  return activeMemoryPaths();
+  const p = activeMemoryPaths();
+  // [localpatch:low-info-sample] 2026-12-12：被拦样本写到当前角色的记忆目录，
+  // 跟着 pathsNow 走——切角色就自动改道，不用额外钩子。
+  try { coreMemoryCard.setLowInfoSampleFile(path.join(p.dir, 'low-info-skipped.jsonl')); } catch { /* core 没这接口就只计数 */ }
+  return p;
 }
 
 /** 当前角色的 B站 行为目录；旧布局回退到仓库 state/。 */

@@ -17,6 +17,7 @@ import {
   selectVisibleRecords, isForgottenForVisibility, countForgottenVisible, retrievalScore,
   markMemory, unmarkMemory, taggedMemories,
   correctMemoryRecord, listMemoryCorrections,
+  setLowInfoSampleFile,
 } from '../src/memory-card.js';
 import { refreshSchemas } from '../src/schema.js';
 import { recalledValence, RETRO } from '../src/liking.js';
@@ -2148,4 +2149,35 @@ test('低信息闸：「好」「晚安」不生成记录；情绪强的短句�
   const card2 = createEmptyCard(NOW);
   const cfgOff = normalizeMemoryCardConfig({});
   assert.equal(addMemoryRecord(card2, { ...base, text: '好' }, cfgOff, NOW).added, true, '默认关（minInfoChars 0）');
+});
+
+// ── [localpatch:low-info-sample] 被拦样本留样（2026-12-12 开闸前加的回看口径）──
+test('低信息闸留样：设了文件才写、只写被拦的、可不设', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lowinfo-'));
+  const file = path.join(dir, 'low-info-skipped.jsonl');
+  const cfg = normalizeMemoryCardConfig({ minInfoChars: 5 });
+  const base = { source: 'qq-owner', platform: 'qq', scope: 'qq', isOwner: true, isPrivate: true, direct: true, senderId: '10001', conversationKey: 'private:10001' };
+  const readLines = () => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean) : []);
+
+  try {
+    setLowInfoSampleFile(file);
+    const card = createEmptyCard(NOW);
+    assert.equal(addMemoryRecord(card, { ...base, text: '好好' }, cfg, NOW).skipped, 'low-info');
+    assert.equal(addMemoryRecord(card, { ...base, text: '想你', eValencePos: 0.8, eIntensity: 0.7 }, cfg, NOW + 1).added, true);
+    assert.equal(addMemoryRecord(card, { ...base, text: '他说明天要早点来' }, cfg, NOW + 2).added, true);
+
+    const lines = readLines();
+    assert.equal(lines.length, 1, '只有被拦的那条留样（入卡的、情绪强的都不写）');
+    const rec = JSON.parse(lines[0]);
+    assert.equal(rec.text, '好好', '留样要留正文');
+    assert.equal(rec.len, 2, '留样记长度，便于统计');
+
+    // 不设路径 → 不写、不炸
+    setLowInfoSampleFile('');
+    assert.equal(addMemoryRecord(createEmptyCard(NOW), { ...base, text: '嗯' }, cfg, NOW + 3).skipped, 'low-info');
+    assert.equal(readLines().length, 1, '没设文件就不该写');
+  } finally {
+    setLowInfoSampleFile('');
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
