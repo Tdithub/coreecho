@@ -27,22 +27,22 @@
 数据来源（都在这台机器上，随时可复核）：
 
 - 桥接日志：`state/bridge.log`、`state/bridge.log.1`
-- 插件日志：`logs/plugin.log`
-- 注入流水：`..\.dsh\coreecho\characters\char-mw5te5m9\memory\memory-injection-log.jsonl`
-- 闸留样：`..\.dsh\coreecho\memory\low-info-skipped.jsonl`
+- 插件日志：`..\.dsh\coreecho\plugin.log`（带 ISO 时间戳；**`[stage]` 只在这里**，`bridge.log` 里没有）
+- 注入流水：`..\.dsh\coreecho\characters\char-mw5te5m9\memory\memory-injection-log.jsonl`（**只存计数不给正文**，见 §三-4）
+- 闸留样：`..\.dsh\coreecho\characters\char-mw5te5m9\memory\low-info-skipped.jsonl`
 - 认知影子：`..\.dsh\coreecho\cognition-shadow.jsonl`
 - 提示日志：`logs/diary-nudge.log`、`logs/curiosity-nudge.log`
 
 ## 一 19 项总表
 
-| # | 验什么 | 报告口径 | 我实测到（截至 10:17） | 结论 |
+| # | 验什么 | 报告口径 | 我实测到（13:15 复核，口径见 §〇） | 结论 |
 | --- | --- | --- | --- | --- |
-| 1 | 认知块通电 | 未开，最优先 | `[cognition]` 今日 **14 条**，最新 `09:26:15 chars=186`；影子文件 mtime 停在 12-07 08:33（= 已 fire，不是 shadow）；配置 `enabled:true / shadow:false` | ✅ **已通电**，票已用掉 |
-| 2 | 低信息闸 | 开=5 | `minInfoChars:5` 确认；留样 `low-info-skipped.jsonl` 110 字节；`81c023d` 刚修「插件壳返回对象漏了 skippedLowInfo → 计数永远不响」 | ⏳ 等重启后计数开始动 |
-| 3 | `[stage] ready=N` 走势 | 待攒 | 窗口才十几分钟 | ⏳ 等窗口 |
-| 4 | `[anchors]` 密度 | 像一墙标题 | `lines=17 content=16 chars=832 pages=0 records=16 omitted=826` | ⏳ 形状未变：content 顶在 16 上限 |
-| 5 | 预算 `[prompt]` | total≤12000、persona≤3000 | 本机实读 `totalChars=20000 / personaMaxChars=6000`；12000/3000 是 **core 默认**口径 | ⚠ 判据要换算（§三-2） |
-| 6 | 收尾 `[rest]` verdict | immediate | 窗口太短 | ⏳ 等窗口 |
+| 1 | 认知块通电 | 未开，最优先 | `[cognition]` 还在打，全在私聊：`12:01:04 chars=186 reason=private`、`12:52:11 chars=186 reason=replyCheck`、`13:11:10 chars=186 reason=private`；影子文件停在 12-07 08:33 | ✅ **已通电**，票已用掉。判据只能看这行字数——注入流水里没有正文（§三-4） |
+| 2 | 低信息闸 | 开=5 | `minInfoChars:5`；`stats.skippedLowInfo` **3→5**（12:01:56 又拦 2 条）；留样 5 条，最新 `13:03:41 len=4` | ✅ **闸在干活**，留样能回看被拦原话 |
+| 3 | `[stage] ready=N` 走势 | 待攒 | ready **3→2→1→0**，三次真提升：`11:01:45`（3→2，head 2.61→1.69）、`11:11:46`（2→1）、`11:15:46`（1→0，head 1.64）；headAge 0.2d、「差一点的 591 条」 | ✅ **已进 0~2 判断线内**，票 #3 可拍；但降 `longMinW` 的爆炸半径是 **591 条一起进闸** |
+| 4 | `[anchors]` 密度 | 像一墙标题 | `lines=17 content=16`；chars 832→1035→1111→**1077**；omitted 826→**831**（`13:08:59`） | ⏳ **仍开**：content 顶在 16，omitted 还在涨（涨=在丢东西） |
+| 5 | 预算 `[prompt]` | total≤12000、persona≤3000 | **首条真实样本 `12:52:11`**：`total=15790/20000 persona=29.7% live=211 review=0 memory=4238`；本机 `totalChars=20000 / personaMaxChars=6000` | ⚠ 判据要换算（§三-2）：拿 12000 量 15790 是纯误报 |
+| 6 | 收尾 `[rest]` verdict | immediate | `12:02:23` / `12:52:17` / `13:07:44` 三条全 `verdict=immediate observeMs=300000`；`rejected=1` 是**历史连续被拦数**，不是本次被拒（§三-5） | ✅ 收尾没被拖住；读到 `rejected=1` 别当故障 |
 | 7 | 认人第一梯队 | 待肉眼 | 需要一段私聊提示词 | ⏳ 要样本 |
 | 8 | 「知道但不说」私密组 | 待重验（刚修 bug） | 重启后**零次私聊注入**；注入流水最后一条是群聊、`privateGroup=0` | ⏳ **现在验不了** |
 | 9 | 两类锚点分组 | 待肉眼 | 同上 | ⏳ 要样本 |
@@ -57,7 +57,7 @@
 | 18 | 情绪五件「谁算谁的」表 | 未做 | 谈过，没落 | ⬜ 新增工作 |
 | 19 | 统一 `InjectionContext` | 未做 | 三把钥匙仍各自解场景 | ⬜ 新增工作 |
 
-**一句话**：19 张票里 **2 张已落地**（#1 已通电、#11 已注册待她真用）、**12 张在等样本**、**1 张只是判据要换算**（#5）、**4 张是新增工作**（#16–19）。报告「认知块未开」是读错配置，不是真的没开。
+**一句话**（13:15 复核后）：19 张票里 **3 张已落地**（#1 认知块真在打、#2 闸在拦、#11 入口已注册待她真用）、**2 张判据已到线**（#3 可拍板 `longMinW`、#6 收尾形态确认为 `immediate`）、**1 张仍开**（#4 锚点还是一墙 16 条）、**1 张只是判据要换算**（#5）、**8 张等样本**（#7/#8/#9/#10/#12/#13/#14/#15）、**4 张是新增工作**（#16–19）。报告「认知块未开」是读错配置，不是真的没开。
 
 ## 二 证据原文
 
@@ -81,9 +81,9 @@ state/bridge.log.1（12-11 21:25 起那一段，字数更短——说明它在�
 ```
 
 注入流水 `memory-injection-log.jsonl` 最后一条（ts `2026-12-12T01:30:14Z`）：
-`key=group:616202223`、`surfaced=30`、`layered=6`、`privateGroup=0`、`chars=2973`。全文搜「认知」**0 命中**——注入流水里没有认知块字样，想看认知块的字得看 `bridge.log` 的 chars 和真机提示词本身。
+一条记录的全部字段是 `at, platform, key, surfaced, layered, privateGroup, held, chars, ids, sampling, spontaneity, spontaneous`——**没有正文、没有 prompt 文本**。所以「全文搜『认知』0 命中」这件事本身是无效判据（不是「没注入」的证据），同理也查不到「私密组有没有泄露」的内容。今天私聊 18 条记录一律 `surfaced=40 layered=10 privateGroup=0 held=59 chars=3662~4199`。
 
-## 三 两处口径更正 + 一处判据提醒
+## 三 三处口径更正 + 两处判据提醒
 
 ### 1. 认知块不是「未开」，是「已经在跑」——三条相互独立的证据
 
@@ -113,7 +113,15 @@ state/bridge.log.1（12-11 21:25 起那一段，字数更短——说明它在�
 
 ### 3. 判据提醒：`[cognition]` 行有 10 分钟节流
 
-`src/bridge.js:14184` 那条 `log()` 带 10 分钟节流。所以「半小时没新行」不等于没注入，只是节流窗口内。评估认知效果**不要数行数**，要看真机提示词里【认知】那一段的字和语气。
+那条 `log()` 带 10 分钟节流（原引用 `src/bridge.js:14184`，12-12 当天文件又长了，行号已漂，按 `log(\`[cognition] 认知块 chars=` 搜）。所以「半小时没新行」不等于没注入，只是节流窗口内。评估认知效果**不要数行数**，要看真机提示词里【认知】那一段的字和语气。
+
+### 4. 判据提醒：注入流水没有正文，「搜不到」证明不了什么
+
+### 5. `[rest]` 里的 `rejected=` 是「连续被拦次数」，不是「这次被拒」
+
+`core/wake-rhythm.js:371` 的拼法是 `[rest] closed→rest=${waitedMs}ms observeMs=${observe} rejected=${Number(rejectedStreak) || 0} verdict=${verdict}`——它读的是 **`rejectedStreak`**（连续被拦计数）：被 `PRE_SLEEP_WAIT_REQUIRED` 拦一次 +1，**成功开口才清零**（`src/bridge.js:16838` `st.rejectedStreak = 0; // 成功开口 → 被拒计数清零`；字段说明在 `src/bridge.js:9490` 上方注释）。`verdict` 才是「这次收尾顺不顺」，两者别混。
+
+所以今天 `12:02:23 / 12:52:17 / 13:07:44` 三条都写 `rejected=1` 的真实含义是：**从 12:01 那次被拦之后，她一直没成功开口**（收尾本身不算开口）。它稳定停在 1 是设计如此，不是「收尾在丢消息」。判据要用「`rejected` 与『她有没有开口』的关系」，不是「零→非零」。
 
 ## 四 这两天该干什么（观测窗口纪律）
 
@@ -123,6 +131,8 @@ state/bridge.log.1（12-11 21:25 起那一段，字数更短——说明它在�
 2. **不重启 bridge**——重启即清零，包括认知块的 A/B 观察；
 3. **不强开 `[cognition]` 的 debug**——`reason=debug` 会走调试分支，看到的不是日常路径；
 4. 想推进就做**只读**的事：抓一段私聊提示词给 #7/#9/#10、抓 `[stage] ready` 和 `[prompt]` 的原始行。
+5. **快照窗口按「今天 00:00 起」算，不按「距上次快照」算**——12:44 那次重启后 `bridge.log` 从零开始，`[prompt]` 的 `12:52:11` 那条已经落地了，但按「距上次快照」切就会判成 `⚠0`（PC 侧 13:07 的报表就是这么判的）。跨重启/跨轮转的计数要看当天全量，别看增量。
+6. **#8 私密组现在验不了，根因是 `privateGroupIds` 是空的**——`~/.dsh/coreecho/config.json` 的 `memoryCard.sharing = {"default":"isolated","circles":[],"privateReadsGroups":false,"privateGroupIds":[],"privateGroupLimit":8,"privateGroupChars":700}`，一个群号都没配，所以 `privateGroup=0` 是配置决定的，**不是 82de060 没修好**。要验得先配一个群号——这算「开一个功能」不算换口径，但改前改后要把 `[rest]`/`[anchors]` 的行对齐记下来再比。
 
 ## 五 一周后要回的数字（12-14 回看）
 
@@ -146,6 +156,14 @@ state/bridge.log.1（12-11 21:25 起那一段，字数更短——说明它在�
 - **完整逻辑与爆炸半径**：看板的结论来自「日志实读数 + 进程/配置时间线」，爆炸半径是**误导后来的验收**——如果看板写了错的「未开」，下一个人会重复去点火一个已经在跑的东西。
 - **失败路径**：若看板里的数字与明天真机不符，优先怀疑「窗口被重启切碎」和「读的是仓库根 config」这两条，再怀疑看板本身。
 - **还有什么没验证**：#8 私密组（零私聊样本）、#12 会话整理提示（没发生收尾）、#13 日记跨天（14:40 才到点）、#14 pendingThoughts（配置键不存在）、#15 anchor-retire（无掉层事件）——**这些不是「没问题」，是「还没看到」**，别当通过。
+
+### 13:15 复核（第二轮，只读 + 看板更新）
+
+- **这一轮只改看板这一个文件**：`docs/cases/2026-12-12-acceptance-board.md`（§一 总表 1–6、§三 新增 4/5、§四 新增 5/6、数据来源路径改成真机路径）。**没碰** `docs/cases/2026-12-11-power-on-checklist.md`——4a/4b/4c 基线这一轮由 PC 侧在写（`9427fe4`、`5cf1c63`），两边同时改必打架。
+- **测过什么**：数字全部现读真机日志/配置，命令可复跑（`Select-String`/`Get-Content` 直读）；`rejected=` 的语义追到 `core/wake-rhythm.js:371` 与 `src/bridge.js:16838`，不是按字段名猜的。
+- **本轮纠正的两处报告口径**：`rejected=1` 不是收尾故障（§三-5）；`[prompt]` 全天不是 0（`12:52:11` 有一条真实样本，是窗口切法错了，§四-5）。
+- **事故一笔**：13:17 发现本工作树里这份看板被删（`git status` 显示 ` D`，可 `18d7883` 里明明有），用 `git checkout --` 恢复。反复搜只找到注释、没有脚本匹配 `acceptance-board|docs/cases`，**原因未查明**——若 PC 侧有同步脚本会 mirror `docs/cases`，得先关，否则会继续删别人工作树里的文件。
+- **还没验证的（更新）**：#8 私密组的根因已找到——`privateGroupIds` 为空（§四-6），不是等样本能解决的；#12 会话整理提示仍无样本；#13 日记跨天要等 14:40 之后；#14 `pendingThoughts` 无样本；#15 anchor-retire 无掉层事件；#7/#9/#10 仍缺一段私聊提示词原文。
 
 ## 遗留
 
