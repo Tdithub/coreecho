@@ -2181,3 +2181,22 @@ test('低信息闸留样：设了文件才写、只写被拦的、可不设', ()
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// 观测口径：条数必须从摄取结果里出来，否则日志永远只有「新增 N 条」
+//（与 skippedLowSalience 同一条教训：统计在涨、日志不响 = 观测断在传输层）
+test('低信息闸的条数从 ingestInboxLines 的结果里出来', () => {
+  const cfg = normalizeMemoryCardConfig({ minInfoChars: 5 });
+  const card = createEmptyCard(NOW - 10 * DAY_MS);
+  const mk = (text, at) => JSON.stringify({
+    at: new Date(at).toISOString(), kind: 'private', sender: '主人', senderId: '1',
+    isOwner: true, private: true, direct: true, conversationKey: 'private:1', text,
+  });
+  const out = ingestInboxLines(card, [
+    mk('好好', NOW - 60_000),
+    mk('嗯', NOW - 30_000),
+    mk('他说明天要早点来', NOW - 20_000),
+  ], cfg, NOW);
+  assert.equal(out.added, 1, '只有长句入库');
+  assert.equal(out.skippedLowInfo, 2, '拦了 2 条必须从结果里出来');
+  assert.equal(card.stats.skippedLowInfo, 2, 'stats 留痕');
+});

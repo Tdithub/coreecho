@@ -31,33 +31,33 @@ import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import path from 'node:path';
-import { sliceHead } from './support/safe-text.js?rev=20261212-v27';
-import { normalizeMemoryRouteConfig } from './memory-route.js?rev=20261212-v27';
-import { classifyKnowledgeSource, sourceConfidence, applyConfidenceBoost, DEFAULT_SOURCE_CONF, KNOWLEDGE_SOURCES } from './metacognition.js?rev=20261212-v27';
+import { sliceHead } from './support/safe-text.js?rev=20261212-v28';
+import { normalizeMemoryRouteConfig } from './memory-route.js?rev=20261212-v28';
+import { classifyKnowledgeSource, sourceConfidence, applyConfidenceBoost, DEFAULT_SOURCE_CONF, KNOWLEDGE_SOURCES } from './metacognition.js?rev=20261212-v28';
 // [localpatch:v19-alignment] reinforceAssoc = §5.2 共检索 Hebbian 强化；textSimilarity = 倒摄干扰/前摄拥挤要的相似度。
-import { DEFAULT_ASSOC_CONFIG, normalizeAssocConfig, normalizeAssocList, buildAssoc, decayAssoc, spreadActivation, reinforceAssoc, textSimilarity } from './associative-network.js?rev=20261212-v27';
-import { DEFAULT_SCHEMA_CONFIG, normalizeSchemaConfig, normalizeSchemaList, refreshSchemas, renderSchemaBlock, filterSchemasByVisible } from './schema.js?rev=20261212-v27';
-import { DEFAULT_SATIATION, DEFAULT_PEAK_END, DEFAULT_SPACING, normalizeSatiation, normalizePeakEnd, normalizeSpacing, satiationFactor, peakEndBoost, spacingBoost, W_MAX, distinctLabelDays, applySatiationScale } from './weight-effects.js?rev=20261212-v27';
+import { DEFAULT_ASSOC_CONFIG, normalizeAssocConfig, normalizeAssocList, buildAssoc, decayAssoc, spreadActivation, reinforceAssoc, textSimilarity } from './associative-network.js?rev=20261212-v28';
+import { DEFAULT_SCHEMA_CONFIG, normalizeSchemaConfig, normalizeSchemaList, refreshSchemas, renderSchemaBlock, filterSchemasByVisible } from './schema.js?rev=20261212-v28';
+import { DEFAULT_SATIATION, DEFAULT_PEAK_END, DEFAULT_SPACING, normalizeSatiation, normalizePeakEnd, normalizeSpacing, satiationFactor, peakEndBoost, spacingBoost, W_MAX, distinctLabelDays, applySatiationScale } from './weight-effects.js?rev=20261212-v28';
 // [localpatch:memory-stage] 分层状态机：感时→长期→归档，W 与时间线驱动升降（纯函数，写回由 refreshMemoryStages 做）。
-import { resolveStage, demotionNotices, normalizeStageConfig, stageOf, DEFAULT_STAGE_CONFIG, MEMORY_STAGES } from './memory-stage.js?rev=20261212-v27';
+import { resolveStage, demotionNotices, normalizeStageConfig, stageOf, DEFAULT_STAGE_CONFIG, MEMORY_STAGES } from './memory-stage.js?rev=20261212-v28';
 // [localpatch:liking-feedback] 好感维度反哺（大纲 §16 v6 通路①④⑤）。
-import { DEFAULT_LIKING_CONFIG, normalizeLikingConfig, likingIndex, netOf, retrievalFactor, suppressionScale, weightDelta, recalledValence } from './liking.js?rev=20261212-v27';
+import { DEFAULT_LIKING_CONFIG, normalizeLikingConfig, likingIndex, netOf, retrievalFactor, suppressionScale, weightDelta, recalledValence } from './liking.js?rev=20261212-v28';
 // [localpatch:forgetting-curve] W 连续值驱动的遗忘（设计文档 §4.5/§6）：2026-12-01 用户拍板接管，默认开；只接管 weight 与淡化状态
 // [localpatch:recharge-hook] 检索回冲（§4.3）也从这个模块取：rechargeWeight 是「状态机回冲」那半边（衰减的反向）。
-import { DEFAULT_FORGETTING_CONFIG, normalizeForgettingConfig, stepForgetting, rechargeWeight, rechargeGateOf, suppressionTerm, retroInterference, proactiveCrowd, intrude, extinction, extinctionStep, extinctionRevival } from './forgetting-curve.js?rev=20261212-v27';
+import { DEFAULT_FORGETTING_CONFIG, normalizeForgettingConfig, stepForgetting, rechargeWeight, rechargeGateOf, suppressionTerm, retroInterference, proactiveCrowd, intrude, extinction, extinctionStep, extinctionRevival } from './forgetting-curve.js?rev=20261212-v28';
 // [localpatch:v19-alignment] §27 睡眠巩固 / 闪光灯打标 / 效价翻转更新：此前是"纯函数零接线"的死代码，现在接到
 // 维护器（maintainMemoryCard）与入库路径上，全部由 consolidation.enabled（默认 false）总控，行为零变化。
-import { DEFAULT_CONSOLIDATION_CONFIG, normalizeConsolidationConfig, applyFlashbulb, shouldSleep, sleepConsolidate, resolveByTarget } from './memory-consolidation.js?rev=20261212-v27';
+import { DEFAULT_CONSOLIDATION_CONFIG, normalizeConsolidationConfig, applyFlashbulb, shouldSleep, sleepConsolidate, resolveByTarget } from './memory-consolidation.js?rev=20261212-v28';
 // [localpatch:v19-alignment] §6.2 主动抑制用「回避动机 Avo」，不再拿强度 I 顶替 Avo。
-import { avoidanceOf, arousalOf } from './predict-affect.js?rev=20261212-v27';
+import { avoidanceOf, arousalOf } from './predict-affect.js?rev=20261212-v28';
 // [localpatch:v19-alignment] §7.4 随机检索（softmax + ε 探索 + 熟悉度闸）与 §22 联想跳跃/决策冲动。
-import { DEFAULT_SAMPLING, normalizeSamplingConfig, sampleRecall, applyRif, RIF_THETA, RIF_DECAY } from './recall-sampling.js?rev=20261212-v27';
-import { normalizeSpontaneityConfig, maybeLeap, spontaneousRecall } from './spontaneity.js?rev=20261212-v27';
+import { DEFAULT_SAMPLING, normalizeSamplingConfig, sampleRecall, applyRif, RIF_THETA, RIF_DECAY } from './recall-sampling.js?rev=20261212-v28';
+import { normalizeSpontaneityConfig, maybeLeap, spontaneousRecall } from './spontaneity.js?rev=20261212-v28';
 // [localpatch:kg-persist] 设计稿 v50 F1：知识图落卡 + 睡眠期模板学习（只进图、绝不进权重）。
-import { kgFromJSON, kgToJSON, learnFromRecords, KG_MAX_TRIPLES } from './mind-model.js?rev=20261212-v27';
-import { inboxLockPath, rotateInboxGenerations, withLock } from './support/inbox-lock.js?rev=20261212-v27';
+import { kgFromJSON, kgToJSON, learnFromRecords, KG_MAX_TRIPLES } from './mind-model.js?rev=20261212-v28';
+import { inboxLockPath, rotateInboxGenerations, withLock } from './support/inbox-lock.js?rev=20261212-v28';
 // [localpatch:mood-single-writer] 全局心境 V_cur 的持久化形状与「要不要写」的判定（纯函数）。
-import { applyMoodValence, cardMoodValence, normalizeMoodValence } from './mood-valence.js?rev=20261212-v27';
+import { applyMoodValence, cardMoodValence, normalizeMoodValence } from './mood-valence.js?rev=20261212-v28';
 
 
 // [localpatch:hit-cooldown-cfg] 命中冷却时长：env > config.json 的 memoryCard.hitCooldownHours > 6 小时
@@ -1774,7 +1774,7 @@ export function computeWeight0(scored, cfg = {}) {
 
 /** [localpatch:novelty-split] 新颖度打折与检索排序分的实现在 core/weight-effects.js（唯一实现），
  *  这里只做再导出，保持 `core/memory-card.js` 的旧导入路径不变。 */
-export { applySatiationScale, retrievalScore } from './weight-effects.js?rev=20261212-v27';
+export { applySatiationScale, retrievalScore } from './weight-effects.js?rev=20261212-v28';
 
 /** [localpatch:effect-layers] 加性效果层：峰终（重历抬权）+ 检索回冲（spacing/recharge 的持久化 boost）。
  *  三个重算点都必须走这里，否则 peakEnd / 检索回冲 会被 computeWeight0 覆盖抹掉（与 satiation 同款坑）。 */
@@ -4473,6 +4473,9 @@ export function ingestInboxLines(card, lines, config = {}, now = Date.now(), moo
   let touched = 0;
   // [localpatch:selective-encoding] 本轮被显著性闸丢掉的条数（差分自 card.stats，覆盖所有调用点）
   const skippedBefore = Number(card.stats?.skippedLowSalience) || 0;
+  // [localpatch:low-info-count] 2026-12-12：低信息闸也要从结果里出来——
+  //   只往 stats 里加数，日志永远是「新增 N 条」，没人知道拦了多少（和 low-salience 同一条教训）。
+  const lowInfoBefore = Number(card.stats?.skippedLowInfo) || 0;
   const seen = new Set(card.meta.inboxSeen);
   for (const line of lines) {
     const raw = String(line ?? '').trim();
@@ -4711,7 +4714,11 @@ export function ingestInboxLines(card, lines, config = {}, now = Date.now(), moo
     if (addedPet) card.stats.fromPet = (Number(card.stats.fromPet) || 0) + addedPet;
     card.stats.lastIngestAt = iso(now);
   }
-  return { added, addedPet, touched, skippedLowSalience: (Number(card.stats?.skippedLowSalience) || 0) - skippedBefore };
+  return {
+    added, addedPet, touched,
+    skippedLowSalience: (Number(card.stats?.skippedLowSalience) || 0) - skippedBefore,
+    skippedLowInfo: (Number(card.stats?.skippedLowInfo) || 0) - lowInfoBefore,
+  };
 }
 
 /** 一批 B站 bili-memory.json entries → 记忆记录。sourceId 去重，重复刷新不重复写。 */
@@ -4719,6 +4726,7 @@ export function ingestBiliEntries(card, entries, config = {}, now = Date.now()) 
   const cfg = normalizeMemoryCardConfig(config);
   let added = 0;
   const skippedBefore = Number(card.stats?.skippedLowSalience) || 0;
+  const lowInfoBefore = Number(card.stats?.skippedLowInfo) || 0;
   const seen = new Set(card.meta.sourceSeen);
   const list = asArray(entries);
   for (const entry of list) {
@@ -4766,7 +4774,11 @@ export function ingestBiliEntries(card, entries, config = {}, now = Date.now()) 
     card.stats.fromBili = (Number(card.stats.fromBili) || 0) + added;
     card.stats.lastIngestAt = iso(now);
   }
-  return { added, skippedLowSalience: (Number(card.stats?.skippedLowSalience) || 0) - skippedBefore };
+  return {
+    added,
+    skippedLowSalience: (Number(card.stats?.skippedLowSalience) || 0) - skippedBefore,
+    skippedLowInfo: (Number(card.stats?.skippedLowInfo) || 0) - lowInfoBefore,
+  };
 }
 
 function ownerImportant(record, cfg) {
@@ -6309,6 +6321,8 @@ export function maintainMemoryCard({
     // [localpatch:selective-encoding] 本轮被 salience 闸挡下的条数（QQ + B站）。
     // 不带出来 -> 插件拿不到 -> 卡片统计在涨、日志永远不响（观测口径断在这）。
     skippedLowSalience: (Number(qq.skippedLowSalience) || 0) + (Number(bili.skippedLowSalience) || 0),
+    // [localpatch:low-info-count] 2026-12-12：低信息闸同理——不带出来，开了闸日志也永远是「新增 N 条」。
+    skippedLowInfo: (Number(qq.skippedLowInfo) || 0) + (Number(bili.skippedLowInfo) || 0),
     judgeQueue,
     // [localpatch:person-decay] 本轮盖了多少条档位戳（0 = 关系没变，正常）
     personTiers: tierStamp.changed,

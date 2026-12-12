@@ -16,12 +16,12 @@ import path from 'node:path';
 import { BACKUP_DIR, QQ_CONFIG, QQ_STATE_DIR, STATE_DIR, maskPath } from './paths.js';
 import {
   activeMemoryPaths, activePlatformStateDir,
-} from '../../../src/character-persona.js?rev=20261212-v27';
+} from '../../../src/character-persona.js?rev=20261212-v28';
 // [localpatch:self-model] 伙伴「自我」shadow：tick 里算一份（只算不注入），落观测行看「她对自己的认知」。
-import { buildSelfModel } from '../../../src/self-model.js?rev=20261212-v27';
+import { buildSelfModel } from '../../../src/self-model.js?rev=20261212-v28';
 // [localpatch:review-schema] 她的整理稿并进「稳定认知」再预生成 prompt（交接单 §3，路线 D）
-import { withReviewSchemas } from '../../../src/review-schema.js?rev=20261212-v27';
-import { REVIEW_STORE_FILE } from '../../../src/bridge/review-store.js?rev=20261212-v27';
+import { withReviewSchemas } from '../../../src/review-schema.js?rev=20261212-v28';
+import { REVIEW_STORE_FILE } from '../../../src/bridge/review-store.js?rev=20261212-v28';
 import { backupFile, listBackups, readJson, readUnified, writeJsonAtomic, writeTextAtomic } from './store.js';
 import {
   DEFAULT_MEMORY_CARD_CONFIG, addManualMemory, addMemoryRecord, archiveDecayedToFull, clearFirstMeeting,
@@ -29,23 +29,23 @@ import {
   markOwnerNotified, memoryCardStatus, mergeMemories, normalizeMemoryCardConfig,
   readAllFullRecords, recallFullMemory, refreshInitialState, renderFullMemoryCard, renderMemoryCard,
   saveFullMemoryCard, saveMemoryCardOutputs, shouldNotifyOwner,
-} from '../../../core/index.js?rev=20261212-v27';
-import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.js?rev=20261212-v27';
+} from '../../../core/index.js?rev=20261212-v28';
+import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.js?rev=20261212-v28';
 // [localpatch:low-info-sample] 2026-12-12：低信息闸的「被拦样本」走 core 的模块级 sink。
-import { memoryCard as coreMemoryCard } from '../../../core/index.js?rev=20261212-v27';
-import { readMoodValence } from '../../../core/index.js?rev=20261212-v27';
-import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261212-v27';
-import { mineUserEntries } from '../../../src/user-model-miner.js?rev=20261212-v27';
-import { diaryImpulse, diaryPromptHint } from '../../../src/diary.js?rev=20261212-v27';
-import { emergencyState } from '../../../src/emergency-switch.js?rev=20261212-v27';
-import { recentDegradations } from '../../../src/degradation-log.js?rev=20261212-v27';
-import { orchestrateMemory, securityRecordFilter, tierRecordFilter } from '../../../src/memory-orchestration.js?rev=20261212-v27';
+import { memoryCard as coreMemoryCard } from '../../../core/index.js?rev=20261212-v28';
+import { readMoodValence } from '../../../core/index.js?rev=20261212-v28';
+import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261212-v28';
+import { mineUserEntries } from '../../../src/user-model-miner.js?rev=20261212-v28';
+import { diaryImpulse, diaryPromptHint } from '../../../src/diary.js?rev=20261212-v28';
+import { emergencyState } from '../../../src/emergency-switch.js?rev=20261212-v28';
+import { recentDegradations } from '../../../src/degradation-log.js?rev=20261212-v28';
+import { orchestrateMemory, securityRecordFilter, tierRecordFilter } from '../../../src/memory-orchestration.js?rev=20261212-v28';
 // [localpatch:memory-stage-keep] 记忆自主权（keep / letGo）与分层盘点：一律走 core/index.js 门面
 // （直连 src/memory-*.js 会被 test-core-rev-sync 判为跨层裸 import）。
-import { keepMemoryRecord, letGoMemoryRecord, postponeDemotion } from '../../../core/index.js?rev=20261212-v27';
+import { keepMemoryRecord, letGoMemoryRecord, postponeDemotion } from '../../../core/index.js?rev=20261212-v28';
 // [localpatch:memory-correction] 第四支笔：纠正（保留原文 + 记正确说法 + 降可信度）
-import { correctMemoryRecord, listMemoryCorrections } from '../../../core/index.js?rev=20261212-v27';
-import { stageInventory, stageOf, pendingDemotions, stageDigest, countReadyToRise, silenceAgeDays } from '../../../core/index.js?rev=20261212-v27';
+import { correctMemoryRecord, listMemoryCorrections } from '../../../core/index.js?rev=20261212-v28';
+import { stageInventory, stageOf, pendingDemotions, stageDigest, countReadyToRise, silenceAgeDays } from '../../../core/index.js?rev=20261212-v28';
 import { createCoreRuntime } from '../../../runtime/index.js';
 import { DSH_HOME } from './paths.js';
 
@@ -1354,6 +1354,11 @@ export function startMemoryCardTimer({ log = () => {}, callBridge, onIngested } 
       // 默认（selectiveEncoding 关）永远不出现。以前这类丢弃完全静默，用户只能猜「为什么这句没进记忆」。
       if (result.skippedLowSalience > 0) {
         log(`记忆卡跳过低显著性：${result.skippedLowSalience} 条（salience 低于 selectiveEncoding.theta=${result.selectiveEncodingTheta ?? '?'}）`);
+      }
+      // [localpatch:low-info-count] 2026-12-12 开闸（unified memoryCard.minInfoChars=5）：
+      //   拦了要看得见一行，否则「新增 N 条」永远不解释「为什么那句没进记忆」。
+      if (result.skippedLowInfo > 0) {
+        log(`记忆卡跳过无信息短句：${result.skippedLowInfo} 条（短于 minInfoChars 且情绪弱；被拦样本见记忆目录 low-info-skipped.jsonl）`);
       }
       // [localpatch:t9-observability] 分层抖动观测（T9 的数据源）。判据全在 core 的 stageDigest：
       //   超阈值（promoted>10% / demoted>20%）立刻一行；平时每 20 轮维护采样一行——
