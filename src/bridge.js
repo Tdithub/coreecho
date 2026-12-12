@@ -13860,6 +13860,13 @@ const askWaiters = new Map(); // key -> { qq, at }
 
   // T1 采样用轮次序号：core 的 shouldLogPromptBudget 要它（超阈值打 / 否则每 20 轮一行）。
   let promptTurnNo = 0;
+  // [localpatch:prompt-volume] 日界基线（2026-12-12 用户拍板）：每天至少保一只 [prompt]。
+  // 为什么：判据要采样，样本一稀就断——12-11 全天只剩 16 条，12-12 到 11 点还是 0 条，
+  // 14 号回看根本没法验「预算生效没」。**模拟量得靠采样保证**，不能靠运气。
+  // lastDayKey 只认「真打过点的那天」，所以重启后归零，首轮按跨天再补一行——多打一行无害。
+  let promptDayKey = '';
+  const localDayKey = (d = new Date()) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
   // [localpatch:prompt-volume] T1 体积行（2026-12-10 用户点名要；同日改成对齐 core 判据）。
   //
@@ -13905,7 +13912,10 @@ const askWaiters = new Map(); // key -> { qq, at }
       const digest = (totalChars > 0 || personaMaxChars > 0)
         ? promptBudgetDigest(result, { alert })
         : promptBudgetDigest(result);
-      const decision = shouldLogPromptBudget(Number(turnNo) || 0, digest.over);
+      const decision = shouldLogPromptBudget(Number(turnNo) || 0, digest.over, {
+        dayKey: localDayKey(),
+        lastDayKey: promptDayKey,
+      });
       return { line: digest.line, violations: digest.violations, over: digest.over, log: decision.log, reason: decision.reason };
     } catch { return { line: '', violations: [], over: false, log: false, reason: 'error' }; }
   }
@@ -14190,6 +14200,8 @@ const askWaiters = new Map(); // key -> { qq, at }
     // [localpatch:prompt-volume] T1：每轮一次体积行，默认静默、只在超阈值时打。
     const volume = wakeVolumeLineV2(lastWakePromptMeta, cfg.promptBudget, ++promptTurnNo);
     if (volume.log) log(volume.line);
+    // 打过点才记「今天已经有了」；没打（比如 digest 为空）就保持空，下一轮再试。
+    if (volume.log) promptDayKey = localDayKey();
     // [localpatch:cognition-observable] 认知块「出没出」得能看见：10 分钟一行，为空也记。
     // 之前只在 lastWakePromptMeta 里留了 cognitionChars，但不落日志 →
     // 「cognition 开了却没出块」只能靠猜（prompt 文件是记忆卡渲染，不是唤醒提示词）。
