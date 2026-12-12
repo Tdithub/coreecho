@@ -5993,3 +5993,38 @@ core/review-anchor.js memoryHooks 出 who 字段（record.speaker / isSelf→「
 
 **一般化**：整份覆盖式存储里，「盘比内存新」是唯一能自证的过期信号；
 没有它，静默覆盖就只能是事故。任何「读整份→写整份」的落盘都该先问一句「我这份是不是旧的」。
+
+## #188 日志里的 0 先别当故障：采样点和生成点错开（2026-12-12）
+
+**现象**：一天里 `[prompt]` 的 `review=0` 全是 0，看着像「整理候选从来没渲染」。
+`[prompt] … review=0 …`（`core/prompt-budget.js` 打印的是 `meta.review` 字符数，
+不是预算被记成 0——`src/bridge.js` 那侧 `review: reviewLine.length` 是**真长度**）。
+
+**根因不是渲染失败，是两个时刻不同的东西凑在一起**：
+- 候选块只在「这一轮要收尾/潜水」那一刻生成：
+  `if (reviewCandidateMoment({ preSleep, config: cfg }).open !== true) return empty('not-pre-sleep');`
+- 而 `[prompt]` 的采样行打在每天首轮唤醒（跨天补一只）——那一刻 `preSleepMoment=false`。
+- 两者在时间上**结构性地**不相交，所以 review 在日志里恒 0，是**采到了真 0**。
+
+**判据（怎么三天内确认自己没被骗）**：
+```powershell
+# ① 看分布：全 0 有可能是「采样点错」，也可能是「块真坏了」
+Select-String state\bridge.log, state\bridge.log.1 -Pattern '\[prompt\]' | % { $_.Line }
+# ② 直接问函数：把 preSleep 拨 true 再调，看它给出什么
+#    candidates({ …, preSleep:true }) → { chars:196, items:5 }
+#    这一步才区分「空」和「没到点」
+```
+
+**对策（用户 2026-12-12 定的 B 方案）**：一个字段一套判据，别硬塞进别人的采样口径。
+`src/bridge.js` 在 `reviewText` 之后加自己的采样：
+- 睡前那一刻（`preSleepMoment === true`）**必打**一次；
+- 平时只有非 0 才打；
+- 跨天补一次 `baseline=1` 的自证行。
+
+```text
+[review] chars=196 items=5 preSleep=1 key=private:…
+[review] chars=0 items=0 preSleep=0 baseline=1 key=private:…
+```
+
+**一句话**：`0` 在 T1 里既可能是「没有」，也可能是「那一刻本来就不会有」；
+先问「这个采样点是我故意选的，还是搭了别人的车」。

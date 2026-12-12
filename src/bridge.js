@@ -188,6 +188,8 @@ let stickerLoggedAt = 0;
 let cognitionLoggedAt = 0;
 // [localpatch:core-observable] CORE 决策块「进没进提示词」的观测（10 分钟一行，为空也记）。
 let coreLineLoggedAt = 0;
+// [localpatch:review-sampling] 候选块的跨天基线（每天最多一次「其实是 0」的自证）。
+let reviewSampleDay = '';
 // [localpatch:config-bom] 统一配置读取失败的节流（失败必须可见，但不许刷屏）。
 let configReadFailAt = 0;
 import { parseConfigText } from './bridge/config-read.js?rev=20261212-v34';
@@ -14099,6 +14101,19 @@ const askWaiters = new Map(); // key -> { qq, at }
   })();
   const reviewText = reviewPromptBlock({ preSleep: preSleepMoment });
   const reviewLine = reviewText ? `${reviewText}\n\n` : '';
+  // [localpatch:review-sampling] 候选块自带采样（2026-12-12 用户口径 B：一个字段一套判据）。
+  //   它只在「这一轮要收尾/潜水」那一刻才可能非 0，搭 [prompt] 首轮采样永远读成 0——
+  //   这不是它被吞了，是采样点和生成点错开。所以采样点跟着它自己走：
+  //   ①睡前那一刻必打一次（判据有值的那次），②平时只有非 0 才打，③跨天再补一次基线。
+  try {
+    const items = (String(reviewText ?? '').match(/(?:^|\n)\s*\d+\.\s/g) || []).length;
+    const dayTag = new Date(cNow).toDateString();
+    const baseline = !preSleepMoment && !reviewText && reviewSampleDay !== dayTag;
+    if (preSleepMoment || reviewText || baseline) {
+      reviewSampleDay = dayTag;
+      log(`[review] chars=${String(reviewText ?? '').length} items=${items} preSleep=${preSleepMoment ? 1 : 0}${baseline ? ' baseline=1' : ''} key=${key}`);
+    }
+  } catch { /* 采样永不影响唤醒 */ }
   const relationInCognition = /(?:^|。|\n)关系：/.test(String(cognitionLine || ''));
     const personLine = personCardBlockV2(key, st, { relationInjected: relationInCognition });
     const conversationLine = conversationIdentityLineV2(key);
