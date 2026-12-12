@@ -50,7 +50,7 @@
 | 【场景人格】 | persona.scenes | scene | 在这里怎么相处 | 无 |
 | 【技能】 | skills/ + skill-panel | skills | 这件事怎么做 | 能力门槛：宿主没报告的能力不注入 |
 | 【眼前这个人】 | person-card | memory | **这个人是谁**（名字/称呼/最牢的事/最近事件） | ⚠ 不报关系档位——那是认知块的 |
-| 【认知】 | cognize | cognition | 判断：倾向 / 关系 / 浮上来的旧事 | ⚠ 关系档位**只在这里报一次**；矛盾用注解，不新开一行 |
+| 【认知】 | cognize | cognition | 判断：倾向 / 关系 / 浮上来的旧事 | ⚠ 关系档位**只在这里报一次**；矛盾用注解，不新开一行。**浮上来的旧事带归属**（`recalledRefs[{text,who}]`，渲染侧才拼「谁：原话」，2026-12-12） |
 | 【心里的倾向】 | composeInnerStance | cognition | 对眼前这个人的取向（第一人称） | 与【认知】同档，矛盾注解合并进这一行 |
 | 【最近两天的日记 + 我整理过的】 | `plugins/coreecho-plus/host/notes.js` | review | 最近两天的日记 + 整理稿锚点（**全局段**：QQ/DSH 共用一个渲染器） | 场景感知：群聊短、群聊不给私密锚点、dispatch 场景不给；QQ 桥接调同一 `renderNotes`（单一来源，不许各拼一份） |
 | 【我整理过的】 | review anchors | review | 她整理的标题（一行一篇） | 只给标题；正文按需 review_open（现由上面的全局段统一出） |

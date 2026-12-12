@@ -35,7 +35,22 @@ export function cognitionPromptBlock(out, opt = {}) {
     if (isA.length) parts.push(`是一种 ${isA.join('、')}`);
     if (can.length) parts.push(`可以 ${can.join('、')}`);
   }
-  const recalled = Array.isArray(out.recalled) ? out.recalled.map((s) => clip(s, 40)).filter(Boolean).slice(0, 2) : [];
+  // [localpatch:cognition-attribution] 「想起是谁提过的」要能看出来（用户 2026-12-12）。
+  //   core 侧 recalledRefs = [{ text, who }]；这里只决定肉眼看得到的形状。
+  //   旧 stub（只有 recalled 字符串）照旧走，不加任何前缀——测试与 DSH 侧都还这么造数据。
+  const refine = Array.isArray(out.recalledRefs)
+    ? out.recalledRefs
+      .map((r) => ({ text: String(r?.text ?? ''), who: String(r?.who ?? '').trim() }))
+      .filter((r) => r.text)
+    : null;
+  const recalled = refine
+    ? refine.map((r) => {
+      // 名字占几个字，就少留几个字给正文：40 字篇幅不变，别把原话挤掉
+      const body = clip(r.text, r.who ? 40 - r.who.length - 1 : 40);
+      const dup = r.who && String(r.text).startsWith(r.who);
+      return r.who && !dup ? `${r.who}：${body}` : body;
+    }).filter(Boolean).slice(0, 2)
+    : (Array.isArray(out.recalled) ? out.recalled.map((s) => clip(s, 40)).filter(Boolean).slice(0, 2) : []);
   if (recalled.length) parts.push(`想起：${recalled.join('；')}`);
   const mood = out.mood && typeof out.mood === 'object' ? out.mood : null;
   if (mood && mood.dominant) parts.push(`对这个人主要是${clip(mood.dominant, 12)}`);

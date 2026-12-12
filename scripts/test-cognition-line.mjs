@@ -396,3 +396,14 @@ test('[relation-slot] 端到端：注入模式下关系行真的出现在返回�
   assert.match(out, /^【认知】/);
   assert.match(out, /关系：小明：熟人 · 12 份 · 会接梗/, '关系行必须真的进注入，不能只落在影子记录里');
 });
+
+test('[归属] 「想起」要能看出是谁说的；旧形状（只有 recalled 字符串）不加前缀', () => {
+  const withWho = cognitionPromptBlock({
+    recalled: ['一起吃饭'],
+    recalledRefs: [{ text: '一起吃饭', who: '土豆' }, { text: '嗯', who: '' }],
+  });
+  assert.match(withWho, /想起：土豆：一起吃饭/, '别人说的要带名字，且名字只出现一次');
+  assert.doesNotMatch(withWho, /；：/, '空归属不许留下孤零零的冒号');
+  const legacy = cognitionPromptBlock({ recalled: ['一起吃饭'] });
+  assert.match(legacy, /想起：一起吃饭/, '旧数据（无 recalledRefs）照旧纯正文');
+});

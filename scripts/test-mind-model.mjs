@@ -319,3 +319,18 @@ test('立场 12 维 + 心境进决策：fairness 高 → 偏公正，V_cur 正 �
   assert.equal(good.lean, '趋近', '心情好趋近');
   assert.equal(bad.lean, '回避', '心情差回避');
 });
+
+test('[归属] recalledRefs 与 recalled 等长，且每条都标出「谁说的 / 我自己」', () => {
+  const mem = [
+    { id: 'q1', gist: '先把钱还了', speaker: '土豆', weight: 5, confidence: 0.9, tags: [] },
+    { id: 'q2', gist: '算了别催他', isSelf: true, weight: 5, confidence: 0.9, tags: [] },
+  ];
+  // target 传空：这一条只测「归属字段」，不测按对象过滤（过滤会让两条都落空，长度 0=0 也算过）
+  const out = cognize('要不要提', 'answer', mem, 0, null, {});
+  assert.ok(Array.isArray(out.recalledRefs), 'recalledRefs 必须是数组（渲染侧靠它带名字）');
+  assert.equal(out.recalledRefs.length, out.recalled.length, '两句一组，长度必须一致');
+  const byText = new Map(out.recalledRefs.map((r) => [r.text, r.who]));
+  for (const t of out.recalled) assert.ok(byText.has(t), `recalled 里的「${t}」在 refs 里要有对应`);
+  assert.ok([...byText.values()].includes('土豆'), '别人说的要带名字');
+  assert.ok([...byText.values()].every((w) => w !== ''), '自己/对方的话都要有归属，不许留空');
+});

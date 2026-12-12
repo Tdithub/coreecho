@@ -8,13 +8,13 @@
  * 纯逻辑、零 IO、零副作用（cognize 不改入参，只读 memories）。
  */
 
-import { recallFor, DEFAULT_PURPOSE_CONFIG } from './recall-purpose.js?rev=20261212-v34';
-import { liking, likingByLabel, targetOf } from './liking.js?rev=20261212-v34';
-import { leanWithStance, deriveStanceFromPersona, composeDynamicStance } from './stance.js?rev=20261212-v34';
+import { recallFor, DEFAULT_PURPOSE_CONFIG } from './recall-purpose.js?rev=20261212-v35';
+import { liking, likingByLabel, targetOf } from './liking.js?rev=20261212-v35';
+import { leanWithStance, deriveStanceFromPersona, composeDynamicStance } from './stance.js?rev=20261212-v35';
 
 const clamp01 = (v) => (Number.isFinite(Number(v)) ? Math.min(1, Math.max(0, Number(v))) : 0);
 // [localpatch:valence-consistency] 净效价口径统一走 liking.js 的 valenceNet（全仓唯一真相源）。
-import { valenceNet } from './liking.js?rev=20261212-v34';
+import { valenceNet } from './liking.js?rev=20261212-v35';
 
 // ══════════════════════════════════════════════════════════════════════════
 // 知识（世界模型）：三元组 (subj, rel, obj) + 传递推理。图是本地纯计算（可证伪），
@@ -343,6 +343,14 @@ export function cognize(query, purpose, memories, V_cur, target = null, opts = {
     kappaLike: opts.kappaLike ?? 0,
   });
   out.recalled = picked.map((m) => (m?.gist ?? m?.text ?? m?.id ?? ''));
+  // [localpatch:cognition-attribution] 「想起来」也要能回答「这是谁说的、还是我自己的」。
+  //   之前只吐正文（gist），认知行就成了无主的原话——用户 2026-12-12 点过这句：
+  //   「记忆卡的都带了名字，认知块里的 recalled 呢」。正文与归属分开给，
+  //   由渲染侧（src/bridge/cognition-line.js）决定写不写前缀，这层不造中文。
+  out.recalledRefs = picked.map((m) => ({
+    text: String(m?.gist ?? m?.text ?? m?.id ?? ''),
+    who: String(m?.isSelf === true ? '我' : (m?.speaker ?? '')).trim(),
+  }));
 
   // ④ 综合倾向（决策）：回想净效价 + 对象好感 —— 所有目的都输出，不只 decide。
   const recalledNet = picked.length
