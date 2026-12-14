@@ -220,6 +220,21 @@ test('循环：推一批、接着攒、再推下一批（念过的不回头）',
     assert.ok(second.text.includes('mem_4') && second.text.includes('mem_6'), '新的三条要摆出来');
     assert.ok(!second.text.includes('mem_1'), '念过的别回头再念');
     assert.equal(p.promptBlock().text, '', '这一批也念过了，接着静默等下一批');
+
+    // 同一条浮上来再沉下去：id 还是 mem_1，core 新挂了一次 pendingDemotion。
+    // injectedIds 只活在上一批，推完就清，这一次当新的再推。
+    // 中间隔开：mem_1 先离开清单，injectedIds 里它的位置空出来，再沉回来才算新的一次。
+    pending = [7, 8, 9, 10, 11, 12, 13, 14, 15].map((n) => ({ id: `mem_${n}`, gist: `第${n}件` }));
+    await p.refresh();
+    pending = [
+      { id: 'mem_1', gist: '第1件又沉了' },
+      ...[7, 8, 9, 10, 11, 12, 13, 14, 15].map((n) => ({ id: `mem_${n}`, gist: `第${n}件` })),
+    ];
+    await p.refresh();
+    clock += 2 * 60 * 60 * 1000;
+    const again = p.promptBlock();
+    assert.ok(again.text.includes('mem_1'), '同一条再沉下来，当新的一次推：' + (again.text || again.reason));
+    assert.ok(again.text.includes('mem_7') && again.text.includes('mem_8'), '同批的新条目一起推');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

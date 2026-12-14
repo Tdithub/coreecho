@@ -351,7 +351,20 @@ export function createStagePending(deps = {}) {
         const snap = typeof readStageDemotions === 'function' ? readStageDemotions() : null;
         items = pendingProposals(snap?.notices, { asked: {} });
       }
+      // 给她自己看的那份比「攒批问」多留几条。已经念过的也留着：
+      // 裁掉的话，下一轮它们不在清单里，injectedIds 会被清掉，同一批又被当成新的再推。
       cache = items.slice(0, Math.max(PENDING_MAX_PER_ROUND, 8)); // 给她自己看的那份比「攒批问」多留几条
+      // 离开清单的 id 不再挡：同一条浮上来再沉下去时，id 不在 injectedIds 里，当新的一次推。
+      // 还挂在清单里的（含被裁出 cache 的）继续留着，挡住「同一批下一轮又念一遍」。
+      const live = new Set(items.map((it) => String(it?.id ?? '')));
+      const keptIds = injectedState().ids.filter((id) => live.has(String(id)));
+      if (keptIds.length !== injectedState().ids.length) {
+        injectedMemo = { ids: keptIds, at: keptIds.length ? injectedState().at : 0 };
+        try {
+          const st = readState();
+          writeState({ ...st, injectedIds: keptIds, injectedAt: injectedMemo.at });
+        } catch { /* 清不掉就下次再清 */ }
+      }
       // [localpatch:stage-hold] 记账：新进来的记时刻，已经不在清单里的删掉（别无限长）。
       const seenAt = {};
       const prevSeen = state.seenAt || {};
@@ -388,14 +401,14 @@ export function createStagePending(deps = {}) {
   //   所以这是一台循环机，不是一次性通告：
   //   ① 未念过 ≥ maxShown（默认 5）→ 不等了，立刻推（full）；
   //   ② 未念过 ≥ minItems（默认 3）且「最新一条进来」已过 holdMs（默认 2h）→ 推（held）；
-  //   ③ 未念过 1~2 条 → 先攒着（below-min）；但最早那条已经等过 staleMs（默认 24h）→ 单独推（stale）；
-  //   ④ 这一批念过就**永久**记成「念过」，接着攒下一批——默认不重提（resurfaceHours=0 才算窗口重提）；
-  //   ⑤ 全念过且没配重提窗口 → 静默（already-shown）。
+  //   ③ 未念过 1~2 条 → 先攒着（below-min）。不满一批不单推。
+  //   ④ 这一批念过，injectedIds 只活到这一批：推完就清。同一条以后再沉下来，当新的一次再推。
+  //   ⑤ 清单里没有没念过的 → 静默（already-shown）。resurfaceHours 配成正数才整批重提。
   const DEFAULT_MIN_ITEMS = 3;
   const DEFAULT_MAX_SHOWN = PENDING_MAX_PER_ROUND;
   const DEFAULT_HOLD_MS = 2 * 60 * 60 * 1000;
   const DEFAULT_RESURFACE_MS = 0; // 0 = 不重提：推完这一批就接着攒下一批
-  const DEFAULT_STALE_MS = 24 * 60 * 60 * 1000; // 1~2 条凑不满一批时的兜底，别让它们烂着
+  const DEFAULT_STALE_MS = 0; // 0 = 不满一批不单推。显式配成正数才走旧的「等太久单独推」
   let injectedMemo = null;
 
   function injectedState() {
@@ -419,8 +432,8 @@ export function createStagePending(deps = {}) {
       // 默认**不重提**：推完这一批，念过的就永远不再念（主人的口径是「推完接着攒下一批」）。
       // 想让它重提就把 resurfaceHours 配成正数。
       resurfaceAfterMs: pick(gate.resurfaceAfterMs, DEFAULT_RESURFACE_MS, 0),
-      // 1~2 条凑不满一批时的兜底：别让它们烂在清单里（默认 24h 后单独推）。
-      staleMs: pick(gate.staleMs, DEFAULT_STALE_MS, 0),
+      // 不满一批不单推。staleMs 留着只为兼容旧配置：配成 0（默认）就当没这条路。
+      staleMs: pick(gate.staleMs, 0, 0),
     };
   }
 
@@ -447,13 +460,15 @@ export function createStagePending(deps = {}) {
       }
       return { items: [], reason: 'already-shown', total };
     }
-    // 只剩 1~2 条（凑不满一批）：先攒着；但最早那条已经等太久，就别让它烂在这儿。
-    const oldest = unshown.reduce((min, it) => {
-      const at = seenOf(it);
-      return at && (min === 0 || at < min) ? at : min;
-    }, 0);
-    if (staleMs > 0 && oldest && now() - oldest >= staleMs) {
-      return { items: unshown.slice(0, maxShown), reason: 'stale', total };
+    // 只剩 1~2 条（凑不满一批）：继续攒。默认不单推；只有显式配了 staleMs 才走旧的兜底。
+    if (staleMs > 0) {
+      const oldest = unshown.reduce((min, it) => {
+        const at = seenOf(it);
+        return at && (min === 0 || at < min) ? at : min;
+      }, 0);
+      if (oldest && now() - oldest >= staleMs) {
+        return { items: unshown.slice(0, maxShown), reason: 'stale', total };
+      }
     }
     return { items: [], reason: 'below-min', total };
   }
@@ -467,16 +482,31 @@ export function createStagePending(deps = {}) {
     const anchors = (() => { try { return pendingAnchors() || null; } catch { return null; } })();
     const anchorCount = Array.isArray(anchors?.items) ? anchors.items.length : 0;
     if (!picked.items.length) {
+      // 这一批还挂在清单里：injectedIds 留着，挡住「同一批下一轮又念一遍」。
+      // 等这批 id 离开清单（她留住了、或又被想起），再清。之后同一条重新沉下来，当新的一次推。
+      if (picked.reason === 'already-shown' && injectedState().ids.length) {
+        const still = new Set(list.map((it) => String(it?.id ?? '')));
+        if (!injectedState().ids.some((id) => still.has(String(id)))) {
+          injectedMemo = { ids: [], at: 0 };
+          try {
+            const st = readState();
+            writeState({ ...st, injectedIds: [], injectedAt: 0 });
+          } catch { /* 清不掉就下次再清：同一批仍被挡着，不会重复念 */ }
+        }
+      }
       const anchorText = anchorCount ? renderAnchorRetirePrompt(anchors) : '';
       return { text: anchorText, reason: anchorText ? 'anchors-only' : picked.reason, count: 0 };
     }
+    const shown = new Set(injectedState().ids);
     const text = renderPendingSelfPrompt(picked.items, { total: picked.total, anchors });
     if (!text) return { text: '', reason: 'render-empty', count: 0 };
-    // [localpatch:stage-loop] 「念过」要**累加**，不是覆盖：覆盖的话下一批推完，
-    //   上一批又变回「没念过」，循环就变成来回念同一批。
-    const present = new Set(list.map((it) => String(it?.id ?? '')));
-    const kept = injectedState().ids.filter((id) => present.has(String(id)));
-    const ids = [...new Set([...kept, ...picked.items.map((it) => String(it?.id ?? ''))])];
+    // [localpatch:stage-loop] injectedIds 只活在这一批：这一批里没念过的全部记下
+    //   （含「另外还有 N 条」没摆出来的），用来挡「同一批下一轮又念一遍」。
+    //   等这批 id 离开清单再清。同一条以后浮上来再沉下去，id 不在这儿，当新的一次再推。
+    const ids = [...new Set([
+      ...injectedState().ids.map(String),
+      ...list.filter((it) => it && !shown.has(String(it.id ?? ''))).map((it) => String(it.id ?? '')),
+    ])];
     injectedMemo = { ids, at: now() };
     try {
       const st = readState();
