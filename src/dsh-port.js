@@ -47,18 +47,75 @@ export async function looksLikeDsh(port, timeoutMs = 1500) {
   return probeDshBaseUrl(`http://127.0.0.1:${port}`, timeoutMs);
 }
 
-/** 枚举本机正在监听的 DSH，返回 `http://127.0.0.1:<port>`；找不到返回 null。 */
-export async function discoverDshBaseUrl() {
-  if (process.platform !== 'win32') return null;
-  const names = processNames();
-  const candidates = listeningLoopbackPorts()
-    .filter(({ pid }) => /harness|dsh/i.test(names.get(pid) ?? ''))
-    .map(({ port }) => port)
-    .filter((port, i, all) => all.indexOf(port) === i);
-  for (const port of candidates) {
-    if (await looksLikeDsh(port)) return `http://127.0.0.1:${port}`;
+/**
+ * 枚举本机正在监听的 DSH，返回 `http://127.0.0.1:<port>`；找不到返回 null。
+ *
+ * [localpatch:dsh-api-port-split] 2026-12-13：DSH NEXT 起，**同一个进程**会听两个回环端口——
+ * 一个是 Web GUI（`DSH_WEB_URL`，未带凭据的 `/api/*` 回 403），另一个才是 API 代理
+ * （`/api/status` 回 401，`remote.mux` 在这里）。旧版两者同端口，所以「拿 DSH_WEB_URL
+ * 直接当 baseUrl」曾经是对的；新版照做会让桥接每一跳都 403，表现为「QQ 有消息、
+ * DSH 毫无反应」，且日志里只会看到事件流连上又空结束。
+ *
+ * 于是 discovery 接受一个 `webUrl` 提示：先由它定位到**拥有该端口的进程**，
+ * 只在这个进程自己的监听端口里挑 API（排除 web 端口本身）。同机多只 DSH 时
+ * 这样不会挑到别人家的 API。
+ */
+export async function discoverDshTarget({ webUrl = '' } = {}) {
+  if (process.platform !== 'win32') return { baseUrl: null, kind: 'unknown', webPort: 0 };
+  const rows = listeningLoopbackPorts();
+  const webPort = (() => {
+    try {
+      const u = new URL(String(webUrl ?? '').trim());
+      return Number(u.port) || 0;
+    } catch {
+      return 0;
+    }
+  })();
+  const pidOf = (port) => rows.find((r) => r.port === port)?.pid ?? '';
+  const samePid = webPort ? pidOf(webPort) : '';
+  const unique = (ports) => ports.filter((p, i, all) => all.indexOf(p) === i);
+
+  // ⓪ 新版桌面端：Web GUI 端口本身就是 API 端口，只是「普通浏览器访问」被关掉时会回 403。
+  // 这种情况下正确做法不是去别的端口找，而是把 web 端口判出来、把开关问题报给人。
+  if (webPort) {
+    const verdict = await classifyDshBaseUrl(`http://127.0.0.1:${webPort}`);
+    if (verdict.kind === 'dsh') return { baseUrl: `http://127.0.0.1:${webPort}`, kind: 'dsh', webPort };
+    if (verdict.kind === 'browser-disabled') {
+      return { baseUrl: `http://127.0.0.1:${webPort}`, kind: 'browser-disabled', webPort };
+    }
   }
-  return null;
+  // ① 最精确：与 Web GUI 同一个进程的那些端口（不含 Web 端口自己）。
+  let browserDisabled = null;
+  const noteDisabled = (port) => { browserDisabled ??= `http://127.0.0.1:${port}`; };
+  if (samePid) {
+    const siblings = unique(rows.filter((r) => r.pid === samePid && r.port !== webPort).map((r) => r.port));
+    for (const port of siblings) {
+      const verdict = await classifyDshBaseUrl(`http://127.0.0.1:${port}`);
+      if (verdict.kind === 'dsh') return { baseUrl: `http://127.0.0.1:${port}`, kind: 'dsh', webPort };
+      if (verdict.kind === 'browser-disabled') noteDisabled(port);
+    }
+  }
+  // ② 退回到「按进程名找」的老口径。
+  const names = processNames();
+  const candidates = unique(
+    rows
+      .filter(({ pid }) => /harness|dsh/i.test(names.get(pid) ?? ''))
+      .map(({ port }) => port)
+      .filter((port) => port !== webPort),
+  );
+  for (const port of candidates) {
+    const verdict = await classifyDshBaseUrl(`http://127.0.0.1:${port}`);
+    if (verdict.kind === 'dsh') return { baseUrl: `http://127.0.0.1:${port}`, kind: 'dsh', webPort };
+    if (verdict.kind === 'browser-disabled') noteDisabled(port);
+  }
+  if (browserDisabled) return { baseUrl: browserDisabled, kind: 'browser-disabled', webPort };
+  return { baseUrl: null, kind: 'not-found', webPort };
+}
+
+/** 兼容旧调用：只要地址，不要诊断细节。 */
+export async function discoverDshBaseUrl(options = {}) {
+  const target = await discoverDshTarget(options);
+  return target.baseUrl;
 }
 
 /**
@@ -68,31 +125,59 @@ export async function discoverDshBaseUrl() {
  * 的 JSON 形状像 DSH 时才认——否则回环上任何一个别的 Web 服务（开发服务器、
  * 别的控制台）都会被当成 DSH，桥接就会把消息投给错误的目标。
  */
-export async function probeDshBaseUrl(baseUrl, timeoutMs = 2000) {
+export async function classifyDshBaseUrl(baseUrl, timeoutMs = 2000) {
   const base = String(baseUrl ?? '').trim().replace(/\/+$/, '');
-  if (!base) return false;
-  const probe = async (path, readJson = false) => {
+  if (!base) return { kind: 'down', status: 0 };
+  let status = 0;
+  let text = '';
+  let server = '';
+  try {
+    const res = await fetch(`${base}/api/status`, { method: 'GET', signal: AbortSignal.timeout(timeoutMs) });
+    status = res.status;
+    server = String(res.headers.get('server') ?? '');
+    text = (await res.text().catch(() => '')).trim();
+  } catch {
+    return { kind: 'down', status: 0 };
+  }
+  // DSH 桌面端（DSH NEXT 起）把「普通浏览器」挡在门外：未带 Electron renderer 头的请求
+  // 一律 403 + "Browser access is disabled"。这不是「没有 DSH」，而是「DSH 在，但开关关着」，
+  // 必须单独识别，否则会一路退到别的端口上去，最后 401 到天荒地老。
+  if (status === 403 && /browser access is disabled/i.test(text)) {
+    return { kind: 'browser-disabled', status };
+  }
+  if (status === 200) {
     try {
-      const res = await fetch(`${base}${path}`, { method: 'GET', signal: AbortSignal.timeout(timeoutMs) });
-      if (res.status === 401) { await res.body?.cancel?.(); return true; }
-      if (res.status !== 200) { await res.body?.cancel?.(); return false; }
-      if (readJson) {
-        const body = await res.json().catch(() => null);
-        const looks = body && typeof body === 'object'
-          && ('modelConnection' in body || 'latestEventCursor' in body || 'sessions' in body);
-        if (looks) return true;
-      } else {
-        const server = String(res.headers.get('server') ?? '');
-        await res.body?.cancel?.();
-        if (/dsh/i.test(server)) return true;
-      }
-    } catch {}
-    return false;
-  };
-  // 桌面内嵌宿主可能没有 `server: dsh` 头，但 /api/status 一定存在；
-  // 先看 API 形状，再看旧版根路径头，避免把「HTTP 通但缺 remote.mux」误报成连不上。
-  if (await probe('/api/status', true)) return true;
-  return probe('/', false);
+      const body = JSON.parse(text);
+      const looks = body && typeof body === 'object'
+        && ('modelConnection' in body || 'latestEventCursor' in body || 'sessions' in body);
+      if (looks) return { kind: 'dsh', status };
+    } catch { /* 不是 JSON 就不是 DSH 的 /api/status */ }
+    // 200 但不是那份 JSON：旧判据还认 Server: dsh。部分构建只在根路径带这个头，
+    // /api/status 本身没有，所以头对不上时再探一次 `/`。
+    if (/dsh/i.test(server)) return { kind: 'dsh', status };
+    try {
+      const root = await fetch(`${base}/`, { method: 'GET', signal: AbortSignal.timeout(timeoutMs) });
+      const rootServer = String(root.headers.get('server') ?? '');
+      await root.body?.cancel?.();
+      if (root.status === 200 && /dsh/i.test(rootServer)) return { kind: 'dsh', status: root.status };
+    } catch { /* 根路径探不到就按不是 DSH */ }
+    return { kind: 'other', status };
+  }
+  if (status === 401) {
+    // 回环上还有别的 401 服务：OpenAI 兼容网关（"invalid_api_key"）、LAN 网关（"LAN key"）。
+    // 只要响应体是那种 OpenAI 形状的错误，就明确不是 DSH。
+    if (/"type"\s*:\s*"(authentication_error|invalid_request_error)"/.test(text) || /invalid_api_key|LAN key/i.test(text)) {
+      return { kind: 'other', status };
+    }
+    // 没有可辨识错误体的 401：老版 DSH 的教科书式「在，但要鉴权」。
+    return { kind: 'dsh', status };
+  }
+  return { kind: 'other', status };
+}
+
+export async function probeDshBaseUrl(baseUrl, timeoutMs = 2000) {
+  const verdict = await classifyDshBaseUrl(baseUrl, timeoutMs);
+  return verdict.kind === 'dsh';
 }
 
 /** 只对回环地址做「端口漂移」兜底；远程 DSH 由用户显式配置，不能被本地探测覆盖。 */

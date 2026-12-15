@@ -4,7 +4,7 @@
 // 只会让每条 QQ 消息都 401/超时——表现为「QQ 有消息、DSH 毫无反应」，是最难自查的一类。
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { isLoopbackBaseUrl, looksLikeDsh, probeDshBaseUrl } from '../src/dsh-port.js';
+import { discoverDshBaseUrl, isLoopbackBaseUrl, looksLikeDsh, probeDshBaseUrl } from '../src/dsh-port.js';
 
 /** 起一个可控的小服务器，返回 { port, close }。 */
 async function serve(handler) {
@@ -63,5 +63,18 @@ assert.equal(isLoopbackBaseUrl('http://[::1]:3080'), true);
 assert.equal(isLoopbackBaseUrl('https://dsh.example.com'), false);
 assert.equal(isLoopbackBaseUrl('http://192.168.1.20:3080'), false);
 assert.equal(isLoopbackBaseUrl(''), false);
+
+// 6) [localpatch:dsh-api-port-split] 403 不算「活着」。
+// DSH NEXT 起同一个进程听两个回环端口：Web GUI 对未带凭据的 /api/* 回 403，
+// API 代理回 401。把 403 当成「连上了」，桥接就会把 baseUrl 钉在 Web 端口上，
+// 每一跳都 403，而日志里只有「事件流连上又空结束」——最难自查的一种失联。
+const webGui = await serve((req, res) => { res.statusCode = 403; res.end('forbidden'); });
+assert.equal(await probeDshBaseUrl(`http://127.0.0.1:${webGui.port}`), false,
+  '403 是 Web 端口的回答，不能当成活着的 DSH API');
+// 而 discovery 拿到这个 webUrl 提示时，绝不能把它自己当成答案交回来。
+// （不断言「一定返回 null」：这台机器上可能真的跑着一只 DSH，那时它该返回别的端口。）
+assert.notEqual(await discoverDshBaseUrl({ webUrl: `http://127.0.0.1:${webGui.port}` }),
+  `http://127.0.0.1:${webGui.port}`, 'discovery 不能把 Web 端口当 API 地址返回');
+await webGui.close();
 
 console.log('dsh-port tests OK');

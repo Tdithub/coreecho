@@ -365,6 +365,25 @@ export class NodeApiClient extends AbstractApiClient {
     return this.baseUrl;
   }
 
+  /**
+   * [localpatch:dsh-api-port-split] 换一个 baseUrl（DSH 重启换了端口）。
+   *
+   * 必须同时清掉与 authority 绑定的鉴权缓存：铸造的 Cookie 把 host:port 签进载荷，
+   * 换端口后旧 Cookie 只会 401。`_desiredFollows` **不清**——那是会话 id 集合，
+   * 与端口无关，重连后仍要原样重放，否则已有会话再也收不到 turn/end。
+   * `_remoteMuxUnsupported` 清掉：换了一只手 DSH，能力要重新探。
+   */
+  rebind(baseUrl) {
+    const next = String(baseUrl ?? '').trim().replace(/\/+$/, '');
+    if (!next || next === this.baseUrl) return false;
+    this.baseUrl = next;
+    this._remoteMuxUnsupported = false;
+    this._remoteMuxRetryAt = 0;
+    this.eventTransport = 'remote.mux';
+    this.invalidateAuth();
+    return true;
+  }
+
   /** 使当前 Cookie/launch token 失效；DSH 重启或 401 后会自动重新发现最新 token。 */
   invalidateAuth() {
     this._authEpoch += 1;

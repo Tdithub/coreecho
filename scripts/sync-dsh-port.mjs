@@ -14,7 +14,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { discoverDshBaseUrl } from '../src/dsh-port.js';
+import { discoverDshTarget } from '../src/dsh-port.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CONFIG = path.join(ROOT, 'config.json');
@@ -31,7 +31,12 @@ async function main() {
 
   let next = explicit;
   if (!next) {
-    next = await discoverDshBaseUrl();
+    const target = await discoverDshTarget();
+    if (target.kind === 'browser-disabled') {
+      console.warn(`[sync-dsh-port] DSH 在 ${target.baseUrl}，但桌面端「浏览器访问」是关的（403）。`
+        + '请先在 DSH 设置里打开它，否则桥接连上也会被拒。');
+    }
+    next = target.baseUrl;
     if (!next) {
       console.error('[sync-dsh-port] 没找到正在运行的 DSH Web（端口未探测到）。沿用 config.json 里的:', current);
       process.exit(1);
