@@ -53,6 +53,16 @@ test('接线：收尾那一刻 arm，且提示只摆一次', async () => {
   assert.ok(fn > 0, '找不到 reviewCuePromptLine');
   const fnBody = BRIDGE.slice(fn, BRIDGE.indexOf('\n}\n', fn));
   assert.match(fnBody, /reviewCueShownAt = at/, '摆过一次要记 shownAt，否则每次唤醒都念一遍');
+
+  // [localpatch:review-cue-cfg] armReviewCueV2 是顶层函数，够不着 main() 里那份 cfg。
+  // 2026-12-15 真机四次收尾全抛 ReferenceError（cfg is not defined），提示一次都没挂上。
+  const arm = BRIDGE.indexOf('function armReviewCueV2(');
+  assert.ok(arm > 0, '找不到 armReviewCueV2');
+  // 切到函数自己的闭合括号为止。arm 后面紧跟的几个顶层函数之间没有 `\n}\n`
+  // （注释隔开），用那个边界会把后面文件里别处的 cfg.review 也包进来。
+  const armBody = BRIDGE.slice(arm, BRIDGE.indexOf('function reviewCuePromptLine(', arm));
+  assert.doesNotMatch(armBody, /\bcfg\.review\b/, '顶层函数不能读 main() 里的 cfg.review');
+  assert.match(armBody, /readUnifiedReviewConfig\(\)/, 'review 段要在顶层自己读');
 });
 
 // ── 任务 3：跨天补写日记 ──

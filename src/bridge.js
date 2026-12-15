@@ -11,6 +11,7 @@ import { recordDegradation } from './degradation-log.js?rev=20261212-v36'; // [l
 import { tap as obsTap, recent as obsRecent, summary as obsSummary } from './ops-log.js?rev=20261212-v36'; // [localpatch:obs-inrepo] 仓库内模块，不再用仓库外的绝对路径 import
 import { parseImageDimensions, checkImageSendable, createProviderCooldown } from './vision-guard.js?rev=20261212-v36'; // [localpatch:vision-guard] 看图前先看图能不能送、这家还能不能叫
 import { findProfileDir, loadProviders, planDescribeCandidates } from './vision-providers.js?rev=20261212-v36'; // [localpatch:vision-follows-model] 看图用哪个模型：从 DSH 供应商配置现读，跟着对话当前模型走
+import { startHostHealthWatch } from './host-health.js?rev=20261213-v1'; // [localpatch:host-health] 宿主日志里的模型轮失败，桥接这边每分钟扫一遍并告警
 import os from 'node:os';
 import http from 'node:http';
 import path from 'node:path';
@@ -48,7 +49,7 @@ import { parseDiaryMarkdown } from './diary-md.js?rev=20261212-v36'; // [localpa
 import { renderDiaryDigest, dayRolloverDiaryCue } from './self-memory.js?rev=20261212-v36'; // [localpatch:diary-md] 最近两天的日记摘要（新的在前、受字数预算）；[localpatch:diary-cue] 跨天补写提示
 // [localpatch:working-wire] 工作台：把「没说出口的」这一路的判据收回 core（2026-12-10 B）
 import { normalizeWorkingConfig, selectWorkingForInjection, fromPendingThoughts } from './working-memory.js?rev=20261212-v36';
-import { discoverDshBaseUrl, isLoopbackBaseUrl, probeDshBaseUrl } from './dsh-port.js?rev=20261212-v36';
+import { discoverDshBaseUrl, discoverDshTarget, isLoopbackBaseUrl, probeDshBaseUrl } from './dsh-port.js?rev=20261212-v36';
 // [localpatch:stage-pending-wire] 跨进程调插件 API 的凭据：离线铸造一个合法浏览器会话 Cookie
 // （签密钥在 ~/.dsh/.credentials.yaml，同一用户可签；不可用时返回 ''，调用方失败关闭）。
 import { discoverDshSessionCookie } from './dsh-client.js?rev=20261212-v36';
@@ -184,6 +185,7 @@ let attendDeprecationWarned = false;
 let wakeRhythmDeprecationWarned = false;
 // [localpatch:observation] 表情提示行观测的模块级节流（不写进 socialV2 状态，避免污染持久化）。
 let stickerLoggedAt = 0;
+let workingWhyLoggedAt = 0;
 // [localpatch:cognition-observable] 认知块观测的模块级节流（同样不写进持久化状态）。
 let cognitionLoggedAt = 0;
 // [localpatch:core-observable] CORE 决策块「进没进提示词」的观测（10 分钟一行，为空也记）。
@@ -577,7 +579,11 @@ function diaryPrivateLine() {
  */
 function armReviewCueV2(key, st, closedAt) {
   try {
-    const cueCfg = (cfg.review && typeof cfg.review === 'object') ? cfg.review : {};
+    // [localpatch:review-cue-cfg] cfg 是 main() 里 loadConfig() 的局部量，顶层函数看不见。
+    //   2026-12-15 真机：四次收尾全抛 ReferenceError，被下面的 catch 记成「跳过：cfg is not defined」，
+    //   reviewCueLine 一次都没挂上。review 段住在 unified（~/.dsh/coreecho/config.json），
+    //   和 main 里 pendingAnchors 读的是同一份；这里自己读，不借那份够不着的 cfg。
+    const cueCfg = readUnifiedReviewConfig();
     const pages = readReviewPagesForHooks();
     const lastReviewAt = pages.reduce((max, p) => Math.max(max, Number(p?.at) || 0), 0);
     const day = new Date().toISOString().slice(0, 10);
@@ -664,15 +670,16 @@ let __stagePendingLogAt = 0;
 // 这里是顶层函数，**必须由调用方传进来**。第一版直接引用 stagePending → ReferenceError
 // 被下面的 catch 咽成空串，表现正是「tick 日志说 5 条，提示词里一个字没有」。
 //
-// [localpatch:stage-prompt-gate] 2026-12-11 主人指出：设计稿是「攒够几件一起推，平时不注入」，
-// 不是每轮都摆。闸门在 stage-pending 里（promptBlock 决定摆不摆），这里只负责拼与记账。
+// [localpatch:stage-batch-resink] 2026-12-15 主人把口径说完整：攒批才推（满 5 立刻、满 3 且
+//   最新一条静满 2 小时、1～2 条先攒着），推完接着攒下一批；离开清单的那条按条从「念过」摘掉，
+//   再沉下来还能进下一批。闸门在 stage-pending 里，这里只负责拼、记账。
 function stagePendingPromptLine(pending = null) {
   try {
     if (!pending || typeof pending.promptBlock !== 'function') return '';
     const out = pending.promptBlock();
     const block = String(out?.text ?? '');
     if (!block) {
-      // 静默也要留痕：pass 掉的原因（还没攒够 / 念过了 / 还没到重提窗口）比"没出现"有用。
+      // 静默也要留痕：pass 掉的原因（还没攒够 / 在等新的 / 念过了）比"没出现"有用。
       if (out?.reason && out.reason !== 'empty' && Date.now() - __stagePendingLogAt > 600000) {
         __stagePendingLogAt = Date.now();
         try { appendBridgeLog(`[分层] 清单这次不摆：${out.reason}` + '\n'); } catch {}
@@ -712,6 +719,18 @@ function readBiliTimeoutMutes() {
     const cfg = JSON.parse(fs.readFileSync(path.join(COREECHO_DIR, 'bili.config.json'), 'utf8'));
     return Array.isArray(cfg?.notify?.timeoutMutes) ? cfg.notify.timeoutMutes.map(String) : [];
   } catch { return []; }
+}
+// [localpatch:review-cue-cfg] 会话收尾提示用的 review 段。
+//   必须在顶层读：armReviewCueV2 是顶层函数，够不着 main() 里那份 cfg。
+//   读 unified（桌面侧在调它），没有才退回仓库 config.json，和 loadConfig 里 promptBudget 的口径一致。
+//   读失败给空对象——sessionCloseReviewCue 自己有 REVIEW_CUE 的默认值，空配置不会让提示消失。
+function readUnifiedReviewConfig() {
+  const pick = (file) => {
+    const raw = readJsonSafe(file, null, false);
+    const review = raw?.review;
+    return (review && typeof review === 'object' && !Array.isArray(review)) ? review : null;
+  };
+  return pick(path.join(COREECHO_DIR, 'config.json')) ?? pick(path.join(ROOT, 'config.json')) ?? {};
 }
 const SLANG_FILE = path.join(STATE_DIR, 'slang.json');
 const SLANG_SESSION_FILE = path.join(STATE_DIR, 'slang-session.json');const SOCIAL_V2_FILE = path.join(STATE_DIR, 'social-v2.json');
@@ -1992,6 +2011,13 @@ function loadConfig() {
   // DSH 每次重启可能换 Web 端口（GUI URL 是动态的）。DSH 启动的子进程会带
   // DSH_WEB_URL；优先用它，避免桥接还指着上一次的端口。手动从 Explorer 启动时
   // 没有这个环境变量，就回退 config.json。
+  //
+  // [localpatch:dsh-api-port-split] 2026-12-13：**这个「优先」只是候选，不是结论**。
+  // DSH NEXT 起同一个进程听两个回环端口：Web GUI（未带凭据的 /api/* 回 403）与
+  // API 代理（/api/status 回 401、remote.mux 在这边）。把 Web 端口当 baseUrl 会让
+  // 每一跳都 403；更常见的是「环境变量是上一只 DSH 留下的」——本进程一旦继承了它，
+  // 旧代码就再也不会去探测，于是 DSH 重启后桥接永久失联（日志只有事件流连上又空结束）。
+  // 所以这里只记录候选，真正的裁决在启动处：**探一次，像 DSH 才用**。
   const dshWebUrl = String(process.env.DSH_WEB_URL ?? '').trim();
   if (dshWebUrl) cfg.dsh.baseUrl = dshWebUrl;
 
@@ -3873,21 +3899,33 @@ async function main() {
   // 端口旧了只会 401。DSH 拉起本进程时带了 DSH_WEB_URL，start-with-dsh-port.bat 会先
   // 跑 scripts/sync-dsh-port.mjs；但直接 `npm start` 两条都没走，于是「QQ 有消息、
   // DSH 毫无反应」。这里在启动时补一次探测，只针对回环地址（远程 DSH 不覆盖）。
-  if (!String(process.env.DSH_WEB_URL ?? '').trim() && isLoopbackBaseUrl(cfg.dsh.baseUrl)) {
+  // 把探测到的 API 地址写回 config.json（下次启动就有正确的兜底值）。
+  const persistDshBaseUrl = (found) => {
+    try {
+      const raw = JSON.parse(fs.readFileSync(path.join(ROOT, 'config.json'), 'utf8'));
+      raw.dsh = { ...(raw.dsh ?? {}), baseUrl: found };
+      fs.writeFileSync(path.join(ROOT, 'config.json'), `${JSON.stringify(raw, null, 2)}\n`);
+    } catch (error) {
+      log(`写回 dsh.baseUrl 失败（不影响本次运行）：${error?.message ?? error}`);
+    }
+  };
+  // [localpatch:dsh-api-port-split] 只在回环地址上做这件事：远程 DSH 是用户显式配的，
+  // 不能被本机探测覆盖。判据是「探得到一只活的 DSH」（401/200），403 不算——
+  // 403 正是 Web GUI 端口对未带凭据的 /api/* 的回答，曾经被当成「连上了」。
+  if (isLoopbackBaseUrl(cfg.dsh.baseUrl)) {
     if (!(await probeDshBaseUrl(cfg.dsh.baseUrl))) {
-      const found = await discoverDshBaseUrl();
-      if (found) {
-        log(`DSH 端口探测：${cfg.dsh.baseUrl || '（未配置）'} 连不上，实际在运行的是 ${found}，本次改用它（并写回 config.json）`);
+      const webHint = String(process.env.DSH_WEB_URL ?? '').trim();
+      const target = await discoverDshTarget({ webUrl: webHint });
+      const found = target.baseUrl;
+      if (target.kind === 'browser-disabled') {
+        // DSH 桌面端把「普通浏览器」拦在外面：不是端口错，是开关关着。
+        log(`⚠️ DSH 在 ${found}，但桌面端「浏览器访问」是关的（403 浏览器访问已禁用）。请在 DSH 设置里打开「浏览器访问」后重试；在此之前 QQ 消息只会排队。`);
+      } else if (found && found !== cfg.dsh.baseUrl) {
+        log(`DSH 端口探测：${cfg.dsh.baseUrl || '（未配置）'} 不像一只活着的 DSH，实际 API 在 ${found}，本次改用它（并写回 config.json）`);
         cfg.dsh.baseUrl = found;
-        try {
-          const raw = JSON.parse(fs.readFileSync(path.join(ROOT, 'config.json'), 'utf8'));
-          raw.dsh = { ...(raw.dsh ?? {}), baseUrl: found };
-          fs.writeFileSync(path.join(ROOT, 'config.json'), `${JSON.stringify(raw, null, 2)}\n`);
-        } catch (error) {
-          log(`写回 dsh.baseUrl 失败（不影响本次运行）：${error?.message ?? error}`);
-        }
+        persistDshBaseUrl(found);
       } else {
-        log(`⚠️ DSH 端口探测：${cfg.dsh.baseUrl || '（未配置）'} 连不上，也没找到正在运行的 DSH；QQ 消息会排队等待`);
+        log(`⚠️ DSH 端口探测：${cfg.dsh.baseUrl || '（未配置）'} 不像一只活着的 DSH，也没找到别的；QQ 消息会排队等待`);
       }
     }
   }
@@ -5123,6 +5161,45 @@ async function main() {
     setInterval(() => { void pollSnowlumaStatus(); }, SNOWLUMA_STATUS_POLL_MS);
     // 边沿告警的兜底心跳：主信号（心跳 status.good）到达时会立刻评估，这里只防"心跳也没了"
     setInterval(reportSnowlumaHealth, 30_000);
+  }
+
+  // ── 宿主模型轮失败巡检（[localpatch:host-health]，2026-12-13） ─────────────────
+  // 上游通道抖动时 DSH 只往自己的日志里写 agent.failed（code=PI_AI_ERROR，
+  // 正文「当前模型暂时不可用」），桥接看不到 → 表现成「话生成了但没发出去」。
+  // 这里每分钟增量扫一遍，新失败落 bridge.log 告警行 + state/host-failures.jsonl。
+  // 只读宿主日志，不改它。
+  let dshHealthWatch = null;
+  function startDshHealthWatch() {
+    if (dshHealthWatch) return;
+    try {
+      dshHealthWatch = startHostHealthWatch({
+        intervalMs: 60 * 1000,
+        stateFile: path.join(STATE_DIR, 'host-health.json'),
+        historyFile: path.join(STATE_DIR, 'host-failures.jsonl'),
+        onAlerts: (alerts) => {
+          const first = alerts[0];
+          const last = alerts[alerts.length - 1];
+          const span = alerts.length === 1 ? first.time : `${first.time} ~ ${last.time}`;
+          const bySession = new Map();
+          for (const a of alerts) {
+            const key = String(a.sessionId || '').slice(0, 17) || '(未知会话)';
+            bySession.set(key, (bySession.get(key) || 0) + 1);
+          }
+          const who = [...bySession.entries()].map(([key, n]) => `${key}×${n}`).join(' ');
+          appendBridgeLog(
+            `[告警] 模型轮失败 ${alerts.length} 次（${span}）${who} 最近码=${first.code || '-'}：${first.message}\n`,
+          );
+        },
+        onError: (error) => {
+          try {
+            appendBridgeLog(`[告警] 巡检自身出错（不影响收发）：${error?.message ?? error}\n`);
+          } catch {}
+        },
+      });
+      log(`[告警] 宿主模型轮失败巡检已启动：每 60 秒扫一次 ${dshHealthWatch.logDir}`);
+    } catch (error) {
+      log(`[告警] 巡检启动失败（不影响收发）：${error?.message ?? error}`);
+    }
   }
 
   // ── 本地控制台（独立 Web 面板，不依赖 DSH WebUI） ───────────────────────────
@@ -10135,6 +10212,19 @@ async function describeImageForModel(buffer, mimeType) {
     );
     const workingSel = selectWorkingForInjection(pendingAsItems, { config: workingConfigV2() });
     if (workingSel.text) lines.push(workingSel.text);
+    // [localpatch:working-why] 块没进提示词时留一行原因。10 分钟一条，跟 [sticker] 一样，
+    // 不每轮刷。开关默认开，所以「关了」和「没东西」必须分开写。
+    else {
+      const rawWorking = (cfg && typeof cfg.working === 'object' && cfg.working) ? cfg.working : null;
+      const why = rawWorking && rawWorking.enabled === false
+        ? 'disabled'
+        : (pendingAsItems.length ? 'pruned' : 'no-pending');
+      const nowWorking = Date.now();
+      if (nowWorking - workingWhyLoggedAt > 10 * 60 * 1000) {
+        workingWhyLoggedAt = nowWorking;
+        log(`[working] 工作台没进提示词：${why}（pending=${pendingAsItems.length}）`);
+      }
+    }
     const impressions = st.memberImpressions && typeof st.memberImpressions === 'object' ? st.memberImpressions : {};
     const names = Object.keys(impressions);
     if (names.length) {
@@ -13729,24 +13819,12 @@ const askWaiters = new Map(); // key -> { qq, at }
     applyAction: (action, payload) => callPluginMemoryAction(action, payload),
     ownerKey: () => `private:${purposeOwnerId()}`,
     backlogAllowed: () => currentMode === 'reserved2' && backgroundTasksAllowed(),
-    // [localpatch:stage-prompt-gate] 攒批门槛：设计稿口径（攒够几件一起推、平时不注入）。
-    // 2026-12-11 主人定口径：3 条起、2 小时没有新的就推、一次最多 5 条；推完接着攒下一批
-    // （默认不重提；1~2 条凑不满一批的，等满 staleHours 单独推，别烂在清单里）。
+    // [localpatch:stage-batch-resink] 攒批闸（2026-12-15）：满 maxShown 立刻推；满 minItems 且
+    //   最新一条静满 holdHours 也推；不到 minItems 先攒着。离开清单的条目按条从「念过」摘掉。
     promptGate: () => {
       const sp = readUnifiedMemorySettings()?.memoryCard?.stagePending ?? {};
-      const minItems = Number(sp.minItems);
-      const maxShown = Number(sp.maxShown);
-      const holdHours = Number(sp.holdHours);
-      const staleHours = Number(sp.staleHours);
-      const resurfaceHours = Number(sp.resurfaceHours);
-      return {
-        minItems: Number.isFinite(minItems) && minItems > 0 ? minItems : undefined,
-        maxShown: Number.isFinite(maxShown) && maxShown > 0 ? maxShown : undefined,
-        holdMs: Number.isFinite(holdHours) && holdHours >= 0 ? holdHours * 3600000 : undefined,
-        staleMs: Number.isFinite(staleHours) && staleHours >= 0 ? staleHours * 3600000 : undefined,
-        // 0 / 不配 = 不重提（循环口径）；配成正数才按窗口重提。
-        resurfaceAfterMs: Number.isFinite(resurfaceHours) && resurfaceHours > 0 ? resurfaceHours * 3600000 : undefined,
-      };
+      const num = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : undefined; };
+      return { minItems: num(sp.minItems), maxShown: num(sp.maxShown), holdHours: num(sp.holdHours) };
     },
     // [localpatch:anchor-retire] 2026-12-11 主人：「掉层提示，无论是现在零散的记忆还是锚点。」
     //   整理稿退后（active → archived）以前是静默的；这里把「快退后/刚退后」也摆进同一段提示。
@@ -14157,6 +14235,7 @@ const askWaiters = new Map(); // key -> { qq, at }
       if (notesBlock) notesLine = `\n\n${notesBlock}\n`;
     } catch (e) { notesWarnOnce(`[notes] 全局段拼装失败：${e?.message ?? e}`); }
     const diaryLine = isOwnerPrivate ? diaryPrivateLine() : '';
+    // [localpatch:stage-batch-resink] 【有 N 件事在变模糊】攒批才摆（见 stage-pending.js），不常驻。
     const pendingLine = stagePendingPromptLine(stagePending);
     // [localpatch:review-cue][localpatch:diary-cue] 两个「该说一句」的提示（都是单向、一次性）：
     //   收尾后问「还剩点什么」，跨天后问「昨天那篇还空着」——都只在她自己的提示词里，
@@ -16503,6 +16582,7 @@ const askWaiters = new Map(); // key -> { qq, at }
     let retryMs = 3000;
     let failureStreak = 0;
     let snapshotNoticeLogged = false;
+    let lastPortHealAt = 0;
     for (;;) {
       let framesThisStream = 0;
       try {
@@ -17032,9 +17112,37 @@ const askWaiters = new Map(); // key -> { qq, at }
       } else {
         failureStreak += 1;
         retryMs = Math.min(30000, retryMs * 2);
+        // [localpatch:dsh-api-port-split] 空流最常见的两个原因，症状一模一样：
+        //   ① 协议/版本不匹配（下面那句老判断）；
+        //   ② **地址已经死了**——DSH 重启换了端口，桥接还指着上一只。
+        // 先花两秒探一下当前地址：探不到就去发现新的，探到了才谈版本问题。
+        // 没有这一步，DSH 每次重启（尤其升级后）都要人工重启桥接，而日志里
+        // 只会写「多半是协议不匹配」，把人往错误方向带。
+        if (failureStreak === 2 && Date.now() - lastPortHealAt > 60 * 1000) {
+          lastPortHealAt = Date.now();
+          try {
+            if (isLoopbackBaseUrl(cfg.dsh.baseUrl) && !(await probeDshBaseUrl(cfg.dsh.baseUrl))) {
+              const healTarget = await discoverDshTarget({ webUrl: process.env.DSH_WEB_URL ?? '' });
+              const found = healTarget.baseUrl;
+              if (healTarget.kind === 'browser-disabled') {
+                log(`DSH 端口自愈：DSH 在 ${found}，但桌面端「浏览器访问」是关的（403）。请在 DSH 设置里打开它，否则重连多少次都一样。`);
+              } else if (found && api.rebind(found)) {
+                cfg.dsh.baseUrl = found;
+                persistDshBaseUrl(found);
+                failureStreak = 0;
+                retryMs = 3000;
+                log(`DSH 端口自愈：原地址已不可达，改用 ${found}（已写回 config.json）；旧会话的重放队列保留`);
+              } else if (!found) {
+                log('DSH 端口自愈：当前地址不可达，也没发现正在运行的 DSH；继续排队等它回来');
+              }
+            }
+          } catch (error) {
+            log(`DSH 端口自愈失败（继续按原地址重连）：${error?.message ?? error}`);
+          }
+        }
         if (failureStreak === 3) {
-          log('⚠️ 连续多次连上 DSH 事件流后一帧都没收到就断开：多半是 DSH 侧事件流协议/版本不匹配'
-            + '（可在 DSH 里核对版本，或查看 issue #34）。已改为指数退避重连，不再每 3 秒刷屏。');
+          log('⚠️ 连续多次连上 DSH 事件流后一帧都没收到就断开：先查 DSH 桌面端「浏览器访问」是否关着'
+            + '（关着时 /api/* 一律 403），再查事件流协议/版本是否匹配（issue #34）。已改为指数退避重连。');
         }
       }
       await sleep(retryMs);
@@ -17353,6 +17461,7 @@ const askWaiters = new Map(); // key -> { qq, at }
 
   startDshWatch();
   startSnowlumaWatch();
+  startDshHealthWatch();
   startConsoleServer();
 
   await pumpMux();
