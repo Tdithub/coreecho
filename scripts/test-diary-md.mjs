@@ -133,7 +133,8 @@ test('双向守卫：QQ 与 DSH 都注入，但共用 notes.js 那套场景规�
   assert.match(notes, /days: rule\.diaryDays/, '全局段没把场景额度喂给 renderDiaryDigest');
   assert.match(notes, /NOTES_SCENE_RULES/, '缺场景规则表：分场景是前提（m01917）');
   assert.match(notes, /interpolate: false/, '全局段必须关插值：她写的字里出现 {{ 会让整轮 prompt 组装抛错');
-  assert.match(notes, /selectReviewAnchors\(/, '全局段没接锚点');
+  // [2026-12-18] 断言跟上现状：锚点两个块现在都由 composeAnchorLines 一处出（锚点统一那笔改了实现，守卫没跟着改，一直红着）。
+  assert.match(notes, /composeAnchorLines\(/, '全局段没接锚点');
   // 桥接侧：同一个出口 + 按 key 认场景（群 / 主人私聊 / 非主人私聊各一档）
   assert.match(bridge, /renderNotes\(\{/, 'QQ 侧没走同一个渲染出口（m02171：实机提示词里整段没有日记）');
   assert.match(bridge, /qq-group|qq-owner|qq-private/, 'QQ 侧没按场景分档');

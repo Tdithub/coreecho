@@ -383,6 +383,10 @@ test('pendingDemotions：挂起提议随时可查，按剩余天数升序（攒�
   assert.equal(pend[0].daysLeft, 3, 'staging 档 3 天');
   assert.equal(pend[1].id, 'p1');
   assert.equal(pend[1].daysLeft, 7, 'long 档 7 天');
+  // [localpatch:stage-pending-since] 真实挂起时刻要带回去：攒批闸的「静满 2 小时」靠它，
+  //   只给 daysLeft 的话，桥接反推不出时刻，一次重启就把静默清零。
+  assert.equal(pend[0].pendingSince, NOW, 'staging 这条此刻挂起');
+  assert.ok(pend[1].pendingSince > 0 && pend[1].pendingSince <= NOW, 'long 这条带真实挂起时刻');
   // 过 4 天：先跑结算（p2 的 staging 档 3 天超时落档），再查——查询本身不结算
   refreshMemoryStages(card, normalizeMemoryCardConfig(ON), NOW + 4 * DAY);
   const later = pendingDemotions(card, { now: NOW + 4 * DAY });

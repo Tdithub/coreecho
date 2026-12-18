@@ -182,6 +182,8 @@ test('renderMemoryCard report：surfacedIds / chars / held', () => {
   assert.equal(report.held, 0);
   assert.ok(Array.isArray(report.layeredIds));
   assert.ok(Array.isArray(report.privateGroupIds));
+  // [localpatch:private-group-why] 没填 privateGroupIds 时，0 必须带原因，不能只写个数。
+  if (report.privateGroupIds.length === 0) assert.equal(report.privateGroupWhy, 'unconfigured');
 
   // 有隔离记录时 held 计数
   const { card: card2 } = cardWith('第二条');

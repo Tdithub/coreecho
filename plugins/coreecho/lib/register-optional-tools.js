@@ -84,6 +84,8 @@ export function registerOptionalTools({
         enabled: notesCfg.enabled !== false,
         log: (m) => pluginLog(m),
         getReviewConfig: () => readUnified().config?.review ?? {},
+        // [localpatch:day-digest] 「今天的消息」要读 <repo>/state/social-v2.json；不传 stateDir 就只剩 B 站那行。
+        stateDir: qqbotRoot ? path.join(qqbotRoot, 'state') : '',
       });
     }
   } catch (error) {

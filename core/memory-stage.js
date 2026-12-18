@@ -18,7 +18,7 @@
 export const MEMORY_STAGE_VERSION = 2; // v2：加量子层（感时在中间的枢纽结构）
 
 // [localpatch:schema-lowinfo] 2026-12-11：低信息记录不进「一直记得」盘点（判据与入卡闸同口径，单一来源）
-import { isLowInfoRecord } from './schema.js?rev=20261212-v36';
+import { isLowInfoRecord } from './schema.js?rev=20261218-v37';
 
 export const MEMORY_STAGES = Object.freeze(['staging', 'long', 'quantum', 'archive']);
 
@@ -129,9 +129,9 @@ export function silenceLimitDays(record, cfg = DEFAULT_STAGE_CONFIG) {
  * 四层（2026-12-07 用户定稿）：记忆卡(long) ↔ 感时(staging，枢纽) ↔ 量子(quantum) ↔ 归档(archive)。
  * 感时记忆在中间——所有流动都经过它，不存在跳层：
  *   入口：入库一律 staging；I/A ≥ flashThreshold 的突发事件直接 long。
- *   staging → long    W ≥ longMinW(7) 且满 minAgeDays(0.5)
- *   long → staging    W < 5.95（滞回）或沉默 longSilenceDays(30)（permanent 除外）
- *   staging → quantum W < sinkW(5)：细节淡忘、语义保留（沉下去变模糊）
+ *   staging → long    W ≥ longMinW(1.6) 且满 minAgeDays(0.5)
+ *   long → staging    W < longMinW × hysteresis（1.36）或沉默 longSilenceDays(30)（permanent 除外）
+ *   staging → quantum W < sinkW(0.8)：细节淡忘、语义保留（沉下去变模糊）
  *   quantum → staging 沉下去后 floatDays(2) 内被重新想起（lastSeenAt 新）→ 浮回感时
  *   quantum → archive W 继续衰减 < archiveMaxW(0.3)：彻底不进检索
  *
@@ -401,6 +401,10 @@ export function pendingDemotions(card, { maxItems = 8, now = Date.now(), cfg } =
       from: pend.from,
       to: pend.to,
       at: Number(pend.at) || 0,
+      // [localpatch:stage-pending-since] 「第一次挂起」的真实时刻。攒批闸的「静满 2 小时」
+      //   要的就是它：以前只有 daysLeft，桥接反推出来的 pendingSince 是个很小的数，
+      //   用不上，seenAt 只能在刷新时重记——一次重启就把「静了多久」清零。
+      pendingSince: Number(pend.at) || 0,
       reason: pend.reason,
       daysLeft: Math.round(Math.max(0, timeoutDays - age) * 10) / 10,
     });

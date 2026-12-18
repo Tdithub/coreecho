@@ -94,8 +94,18 @@ export function proposalsFromQuery(payload, { now = Date.now() } = {}) {
       weight: Number(it?.weight) || 0,
       // 没有真实挂起时刻时用"剩余天数"做稳定键：同一提议每晚算出的值会漂，所以取天级整数并
       // 向下取整——一天之内问过就不会重复问，跨天才会再问一次（比没有去重好，比错问一次轻）。
-      pendingSince: Math.max(0, Math.round((now + tail * 86_400_000) / 86_400_000)) * 1000,
+      pendingSince: (() => {
+        const real = Number(it?.pendingSince ?? it?.at);
+        if (Number.isFinite(real) && real > 86_400_000) return real;
+        return Math.max(0, Math.round((now + tail * 86_400_000) / 86_400_000)) * 1000;
+      })(),
       daysLeft: Number.isFinite(daysLeft) ? daysLeft : null,
+      // [localpatch:stage-pending-since] core 给了真实挂起时刻就用它（pendingSince 或 at）。
+      //   没有才退回「剩余天数」反推——那只是个稳定键，不是时刻，攒批闸不拿它算静默。
+      enteredAt: (() => {
+        const real = Number(it?.pendingSince ?? it?.at);
+        return Number.isFinite(real) && real > 86_400_000 ? real : 0;
+      })(),
     });
   }
   return out;
@@ -263,7 +273,8 @@ export function createStagePending(deps = {}) {
     ownerKey, backlogAllowed, log, appendBridgeLog,
     now = () => Date.now(),
     reAskAfterMs = DAY_MS,
-    // [localpatch:stage-prompt-gate] 提示词闸的旋钮（设计稿口径：攒够几件一起推，平时不注入）。
+    // [localpatch:stage-batch-resink] 攒批闸：minItems（满几条才推，默认 3）、
+    //   maxShown（攒够几条立刻推，默认 5）、holdHours（满 minItems 后最新一条静多久才推，默认 2）。
     promptGate = () => ({}),
     // [localpatch:anchor-retire] 整理稿的「快退后/刚退后」（core 的 pendingAnchorRetirements 结果）。
     pendingAnchors = () => null,
@@ -280,9 +291,6 @@ export function createStagePending(deps = {}) {
           askedAt: Number(data.askedAt) || 0,
           items: Array.isArray(data.items) ? data.items : [],
           asked: data.asked && typeof data.asked === 'object' ? data.asked : {},
-          // [localpatch:stage-prompt-gate] 上一批「念给她听」的是哪几条、什么时候念的。
-          injectedIds: Array.isArray(data.injectedIds) ? data.injectedIds.map(String) : [],
-          injectedAt: Number(data.injectedAt) || 0,
           // [localpatch:stage-hold] 每条提议「第一次进清单」的时刻（id → ms）。
           //   「2 小时没有新的就推」就是拿最新这条的时刻算的。
           seenAt: data.seenAt && typeof data.seenAt === 'object' ? data.seenAt : {},
@@ -290,11 +298,7 @@ export function createStagePending(deps = {}) {
         };
       }
     } catch { /* 文件不存在/坏了都当空状态：这里只是触发侧记账，不承载真相 */ }
-    return { v: STAGE_PENDING_VERSION, askedAt: 0, items: [], asked: {}, injectedIds: [], injectedAt: 0, seenAt: {}, updatedAt: 0 };
-  }
-
-  function seenAtMap() {
-    try { return readState().seenAt || {}; } catch { return {}; }
+    return { v: STAGE_PENDING_VERSION, askedAt: 0, items: [], asked: {}, seenAt: {}, updatedAt: 0 };
   }
 
   function writeState(state) {
@@ -351,27 +355,30 @@ export function createStagePending(deps = {}) {
         const snap = typeof readStageDemotions === 'function' ? readStageDemotions() : null;
         items = pendingProposals(snap?.notices, { asked: {} });
       }
-      // 给她自己看的那份比「攒批问」多留几条。已经念过的也留着：
-      // 裁掉的话，下一轮它们不在清单里，injectedIds 会被清掉，同一批又被当成新的再推。
-      cache = items.slice(0, Math.max(PENDING_MAX_PER_ROUND, 8)); // 给她自己看的那份比「攒批问」多留几条
-      // 离开清单的 id 不再挡：同一条浮上来再沉下去时，id 不在 injectedIds 里，当新的一次推。
-      // 还挂在清单里的（含被裁出 cache 的）继续留着，挡住「同一批下一轮又念一遍」。
+      // [localpatch:stage-batch-resink] 清单按全量记账，不裁。
+      //   以前裁到前 8 条：被裁掉的「已念过」下一轮不在清单里，injectedIds 被摘掉，
+      //   同一批又被当成新的再推。全量留着，「念过」才挡得住同一批；
+      //   真正离开清单的（晋升 / 被留住 / 被想起 / 落档）仍按条摘，再沉下来算新的一次。
+      cache = items.slice();
+      // [localpatch:stage-batch-ephemeral] 「念过」只活在这一轮进程里，不落盘。
+      //   离开清单的那条从内存里摘掉：再沉下来算新的一次。重启即清空，这批重新算。
       const live = new Set(items.map((it) => String(it?.id ?? '')));
-      const keptIds = injectedState().ids.filter((id) => live.has(String(id)));
-      if (keptIds.length !== injectedState().ids.length) {
-        injectedMemo = { ids: keptIds, at: keptIds.length ? injectedState().at : 0 };
-        try {
-          const st = readState();
-          writeState({ ...st, injectedIds: keptIds, injectedAt: injectedMemo.at });
-        } catch { /* 清不掉就下次再清 */ }
-      }
+      const kept = injectedIds.filter((id) => live.has(id));
+      if (kept.length !== injectedIds.length) injectedIds = kept;
       // [localpatch:stage-hold] 记账：新进来的记时刻，已经不在清单里的删掉（别无限长）。
+      //   重启只丢「念过」（内存），不重记 seenAt：上一轮已经在清单里的条目沿用旧时刻，
+      //   否则「静满 2 小时」会被一次重启清零，这批永远等不到。
       const seenAt = {};
       const prevSeen = state.seenAt || {};
       for (const it of cache) {
         const id = String(it?.id ?? '');
         if (!id) continue;
-        seenAt[id] = Number(prevSeen[id]) || now();
+        const prev = Number(prevSeen[id]);
+        // 真实挂起时刻优先：它在 core 的卡上，重启、换进程都不会丢。
+        //   seenAt 只是没拿到真实时刻时的兜底（旧查询接口不带 pendingSince）。
+        const real = Number(it?.enteredAt);
+        if (Number.isFinite(real) && real > 86_400_000) seenAt[id] = real;
+        else seenAt[id] = (Number.isFinite(prev) && prev > 0) ? prev : now();
       }
       if (cache.length || state.items.length) writeState({ ...state, items: cache, seenAt });
       return cache;
@@ -388,132 +395,105 @@ export function createStagePending(deps = {}) {
     if (!cache.length) {
       try {
         const items = readState().items;
-        if (Array.isArray(items) && items.length) cache = items.slice();
+        // 只认带 kind 的（refresh 自己写的）。老的 asked 记账没有 kind，别拿来当清单——
+        // 它的 pendingSince 是「问过的时刻」，和「挂起时刻」不是一回事。
+        if (Array.isArray(items) && items.length && items.some((it) => it?.kind === 'proposed')) {
+          cache = items.slice();
+        }
       } catch { /* 读不到就当没有：提示词少一段，不影响链路 */ }
     }
     return cache.slice();
   }
 
-  // [localpatch:stage-prompt-gate] 设计稿口径：**攒够几件一起推，平时不注入**。
-  //   2026-12-11 主人两次定口径：
-  //     「3 条够了、2 小时没有新的就推，不要堆积太久」
-  //     「推完之后接着攒下一批，不用等 24 小时，我上面提的就是一个循环」
-  //   所以这是一台循环机，不是一次性通告：
-  //   ① 未念过 ≥ maxShown（默认 5）→ 不等了，立刻推（full）；
-  //   ② 未念过 ≥ minItems（默认 3）且「最新一条进来」已过 holdMs（默认 2h）→ 推（held）；
-  //   ③ 未念过 1~2 条 → 先攒着（below-min）。不满一批不单推。
-  //   ④ 这一批念过，injectedIds 只活到这一批：推完就清。同一条以后再沉下来，当新的一次再推。
-  //   ⑤ 清单里没有没念过的 → 静默（already-shown）。resurfaceHours 配成正数才整批重提。
+  // [localpatch:stage-batch-resink] 攒批闸（2026-12-15 主人把口径说完整）：
+  //   「每一层掉档时都会进这个流程，只要满足 3 条就有推送的条件（每一条分开，都可以单独选择
+  //     淡忘还是留住），攒够 5 条立刻推；满 3 条、并且最新一条进来后 2 小时没有新的，也推；
+  //     只有 1～2 条先攒着。推送完之后接着下一次满足 3 的条件。她不选，记忆不放行。」
+  //   同时修「淡下去—晋升—再淡下去」的漏：离开清单的那条从「念过」摘掉，再沉下来算新的一次。
+  //   2026-12-15 主人补一句：「念过」是临时事件，不落盘。重启即清空，这批重新算，下次一样生效。
+  //   2026-12-15 早些时候拆掉攒批（来一条提一次 / 按话头）是误读，这里加回来。
   const DEFAULT_MIN_ITEMS = 3;
-  const DEFAULT_MAX_SHOWN = PENDING_MAX_PER_ROUND;
+  const DEFAULT_MAX_SHOWN = PENDING_MAX_PER_ROUND; // 5
   const DEFAULT_HOLD_MS = 2 * 60 * 60 * 1000;
-  const DEFAULT_RESURFACE_MS = 0; // 0 = 不重提：推完这一批就接着攒下一批
-  const DEFAULT_STALE_MS = 0; // 0 = 不满一批不单推。显式配成正数才走旧的「等太久单独推」
-  let injectedMemo = null;
-
-  function injectedState() {
-    if (!injectedMemo) {
-      const st = readState();
-      injectedMemo = { ids: st.injectedIds, at: st.injectedAt };
-    }
-    return injectedMemo;
-  }
+  // [localpatch:stage-batch-ephemeral] 这一轮已经摆给她看过的 id。只在内存里，不写 stage-pending.json。
+  let injectedIds = [];
 
   function gateConfig() {
     const gate = (() => { try { return promptGate() || {}; } catch { return {}; } })();
-    const pick = (value, fallback, min = 1) => {
-      const n = Number(value);
-      return Number.isFinite(n) && n >= min ? n : fallback;
-    };
+    const num = (v, d, min) => { const n = Number(v); return Number.isFinite(n) && n >= min ? n : d; };
     return {
-      minItems: pick(gate.minItems, DEFAULT_MIN_ITEMS),
-      maxShown: pick(gate.maxShown, DEFAULT_MAX_SHOWN),
-      holdMs: pick(gate.holdMs, DEFAULT_HOLD_MS, 0),
-      // 默认**不重提**：推完这一批，念过的就永远不再念（主人的口径是「推完接着攒下一批」）。
-      // 想让它重提就把 resurfaceHours 配成正数。
-      resurfaceAfterMs: pick(gate.resurfaceAfterMs, DEFAULT_RESURFACE_MS, 0),
-      // 不满一批不单推。staleMs 留着只为兼容旧配置：配成 0（默认）就当没这条路。
-      staleMs: pick(gate.staleMs, 0, 0),
+      minItems: num(gate.minItems, DEFAULT_MIN_ITEMS, 1),
+      maxShown: num(gate.maxShown, DEFAULT_MAX_SHOWN, 1),
+      holdMs: num(gate.holdHours, DEFAULT_HOLD_MS / 3600000, 0) * 3600000,
     };
   }
 
-  function pickForPrompt(items) {
-    const { minItems, maxShown, holdMs, resurfaceAfterMs, staleMs } = gateConfig();
-    const list = Array.isArray(items) ? items : [];
-    const total = list.length;
-    if (!total) return { items: [], reason: 'empty', total: 0 };
-    const shown = new Set(injectedState().ids);
-    const unshown = list.filter((it) => it && !shown.has(String(it.id ?? '')));
-    const seen = seenAtMap();
-    const seenOf = (it) => Number(seen[String(it?.id ?? '')]) || 0;
-    if (unshown.length >= maxShown) return { items: unshown.slice(0, maxShown), reason: 'full', total };
-    if (unshown.length >= minItems) {
-      // 「2 小时没有新的」= 最新那条进清单的时刻起算，而不是最早那条。
-      const newest = unshown.reduce((max, it) => Math.max(max, seenOf(it)), 0);
-      if (!newest || now() - newest >= holdMs) return { items: unshown.slice(0, maxShown), reason: 'held', total };
-      return { items: [], reason: 'waiting-new', total };
-    }
-    if (!unshown.length) {
-      // 默认 resurfaceAfterMs = 0（关）：念过的不再念。配了正数才按窗口重提。
-      if (resurfaceAfterMs > 0 && now() - injectedState().at >= resurfaceAfterMs) {
-        return { items: list.slice(0, maxShown), reason: 'resurface', total };
-      }
-      return { items: [], reason: 'already-shown', total };
-    }
-    // 只剩 1~2 条（凑不满一批）：继续攒。默认不单推；只有显式配了 staleMs 才走旧的兜底。
-    if (staleMs > 0) {
-      const oldest = unshown.reduce((min, it) => {
-        const at = seenOf(it);
-        return at && (min === 0 || at < min) ? at : min;
-      }, 0);
-      if (oldest && now() - oldest >= staleMs) {
-        return { items: unshown.slice(0, maxShown), reason: 'stale', total };
-      }
-    }
-    return { items: [], reason: 'below-min', total };
+  /** 这条「第一次进清单」的时刻：seenAt 有就用，没有就退回 pendingSince（别把老条目当成刚来的）。 */
+  function seenAtOf(it, seenAt) {
+    const id = String(it?.id ?? '');
+    const seen = Number(seenAt?.[id]);
+    if (Number.isFinite(seen) && seen > 0) return seen;
+    const since = Number(it?.pendingSince);
+    return Number.isFinite(since) && since > 0 ? since : 0;
   }
 
-  /** 提示词用：过闸之后该不该摆、摆什么。返回 {text, reason, count}。 */
+  /**
+   * 提示词用：这轮该不该摆、摆什么。返回 {text, reason, count, total}。
+   * reason：full（≥maxShown 立刻推）| held（≥minItems 且最新一条静满 holdMs）|
+   *   below-min | waiting-new | no-new-event | anchors-only | render-empty。
+   */
   function promptBlock() {
     const list = cached();
-    const picked = pickForPrompt(list);
-    // [localpatch:anchor-retire] 整理稿那侧不受「攒够 3 件」的闸：它只有「快退后/刚退后」两种状态，
+    const { minItems, maxShown, holdMs } = gateConfig();
+    // [localpatch:stage-resink] 「念过」只对**还在清单里**的条目有效，而且只活在这一轮进程里。
+    //   某条一离开清单（晋升 / 被她留住 / 被想起 / 落档）就从内存里摘掉；
+    //   它以后再沉下来，就是新的一次，还会再攒进下一批提醒。按条摘，不整批清。
+    //   重启即清空：主人 2026-12-15 说「作为临时事件，不储存就行，下次一样会生效」。
+    const live = new Set(list.map((it) => String(it?.id ?? '')));
+    const kept = injectedIds.filter((id) => live.has(id));
+    if (kept.length !== injectedIds.length) injectedIds = kept;
+    const shown = new Set(injectedIds);
+    const fresh = list.filter((it) => it && !shown.has(String(it.id ?? '')));
+    // [localpatch:anchor-retire] 整理稿那侧不受散记这道闸：它只有「快退后/刚退后」两种状态，
     //   次数天然稀疏，攒批反而会让提示落在退后之后（那时候就晚了）。
     const anchors = (() => { try { return pendingAnchors() || null; } catch { return null; } })();
     const anchorCount = Array.isArray(anchors?.items) ? anchors.items.length : 0;
-    if (!picked.items.length) {
-      // 这一批还挂在清单里：injectedIds 留着，挡住「同一批下一轮又念一遍」。
-      // 等这批 id 离开清单（她留住了、或又被想起），再清。之后同一条重新沉下来，当新的一次推。
-      if (picked.reason === 'already-shown' && injectedState().ids.length) {
-        const still = new Set(list.map((it) => String(it?.id ?? '')));
-        if (!injectedState().ids.some((id) => still.has(String(id)))) {
-          injectedMemo = { ids: [], at: 0 };
-          try {
-            const st = readState();
-            writeState({ ...st, injectedIds: [], injectedAt: 0 });
-          } catch { /* 清不掉就下次再清：同一批仍被挡着，不会重复念 */ }
-        }
+    let picked = [];
+    let reason = 'no-new-event';
+    if (fresh.length >= maxShown) {
+      picked = fresh.slice(0, maxShown);
+      reason = 'full';
+    } else if (fresh.length >= minItems) {
+      const seenAt = (() => { try { return readState().seenAt || {}; } catch { return {}; } })();
+      const newest = fresh.reduce((m, it) => Math.max(m, seenAtOf(it, seenAt)), 0);
+      if (newest > 0 && now() - newest >= holdMs) {
+        picked = fresh.slice(0, maxShown);
+        reason = 'held';
+      } else {
+        reason = 'waiting-new';
       }
-      const anchorText = anchorCount ? renderAnchorRetirePrompt(anchors) : '';
-      return { text: anchorText, reason: anchorText ? 'anchors-only' : picked.reason, count: 0 };
+    } else if (fresh.length) {
+      reason = 'below-min';
     }
-    const shown = new Set(injectedState().ids);
-    const text = renderPendingSelfPrompt(picked.items, { total: picked.total, anchors });
-    if (!text) return { text: '', reason: 'render-empty', count: 0 };
-    // [localpatch:stage-loop] injectedIds 只活在这一批：这一批里没念过的全部记下
-    //   （含「另外还有 N 条」没摆出来的），用来挡「同一批下一轮又念一遍」。
-    //   等这批 id 离开清单再清。同一条以后浮上来再沉下去，id 不在这儿，当新的一次再推。
-    const ids = [...new Set([
-      ...injectedState().ids.map(String),
-      ...list.filter((it) => it && !shown.has(String(it.id ?? ''))).map((it) => String(it.id ?? '')),
-    ])];
-    injectedMemo = { ids, at: now() };
-    try {
-      const st = readState();
-      // 清单本身别被「这次只摆 5 条」裁掉：state.items 存全量，只有 injectedIds 记「念过哪几条」。
-      writeState({ ...st, items: list, injectedIds: ids, injectedAt: injectedMemo.at });
-    } catch { /* 记账失败不影响这次注入：下次会当成新提议再念一遍 */ }
-    return { text, reason: picked.reason, count: picked.items.length, total: picked.total };
+    if (!picked.length) {
+      const anchorText = anchorCount ? renderAnchorRetirePrompt(anchors) : '';
+      return { text: anchorText, reason: anchorText ? 'anchors-only' : reason, count: 0, total: fresh.length };
+    }
+    const total = fresh.length;
+    const text = renderPendingSelfPrompt(picked, { total, anchors });
+    if (!text) return { text: '', reason: 'render-empty', count: 0, total };
+    // [localpatch:stage-pending-wake] 这里只挑，不记账。
+    //   叫醒要晚几秒才发出（batchWindowFor 私聊 4 秒），记账若放在这里，
+    //   到她真醒来时这段已经变成「念过」，叫醒等于空跑。
+    //   记账改由 markShown() 做，stagePendingPromptLine() 拼进提示词之后才调用。
+    return { text, reason, count: picked.length, total, ids: picked.map((it) => String(it?.id ?? '')) };
+  }
+
+  /** 把这一批记成「念过」（只在内存里，不落盘）。拼进提示词之后才调用，别在 promptBlock() 里提前记。 */
+  function markShown(ids) {
+    const add = (Array.isArray(ids) ? ids : []).map((id) => String(id ?? '')).filter(Boolean);
+    if (!add.length) return;
+    injectedIds = [...new Set([...injectedIds, ...add])];
   }
 
   /** 有该问的就问一次；没有就什么都不做（零副作用、零消息）。 */
@@ -601,5 +581,5 @@ export function createStagePending(deps = {}) {
     return { handled: true, reply, keep: results.keep, letGo: results.letGo, postpone: results.postpone };
   }
 
-  return Object.freeze({ maybeAsk, handleReply, refresh, cached, promptBlock, _file: file });
+  return Object.freeze({ maybeAsk, handleReply, refresh, cached, promptBlock, markShown, _file: file });
 }

@@ -157,17 +157,62 @@ test('分场景：dispatch 子 agent → 整段不给', () => {
   assert.equal(renderNotes({ memoryDir: mem, reviewConfig: { enabled: true }, scene: 'dispatch', now: NOW }), '');
 });
 
-test('分场景：群聊额度比本地会话紧（420 vs 600，且两处都不超自己的上限）', () => {
+test('分场景：群聊额度比本地会话紧（520 vs 600，且两处都不超自己的上限，两天都在）', () => {
   const { charDir, mem } = tmpMemory();
-  // renderDiaryDigest 每天只取一段（单行会被截到 240 字左右），所以真正吃额度的是「多天长段」。
+  // [localpatch:diary-digest-fit] 预算按天均分：以前长的那天先吃光额度，短的那天整段消失。
   const long = '写了很多很多字。'.repeat(60);
   writeDiary(charDir, [[day(0), long], [day(1), long]]);
   assert.ok(sceneRule('qq-group').diaryChars < sceneRule('dsh').diaryChars, '两档额度该不同');
   assert.equal(sceneRule('dispatch').skip, true);
   const pub = renderNotes({ memoryDir: mem, reviewConfig: {}, scene: 'qq-group', now: NOW });
   const own = renderNotes({ memoryDir: mem, reviewConfig: {}, scene: 'dsh', now: NOW });
-  assert.ok(pub.length <= 420 + 60, `群聊段落超额度：${pub.length}`);
+  assert.ok(pub.length <= 520 + 60, `群聊段落超额度：${pub.length}`);
   assert.ok(own.length <= 600 + 60, `本地段落超额度：${own.length}`);
+  assert.match(pub, /【2026-12-10】[\s\S]*【2026-12-09】/, '群聊两天都在（按天均分，不再被长的一天挤掉）');
+  assert.match(own, /【2026-12-10】[\s\S]*【2026-12-09】/, '本地两天都在');
+});
+
+test('写日记的参照：今天还没写 → 主人私聊/DSH 带【今天的消息】；写过了、群里都不给', () => {
+  const { charDir, mem } = tmpMemory();
+  writeDiary(charDir, [[day(1), '昨天的事。']]);
+  const stateDir = path.join(charDir, 'state');
+  fs.mkdirSync(stateDir, { recursive: true });
+  const at = new Date(2026, 11, 10, 11, 0, 0).getTime();
+  fs.writeFileSync(path.join(stateDir, 'social-v2.json'), JSON.stringify({
+    conversations: {
+      'private:1001': { recentMessages: [
+        { sender: '私聊', isOwner: true, isSelf: false, ownerLabel: '土豆（ownerQQ 1001）', text: '今天去吃了火锅，排了半小时队', time: at },
+        { sender: '我', isOwner: true, isSelf: true, ownerLabel: '我', text: '排这么久，值不值啊。', time: at + 1000 },
+      ] },
+      'group:2002': { recentMessages: [
+        { sender: '阿甲', isSelf: false, text: '这周的项目又延期了，真服了', time: at + 2000 },
+        { sender: '阿乙', isSelf: false, text: '群里那个链接你们看了没有', time: at + 3000 },
+      ] },
+    },
+  }), 'utf8');
+  fs.writeFileSync(path.join(charDir, 'bili', 'whale-log.jsonl'), JSON.stringify({
+    at: '2026-12-10T02:00:00Z', kind: 'video', target: '某视频', note: '看了个讲火山的视频',
+  }) + '\n', 'utf8');
+  const own = renderNotes({ memoryDir: mem, reviewConfig: {}, scene: 'qq-owner', now: NOW, stateDir });
+  assert.ok(own.includes('【今天的消息 · 2026-12-10】'), '主人私聊该看到今天的消息');
+  assert.ok(own.includes('火锅'), '私聊内容进了参照');
+  assert.ok(own.includes('群聊 2002'), '群聊摘要进了参照');
+  assert.ok(own.includes('B站'), 'B站流水进了参照');
+  const dsh = renderNotes({ memoryDir: mem, reviewConfig: {}, scene: 'dsh', now: NOW, stateDir });
+  assert.ok(dsh.includes('【今天的消息'), '她自己的房间也该看到');
+  const pub = renderNotes({ memoryDir: mem, reviewConfig: {}, scene: 'qq-group', now: NOW, stateDir });
+  assert.ok(!pub.includes('【今天的消息'), '公开场合不给今天的消息');
+  // 今天写过了 → 不再带（参照只在她还没写的时候出现）
+  writeDiary(charDir, [[day(1), '昨天的事。'], [day(0), '今天写了。']]);
+  const done = renderNotes({ memoryDir: mem, reviewConfig: {}, scene: 'qq-owner', now: NOW, stateDir });
+  assert.ok(!done.includes('【今天的消息'), '今天日记写过了就不该再给参照');
+});
+
+test('接线守卫：QQ 桥接与 DSH 插件都把 stateDir 传给 renderNotes（漏传就只剩 B站那行）', () => {
+  const bridge = fs.readFileSync(new URL('../src/bridge.js', import.meta.url), 'utf8');
+  const optional = fs.readFileSync(new URL('../plugins/coreecho/lib/register-optional-tools.js', import.meta.url), 'utf8');
+  assert.match(bridge, /renderNotes\(\{[\s\S]{0,900}?stateDir: STATE_DIR/, '桥接的 renderNotes 调用没传 stateDir');
+  assert.match(optional, /registerNotes\(ctx, \{[\s\S]{0,400}?stateDir:/, '插件的 registerNotes 调用没传 stateDir');
 });
 
 test('场景登记本：记不住 → dsh；登记后读得回；过期自动失效', () => {

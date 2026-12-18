@@ -41,6 +41,13 @@ test('开关默认开：只有显式 false 才关（不新增一道静默闸）'
   assert.equal(on.enabled, true);
 });
 
+test('工作台没进提示词时留原因：disabled / no-pending / pruned', () => {
+  assert.match(bridgeSrc, /\[working\] 工作台没进提示词/);
+  assert.match(bridgeSrc, /'disabled'/);
+  assert.match(bridgeSrc, /'no-pending'/);
+  assert.match(bridgeSrc, /'pruned'/);
+});
+
 test('同类覆盖：多条 pendingThoughts 只留最新一条，动机仍在文本里', () => {
   const now = 1_760_000_000_000;
   const items = mapThoughts([

@@ -78,6 +78,22 @@ const denied = render('private:999', CFG_ON, { ...RUNTIME, privateDeniedGroups: 
 assert.ok(denied.includes('A群的事') && !denied.includes('B群的事'), '黑名单群不应出现');
 const only111 = render('private:999', CFG_ON, { ...RUNTIME, privateGroupIds: ['111'] });
 assert.ok(only111.includes('A群的事') && !only111.includes('B群的事'), '可读群号过滤生效');
+// [localpatch:private-group-why] 0 要带原因：没填是 unconfigured，填了但没进是 configured-empty。
+{
+  const emptyWhy = {};
+  renderMemoryCard(card, {
+    config: CFG_ON, platform: 'qq', conversationKey: 'private:999', maxChars: 8000,
+    runtimeSharing: RUNTIME, report: emptyWhy,
+  });
+  assert.equal(emptyWhy.privateGroupIds.length > 0 ? '' : emptyWhy.privateGroupWhy, emptyWhy.privateGroupIds.length ? '' : 'unconfigured');
+  const miss = {};
+  renderMemoryCard(card, {
+    config: CFG_ON, platform: 'qq', conversationKey: 'private:999', maxChars: 8000,
+    runtimeSharing: { ...RUNTIME, privateGroupIds: ['999'] }, report: miss,
+  });
+  assert.deepEqual(miss.privateGroupIds, []);
+  assert.equal(miss.privateGroupWhy, 'configured-empty');
+}
 const noAllow = render('private:999', CFG_ON, { ...RUNTIME, privateAllowedGroups: [] });
 assert.ok(!noAllow.includes('A群的事'), '白名单为空且未 allowAll 时应 fail closed');
 const allowAll = render('private:999', CFG_ON, { ...RUNTIME, privateAllowedGroups: [], allowAllWhenEmpty: true });

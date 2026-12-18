@@ -317,6 +317,8 @@ const tests = [
   'test-diary-hint.mjs',
   // [localpatch:diary-md] 定位文档 §四的判据：一天一篇、以日期为主键、按区间翻、同追加不新开节。
   'test-diary-md.mjs',
+  // [localpatch:day-digest] 2026-12-18：写日记的参照（当天私聊 + 群聊摘要 + B站流水，按本地日筛）。
+  'test-day-digest.mjs',
   // [localpatch:fix-list] 维护侧反馈五项：安全总闸 / 容量淘汰政策 / 降级日志 / rev 与编排白名单。
   'test-emergency-switch.mjs', 'test-compact-policy.mjs', 'test-degradation-log.mjs',
   // [localpatch:year-scale] 一年多模拟：淡忘/残底/归层/归档的长期行为。

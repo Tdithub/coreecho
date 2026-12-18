@@ -236,19 +236,24 @@ test('[persona-stance] personaStanceText 抛错/返回空 → personaText 退成
 });
 
 // ── [localpatch:memory-stage-keep] 3b：分层状态注入认知块 ─────────────────────
-test('[stage] 长期层 + 掉层提示都进认知块（有内容才出现）', () => {
+// [localpatch:stage-event-prompt] 2026-12-15 主人口径：「只有出现淡忘下层提示时才提醒是哪些记忆
+// 变模糊了，不用常驻注入」。掉层清单改由 stage-pending 在新挂起条目出现那一次摆；
+// 认知块这边不再常驻「正在变模糊：」，只留长期层「一直记得」。
+test('[stage] 长期层进认知块；掉层提示不在认知块常驻（哪怕话头沾边）', () => {
   const { deps, setSettings } = makeDeps({
     stageInventory: (card, opt) => (opt.stage === 'long' ? [{ gist: '一起吃饭' }, { gist: '她说过怕黑' }] : []),
     readStageDemotions: () => ({ notices: [{ kind: 'proposed', gist: '楼下的猫', to: 'quantum' }] }),
   });
   setSettings({ memoryCard: { cognition: { shadow: false, enabled: true, maxChars: 400 }, stage: { aware: true } } });
-  const out = createCognitionLine(deps).cognitionPromptLine('private:10001', '在吗', null);
+  const out = createCognitionLine(deps).cognitionPromptLine('private:10001', '楼下那只猫还在吗', null);
   assert.ok(out.includes('一直记得：一起吃饭；她说过怕黑'), out);
-  assert.ok(out.includes('正在变模糊：楼下的猫'), out);
+  assert.ok(!out.includes('正在变模糊：'), '掉层提示不该在认知块里常驻：' + out);
+  assert.ok(!out.includes('楼下的猫'), '掉层条目不该进认知块：' + out);
 });
 
-// [localpatch:stage-pending-wire] 只认还挂着的提议：confirmed（已落档）不再当「正在变模糊」重复念。
-test('[stage] 已落档（confirmed）不进认知块，挂起中的（proposed）才进', () => {
+// [localpatch:stage-event-prompt] 账本里什么状态都不进认知块：真要提醒由 stage-pending 在新挂起条目
+// 出现时摆一次（带 id / 剩余天数 / keep·letgo 两条路），认知块不再代它念。
+test('[stage] 掉层账本（proposed/confirmed/老账本）一律不进认知块', () => {
   const { deps, setSettings } = makeDeps({
     stageInventory: () => [],
     readStageDemotions: () => ({
@@ -260,10 +265,11 @@ test('[stage] 已落档（confirmed）不进认知块，挂起中的（proposed�
     }),
   });
   setSettings({ memoryCard: { cognition: { shadow: false, enabled: true, maxChars: 400 }, stage: { aware: true } } });
-  const out = createCognitionLine(deps).cognitionPromptLine('private:10001', '在吗', null);
-  assert.ok(out.includes('正在变模糊：楼下的猫'), out);
+  const out = createCognitionLine(deps).cognitionPromptLine('private:10001', '楼下的猫和已经忘掉的旧事，还有老账本没 kind', null);
+  assert.ok(!out.includes('正在变模糊：'), out);
+  assert.ok(!out.includes('楼下的猫'), out);
   assert.ok(!out.includes('已经忘掉的旧事'), out);
-  assert.ok(!out.includes('老账本没 kind'), '没 kind 的老账本按 confirmed 读，不重复提示');
+  assert.ok(!out.includes('老账本没 kind'), out);
 });
 
 test('[stage] 没有长期记忆也没有掉层 → 一个字都不加（旧行为）', () => {

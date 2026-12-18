@@ -87,6 +87,22 @@ if (has && !force) {
   process.exit(0);
 }
 
+// [localpatch:diary-nudge-why] 计划任务是每天 22:40（本地）。在这之前跑到、
+// 日记又还没写，就记一行「没到点」，别让日志停在昨天看起来像没跑。
+// --force 是人要现在叫，不走这条。
+if (!force) {
+  const due = process.env.DIARY_NUDGE_DUE || '22:40';
+  const [hh, mm] = due.split(':').map((n) => Number(n));
+  const now = new Date();
+  const dueMin = (Number.isFinite(hh) ? hh : 22) * 60 + (Number.isFinite(mm) ? mm : 40);
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  if (nowMin < dueMin) {
+    const p = (n) => String(n).padStart(2, '0');
+    log(`还没到点（${today()} ${p(now.getHours())}:${p(now.getMinutes())}，计划 ${due}），不叫`);
+    process.exit(0);
+  }
+}
+
 const picks = todaysWatches();
 const hint = picks.length
   ? `今天翻到：${picks.map((x) => `「${x}」`).join('、')}。`

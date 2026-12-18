@@ -112,11 +112,11 @@ test('bridge 把整理稿清单传进 stage-pending（不只是 core 会算）',
   assert(bridgeText.includes('reviewAnchor.pendingAnchorRetirements'), 'bridge 没调 core 的 pendingAnchorRetirements');
 });
 
-test('stage-pending 有 anchors-only 分支，且整理稿不受「攒够 3 件」的闸限制', () => {
+test('stage-pending 有 anchors-only 分支，且整理稿不受散记闸限制', () => {
   assert(spText.includes('anchors-only'), '缺 anchors-only 分支');
   assert(/pendingAnchors\s*=\s*\(\)\s*=>\s*null/.test(spText), '缺 pendingAnchors 默认值（不传时要零副作用）');
-  // 散记那侧的闸还在（别把整理稿的例外写成整段免闸）。
-  assert(spText.includes('below-min'), '散记的攒批闸不该被拆掉');
+  // 散记那侧的闸还在（2026-12-15 起是攒批：满 5 立刻、满 3 静满才推、1～2 先攒着）。
+  assert(spText.includes('below-min') && spText.includes('waiting-new'), '散记的攒批闸不该被拆掉');
 });
 
 console.log('【钩子名额：maxHooks 转发 + 私密组留位】');

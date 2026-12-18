@@ -46,13 +46,17 @@ cd C:\Users\Muxi\coreecho
 # 基线 = 宿主进程启动时刻「之前」最后一笔提交
 $base = git rev-list -1 --before="2026-12-12 11:51:04" HEAD
 foreach ($d in 'plugins','core','src') {
-  $plus = git diff $base HEAD -- $d | Select-String '^\+[^+]'
+  # -a --text：src/bridge.js 在索引里是 -text，普通 diff 会把它整文件当新增（今天曾刷出 16721 行）
+  # --ignore-cr-at-eol：Windows autocrlf=true，不忽略 CR 会把换行当成行为改动
+  $plus = git -c core.autocrlf=false diff --ignore-cr-at-eol -a --text $base HEAD -- $d | Select-String '^\+[^+]'
   $non  = $plus | Where-Object { $_.Line -notmatch 'rev=2026\d{4}-v\d+' }
   "$d : 新增 $($plus.Count) 行，非 rev $($non.Count)"
 }
 ```
 
 非 rev 合计 > 0 → 需要重启宿主。
+
+**别用裸 `git diff` 数行。** 2026-12-12 16:02 复算时，同一基线 `fdc52853`、裸 diff 把 `src/bridge.js`（`git ls-files --eol` = `i/-text`）整文件算成新增，src 非 rev 变成 **16721**。加上 `--ignore-cr-at-eol -a --text` 后回到下面那组数。结论方向不变（仍然要重启），但引用数字必须带这组开关，否则三个窗口会再次各报一个数。
 
 - 为什么不只查 `plugins/`：反例见下，`plugins/` 为 0 时另两个目录可能不为 0。
 - 为什么基线取「宿主启动前那笔」而不是某个 tag：宿主读的是启动那一刻的盘上内容，早于它的提交它都不可能见过。
@@ -62,17 +66,21 @@ foreach ($d in 'plugins','core','src') {
 
 - 自动化：判据本身是命令，不是测试；`npm run test:audit` 与本案无关（不涉及代码）。
 - 失败路径：如果判据算成 0 但行为确实变了 → 说明改动经 `?rev=` 之外的路径进宿主（例如宿主侧的 `dsh` 预设、或 `~/.dsh/profiles` 里的副本），此时要查的是 profile 而不是仓库。
-- 手工/集成验证（2026-12-12 15:19 实数，基线 `fdc52853`）：
+- 手工/集成验证（2026-12-12 16:02 复算，基线 `fdc52853`，HEAD `c0ee5a7`，命令带 `--ignore-cr-at-eol -a --text`）：
 
 ```text
 plugins : 新增 117 行，非 rev 0
-core    : 新增 168 行，非 rev 83
-src     : 新增 242 行，非 rev 28
-→ 非 rev 合计 111 > 0，宿主需要重启
+core    : 新增 183 行，非 rev 98
+src     : 新增 281 行，非 rev 67
+→ 非 rev 合计 165 > 0，宿主需要重启
 ```
 
   **反例（必须一起记住）**：同一时刻只看 `plugins/` 得 0，结论是「不用重启」——错。上一轮就是这么岔的。
-- 口算与脚本的差异：15:09 那次口算得 `0 / 90 / 14`，与上面 `0 / 83 / 28` 不同，原因是①统计口径（`+` 行 vs 双向改行）、②两批数字之间又进了 `d3de42b` 等提交。**方向一致**（都是 core+src > 0），但引用数字时要写清口径与时刻。
+- 口径沿革（方向都是「要重启」，数字不要混引）：
+  - 15:09 口算 `0 / 90 / 14`（双向改行，还没进 `d3de42b`）；
+  - 15:19 case 初稿 `0 / 83 / 28`（只数 `+` 行，HEAD 更早）；
+  - 16:02 上表 `0 / 98 / 67`（忽略 CR、bridge.js 当文本，HEAD `c0ee5a7`）。
+  裸 diff 不忽略 CR、又不把 `src/bridge.js` 当文本时，src 非 rev 会假性涨到 **16721**——那不是行为改动。
 - 没验证到的部分：没有实际重启宿主做 A/B（那会掉三个窗口的会话），所以「重启后守卫确实进宿主」只是推理，不是实测。等有人真重启时，看 `state/` 之外的那份 `memory-card-guard.jsonl` 与 `[memory]` 行即可补上。
 
 ## 遗留 / 后续

@@ -17,6 +17,54 @@
 
 ## 待发布
 
+## 待办 2026-12-18 · 日记按段收 + 公共额度水满 + 写日记带当天消息（day-digest）
+
+- 用户口径（12-18 09:10）：截断别按 240 字硬切（按段落收，长文至少保住它写的是哪件事）；公共额度 420 放不下两天（要 505）一起调；要让日记参照「当天所有消息」，新做一层按天消息汇总（私聊 + 群聊摘要 + B站 流水）塞给她。
+- 改了什么：
+  1. `core/self-memory.js`：`renderDiaryDigest` 单天截断改为按段收尾（`fitDiaryDayText`：整段放得下就整段；放不下先按句号/问号/叹号/分号收，再按逗号收，再硬切补 `…`）；预算分配改水满（两天装得下就都整篇；装不下短的先拿满、长的均分剩余）。
+  2. `plugins/coreecho-plus/host/notes.js`：`NOTES_DIARY_CHARS_PUBLIC` 420→520；`renderNotes` 收 `stateDir`；`NOTES_SCENE_RULES` 给 qq-owner/dsh 加 `dayDigest: true`。
+  3. `core/day-digest.js`（新）：`renderDayDigest({social, biliLog, day, now})` 汇总当天私聊（主人/她分列，单条 20 字，引文保留完整不截半截）、群聊摘要（活跃群按条数，单条 20 字，只列别人说的）、B站流水（读 `bili/whale-log.jsonl`，60 字）；总量 820（私聊 500 / 群聊 200 / B站 90）；只在主人场景（qq-owner/dsh）且当天日记还没写时注入，群聊不注入。
+  4. 接线：`plugins/coreecho/lib/register-optional-tools.js`、`src/bridge.js` 给 `renderNotes` 传 `stateDir`。
+- 验证：`test-day-digest.mjs` 5 条、`test-self-memory.mjs` 13 条、`test-notes.mjs` 15 条、`test-notes-qq.mjs` 6 条、`test-diary-md.mjs` 10 条（顺手修了过期断言）；`test-audit.mjs` 214/214 exit 0；`test-core-rev-sync` 通过（rev `20261218-v37`）。实机 `debug/prompt`：私聊场景日记 514 字两天整篇、带【今天的消息】375 字；群聊场景 514 字、无【今天的消息】。
+- 注：桥接已重启（pid 68424）；DSH 宿主（DSH NEXT.exe）没重启，DSH 原生会话仍加载旧插件模块，今晚 21:30/22:40 要等宿主重启后才走新逻辑。
+- case：`docs/cases/2026-12-18-diary-digest-fit.md`。
+
+## 待办 2026-12-15 · 掉层提示攒批才推，不常驻（stage-batch-resink）
+
+- 用户口径，三回才说清：
+  - 12-14 23:28「需要时再注入」。
+  - 12-15 00:08：「只有出现淡忘下层提示时才提醒是哪些记忆变模糊了，不用常驻注入」。这一句当时被收成「来一条提一次」（清单里一出现没念过的就摆，不看条数、不等 2 小时）。那是误读，下面第 1 点已经改回去。
+  - 12-15 主人把整句重新说了一遍：攒批才推。满 5 立刻推；满 3 且最新一条静满 2 小时也推；1～2 条先攒着。推完接着攒下一批。她不选，记忆不放行。
+- 改了什么：
+  1. `src/bridge/stage-pending.js`：`promptBlock()` 按攒批闸摆，不按轮、不按话头。没念过的 ≥ `maxShown`（默认 5）→ `full` 立刻推；≥ `minItems`（默认 3）且最新一条静满 `holdMs`（默认 2 小时）→ `held`；满 3 但还没静够 → `waiting-new`；只有 1～2 条 → `below-min`；没有新的 → `no-new-event`（只有整理稿时 `anchors-only`）。`staleHours`（不满一批单独推）和 `resurfaceHours`（到窗口整批重提）这两条撤了。
+     - 「念过」只记这次真摆出来的，放在进程内存里，不写 `state/stage-pending.json`。超过 `maxShown` 没摆出来的不记，下一轮接着攒。重启即清空，这批重新算。
+     - **[stage-resink] 12-15 00:35 主人追问的漏**：按条摘，不整批清。某条一离开清单（晋升 / 被她留住 / 被想起 / 落档）就从内存里的「念过」去掉，再沉下来算新的一次。否则「淡下去—被想起—又淡下去」会被永久归进「念过」，第二次直接无声淡忘。
+     - 静默用 core 给的真实挂起时刻（`pendingSince` / `enteredAt`），不再用剩余天数反推。反推出来的数不是时刻，一次重启就把「静了多久」清零。
+     - 清单按全量记账，不裁到前 8 条。裁掉的「已念过」下一轮不在清单里，会被当成新的再推。
+  2. `src/bridge.js`：`stagePendingPromptLine(pending)` 调 `pending.promptBlock()`（无「话头」参数）。`promptGate` 把 unified 里的 `memoryCard.stagePending.{minItems,maxShown,holdHours}` 喂进去，读不到用默认 3 / 5 / 2。
+  3. `src/bridge/cognition-line.js`：认知块不再常驻「正在变模糊：」——不读 `readStageDemotions`，只留长期层「一直记得」。提醒归 stage-pending，它带 id、剩余天数、keep / letgo 两条路。渲染函数 `cognitionPromptBlock` 仍支持 fading（旧调用/纯渲染照旧）。
+  4. `src/bridge/stage-relevance.js` 不在仓库里（`git log` 无此路径）。12-14 那版用它做「沾边才摆」，这条路废了，工作区里的文件已删。
+- 验证：`test-stage-prompt.mjs` 10 条（1～2 条先攒 / 满 3 未静够 waiting-new / 满 3 静满 held / 满 5 立刻 full / 重启即清空 / 推完接着攒 / 再沉下来算新的一次 / 空清单 / 坏 JSON / 接线）。`test-cognition-line.mjs`、`test-anchor-retire.mjs`、`test-memory-card-act.mjs` 的通过数是写本节时记的，改口后没重跑。
+- 配置：`minItems` / `maxShown` / `holdHours` 仍生效。`staleHours` / `resurfaceHours` 留着不报错，但闸不再读它们。
+- 注：这一版要重启桥接才跑。「念过」不落盘，上一版写在 `state/stage-pending.json` 里的 `injectedIds` 重启后不再挡。
+
+## 待办 2026-12-14 · sinkW 再校（先不改数）
+
+- 现状：`core/memory-stage.js` 默认 `sinkW=0.8`。运行配置 `memoryCard.stage` 只有 `enabled:true`，没覆盖。感时到向量只在 `W < 0.8` 时提议。
+- 2026-12-14 晚盘点：652 条里感时 583、长期 69、向量 0。625 条权重在 1 到 5，停在 0.8 和 1.6 之间，规则不允许进向量。正在挂起的只有 1 条。
+- 不把门槛抬回 5。12-07 按真实分布校到 0.8，就是为了避免新记录当天全部沉下去。
+- 等这 625 条再衰几天，看有没有人靠近 0.8，再决定要不要改 `sinkW`。这轮只把注释里的旧数字（longMinW 7、滞回 5.95、sinkW 5）对齐到 1.6、1.36、0.8。
+- **跟进（2026-12-14 22:36）**：测试数据回来后按新口径读，别让旧分布和旧注释混着看。
+  - 已重启（2026-12-14 22:39）：旧 PID 67304（12-13 08:03 启动，跑了 38 小时）已停，新 PID 61612；锁文件自动认过期重写。`f6f1b80` 与注释对齐现在才真正在跑，下一次 `forgetting` 结算（本地 00:00）和 `stage-pending` 刷新走新口径。启动日志干净：SnowLuma 已连、DSH reserved2 就绪、`[prompt] total=9952/20000 persona=38.8%`、`[cognition] chars=164`。
+  - 22:36 读数：600 条，感时 536、长期 64、向量 0、归档 0。权重 <0.8 有 1，0.8~1.2 有 339，1.2~1.6 有 233，≥1.6 有 27。今天 00:00 那次衰减 `decayed=524 runGap=1 stepsMax=1`，`skippedLowInfo=87`。
+  - 挂起只有 1 条：`mem_038eac8098ae4e`，weight=0，staging→quantum，`daysLeft=2.8`。
+  - 到点看三样：339 那条带有没有人跌破 0.8；1.2~1.6 的 233 条 `ready` 走势；挂起那条到期落不落档。
+- **2026-12-14 23:08 补记（第 7 张快照读数核对）**：
+  - `[stage]` 摘要写在 `~/.dsh/coreecho/plugin.log`，不在 `bridge.log`；快照记的 bridge 侧 `stage: 0` 是对的，不是数据缺口。快照引用的 `staging=618` 是 22:28 那行，重启后最新 23:08 行是 `records=606 staging=542 long=64 ready=1 head=1.80/1.6@0.4d 差一点 234`，与卡文件一致。
+  - `ready=1` 和 `head 太新<0.5d 还在等` 是同一条：`mem_315bbfd0c14b5c`，w=1.798，原始年龄 0.419d，有效年龄 0.608d。`countReadyToRise` 用有效年龄，`resolveStage` 用原始年龄（`age = silenceAgeDays`），所以同一行两个结论并存。
+  - 晋升不受日级门控（`refreshMemoryStages` 在 `maintainMemoryCard` 里每次都跑），原始年龄 0.5d 在本地约 01:06 到点，届时这条应自动进长期层——是这几天第一次 `promoted`。
+  - 重启后 sink 提议恢复：`stage-demotions.jsonl` 新增 `mem_96d128e0f8e13e`（0.69）、`mem_050adff527104d`（0.67），`state/stage-pending.json` 从 1 条变 3 条（都 in pending）。
+
 ## 批次 2026-12-11 13:05 · A 阶段数据源收尾（T1 假红 / 两份 config / T9 head）
 
 - 覆盖提交：`5d75888`（T1 假红 + resolvePromptBudget）、`30a78b9`（stage 字段漏传）、本批次提交（T9 head）

@@ -26,17 +26,19 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261212-v36';
-import { parseDiaryMarkdown } from '../../../src/diary-md.js?rev=20261212-v36';
-import { renderDiaryDigest } from '../../../core/self-memory.js?rev=20261212-v36';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261218-v37';
+import { parseDiaryMarkdown } from '../../../src/diary-md.js?rev=20261218-v37';
+import { renderDiaryDigest, dayKeyOf } from '../../../core/self-memory.js?rev=20261218-v37';
+// [localpatch:day-digest] 写日记的参照：当天的 QQ 私聊 + 群聊摘要 + B 站流水（用户 2026-12-18 拍板）。
+import { renderDayDigest } from '../../../core/day-digest.js?rev=20261218-v37';
 // [localpatch:anchors-unified] 2026-12-11 用户拍板「都分开吧，全局统一，要不每个都得改」：
 //   内容只由 core 的 composeAnchorLines 一处生成（两个块、两个抬头都由它给），
 //   这里和桥接都只是**采纳点**——以后改口径/改阈值只动 core，不用逐场景改。
 //   selectReviewAnchors 保留：dev 侧用它挑「整理稿」这一半，勾子那半走 composeAnchorLines。
-import { selectReviewAnchors, composeAnchorLines, normalizeReviewConfig, anchorDensityDigest } from '../../../core/review-anchor.js?rev=20261212-v36';
-import { resolveMemoryCardPaths } from '../../../src/memory-card.js?rev=20261212-v36';
-import { REVIEW_STORE_FILE } from '../../../src/bridge/review-store.js?rev=20261212-v36';
-import { readPromptScene, SCENES } from '../lib/prompt-scenes.js?rev=20261212-v36';
+import { selectReviewAnchors, composeAnchorLines, normalizeReviewConfig, anchorDensityDigest } from '../../../core/review-anchor.js?rev=20261218-v37';
+import { resolveMemoryCardPaths } from '../../../src/memory-card.js?rev=20261218-v37';
+import { REVIEW_STORE_FILE } from '../../../src/bridge/review-store.js?rev=20261218-v37';
+import { readPromptScene, SCENES } from '../lib/prompt-scenes.js?rev=20261218-v37';
 // 日记本真身的口径只有一份（`<char>/bili/whale-diary.md`，没有 bili 层落 memory），
 // 这里复用 host/diary.js 的实现，避免第三处分叉。
 import { diaryFileOf } from './diary.js';
@@ -47,8 +49,10 @@ export const NOTES_ORDER = 1450;
 /** 日记摘要：最多两天（设计稿给的是 1~2 天 / ≤800，这里留余量给锚点）。 */
 export const NOTES_DIARY_DAYS = 2;
 export const NOTES_DIARY_CHARS = 600;
-/** 公开场合（群聊 / 非主人私聊）的压缩额度：每次醒来都带一份，不能太长。 */
-export const NOTES_DIARY_CHARS_PUBLIC = 420;
+/** 公开场合（群聊 / 非主人私聊）的压缩额度：每次醒来都带一份，不能太长。
+ *  [localpatch:diary-digest-fit] 2026-12-18：420 放不下两天（12-16 + 12-17 要 ~505），调到 520；
+ *  按天均分后两天都能出现，不再是长的那天把短的那天挤掉。 */
+export const NOTES_DIARY_CHARS_PUBLIC = 520;
 /** 记忆索引块（两个块合计）的字数上限：与桥接 review 档同口径。 */
 export const NOTES_ANCHOR_CHARS = 1200;
 /** 密度日志采样：第 1 次 + 每 20 次（与 promptBudget / stage 同一套「超阈值立打 + 平时采样」）。 */
@@ -57,6 +61,8 @@ let NOTES_ANCHOR_TICKS = 0;
 /**
  * 每个场景给什么。改动这里就等于改「她在哪个地方看得见什么」，动之前先看设计稿 §四。
  * `anchors: false` = 不出现记忆索引块（整理稿标题 + 原文钩子）。
+ * `dayDigest: true` = 今天日记还没写时，附上「今天的消息」（私聊 + 群聊摘要 + B 站流水）。
+ *   只给主人私聊和她自己的房间（DSH）；公开场合/只读子 agent 不给。
  * `skip: true`     = 整段不出。
  * [2026-12-11 全局统一] 用户要「都分开吧，全局统一，要不每个都得改」：
  *   两个块在各场景**一律都给**（群里也给，她自己看得见自己的稿子），
@@ -65,8 +71,8 @@ let NOTES_ANCHOR_TICKS = 0;
 export const NOTES_SCENE_RULES = Object.freeze({
   [SCENES.QQ_GROUP]: { diaryDays: NOTES_DIARY_DAYS, diaryChars: NOTES_DIARY_CHARS_PUBLIC, anchors: true },
   [SCENES.QQ_PRIVATE]: { diaryDays: NOTES_DIARY_DAYS, diaryChars: NOTES_DIARY_CHARS_PUBLIC, anchors: true },
-  [SCENES.QQ_OWNER]: { diaryDays: NOTES_DIARY_DAYS, diaryChars: NOTES_DIARY_CHARS, anchors: true },
-  [SCENES.DSH]: { diaryDays: NOTES_DIARY_DAYS, diaryChars: NOTES_DIARY_CHARS, anchors: true },
+  [SCENES.QQ_OWNER]: { diaryDays: NOTES_DIARY_DAYS, diaryChars: NOTES_DIARY_CHARS, anchors: true, dayDigest: true },
+  [SCENES.DSH]: { diaryDays: NOTES_DIARY_DAYS, diaryChars: NOTES_DIARY_CHARS, anchors: true, dayDigest: true },
   [SCENES.DISPATCH]: { skip: true },
 });
 
@@ -83,30 +89,66 @@ const DIARY_HEADER = '【最近两天的日记】';
  *   `log` 是给「本该有、却取不到」那类失败留痕的通道（读失败 / JSON 坏 / 目录不对）；
  *   「本来就没有」（文件不存在）仍然一句话不说——这两件事必须能分开，否则又退回到
  *   「日记段消失了但日志干净」的老坑。
- * @param {{memoryDir?: string, reviewConfig?: object, scene?: string, now?: number, log?: (m: string) => void}} opts
+ * @param {{memoryDir?: string, reviewConfig?: object, scene?: string, now?: number, log?: (m: string) => void, stateDir?: string}} opts
  * @returns {string}
  */
-export function renderNotes({ memoryDir, reviewConfig = {}, scene = SCENES.DSH, now = Date.now(), log = () => {}, person = null, ownerId = '' } = {}) {
+export function renderNotes({ memoryDir, reviewConfig = {}, scene = SCENES.DSH, now = Date.now(), log = () => {}, person = null, ownerId = '', stateDir = '' } = {}) {
   const rule = sceneRule(scene);
   if (rule.skip) return '';
   const dir = String(memoryDir ?? '');
   const blocks = [];
 
-  // 1) 日记：最近两天（公开场合压到 420 字）
+  // 1) 日记：最近两天（公开场合压到 520 字；按天均分预算，按段落收）
+  let diaryEntries = null;
   try {
     const file = diaryFileOf(dir);
     if (file && fs.existsSync(file)) {
-      const entries = parseDiaryMarkdown(fs.readFileSync(file, 'utf8'));
-      const digest = renderDiaryDigest(entries, {
+      diaryEntries = parseDiaryMarkdown(fs.readFileSync(file, 'utf8'));
+      const digest = renderDiaryDigest(diaryEntries, {
         days: rule.diaryDays,
         maxChars: rule.diaryChars,
         now,
       });
       if (digest?.text) blocks.push(`${DIARY_HEADER}\n${digest.text}`);
+    } else {
+      diaryEntries = [];
     }
   } catch (e) { log(`[notes] 日记取不到（dir=${dir}）：${e?.message ?? e}`); }
 
-  // 2) 记忆索引（两个块，都由 core 一处生成）：
+  // 2) [localpatch:day-digest] 今天的消息：写日记的参照（只给 qq-owner / dsh，且今天日记还没写）。
+  //    为什么放日记后面：她先看到前两天的日记，再看到今天发生了什么——写的时候知道「哪句是今天的」。
+  //    读文件失败要留痕（#168），文件不存在算「本来就没有」（静默）。
+  if (rule.dayDigest && diaryEntries) {
+    const today = dayKeyOf(now);
+    const writtenToday = diaryEntries.some((e) => e && e.day === today);
+    if (!writtenToday) {
+      try {
+        const stateDirStr = String(stateDir ?? '');
+        if (!stateDirStr) log('[notes] 今天的消息：没有 stateDir，私聊/群聊摘要跳过');
+        const socialFile = stateDirStr ? path.join(stateDirStr, 'social-v2.json') : '';
+        let social = null;
+        if (socialFile && fs.existsSync(socialFile)) {
+          try { social = JSON.parse(fs.readFileSync(socialFile, 'utf8')); }
+          catch (e) { log(`[notes] 今天的消息：social-v2 读不了（${socialFile}）：${e?.message ?? e}`); }
+        }
+        const biliFile = path.join(path.dirname(dir), 'bili', 'whale-log.jsonl');
+        let biliLog = [];
+        if (fs.existsSync(biliFile)) {
+          try {
+            let bad = 0;
+            biliLog = fs.readFileSync(biliFile, 'utf8').split('\n').filter((l) => l.trim()).map((l) => {
+              try { return JSON.parse(l); } catch { bad += 1; return null; }
+            }).filter(Boolean);
+            if (bad) log(`[notes] 今天的消息：B站流水有 ${bad} 行坏了（${biliFile}）`);
+          } catch (e) { log(`[notes] 今天的消息：B站流水读不了（${biliFile}）：${e?.message ?? e}`); }
+        }
+        const digest = renderDayDigest({ social, biliLog, day: today, now });
+        if (digest?.text) blocks.push(digest.text);
+      } catch (e) { log(`[notes] 今天的消息拼装失败（dir=${dir}）：${e?.message ?? e}`); }
+    }
+  }
+
+  // 3) 记忆索引（两个块，都由 core 一处生成）：
   //    【我整理过的】她的稿子标题 / 【这几件还记得】原文钩子。
   //    [2026-12-11 全局统一] 以前整理稿只有 DSH 会话看得见、钩子只有 QQ 看得见，
   //    两边各写一套口径和抬头——同一个需求要改两处（用户原话：「要不每个都得改」）。
@@ -165,9 +207,9 @@ function sessionIdOf(context) {
 /**
  * 挂全局段。返回 dispose（插件卸载时调）。
  * @param {any} ctx DSH 插件上下文
- * @param {{enabled?: boolean, log?: (m: string) => void, getReviewConfig?: () => object, memoryDir?: (() => string)|string}} opts
+ * @param {{enabled?: boolean, log?: (m: string) => void, getReviewConfig?: () => object, memoryDir?: (() => string)|string, stateDir?: string}} opts
  */
-export function registerNotes(ctx, { enabled = true, log = () => {}, getReviewConfig, memoryDir, sceneFile } = {}) {
+export function registerNotes(ctx, { enabled = true, log = () => {}, getReviewConfig, memoryDir, sceneFile, stateDir = '' } = {}) {
   if (!enabled) {
     log('[notes] 关闭');
     return () => {};
@@ -195,6 +237,7 @@ export function registerNotes(ctx, { enabled = true, log = () => {}, getReviewCo
         scene: readPromptScene(sessionIdOf(context), sceneFile ? { file: sceneFile } : {}),
         now: Date.now(),
         log: warnOnce,
+        stateDir: typeof stateDir === 'function' ? stateDir() : stateDir,
       }),
     });
     log('[notes] 已挂全局段：最近两天的日记 + 记忆索引（两个块，按场景只开关不重写）');

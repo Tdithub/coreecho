@@ -203,32 +203,98 @@ export function groupDiaryByDay(entries = []) {
     });
 }
 
+/** 句读：长段落被截时尽量切在句末，别断在词中间。 */
+const SENTENCE_END = /^[\s\S]*[。！？!?…；;]/;
+
+/**
+ * [localpatch:diary-digest-fit] 把一天的日记压进预算：先按段落整段收，放不下的那一段再按句读收。
+ *
+ * 为什么改（2026-12-18 用户拍板「截断别按 240 字硬切（按段落收，或者长文至少保住它写的是哪件事）」）：
+ *   旧版对整天做 240 字硬切——12-16 那篇四段里第四段被从中间切掉，读起来像没写完；
+ *   12-15 那种 12 段长文更惨，只留得下开头几段却没有任何省略提示。按段落收，至少能保住「它写的是哪件事」。
+ * @param {string} text 整天正文（段间空行）
+ * @param {number} budget 这一天最多占多少字（含省略号）
+ * @returns {string}
+ */
+export function fitDiaryDayText(text, budget = 240) {
+  const limit = Math.max(12, Math.floor(Number(budget) || 240));
+  const clean = String(text ?? '').replace(/\r\n/g, '\n').trim();
+  if (!clean) return '';
+  if (clean.length <= limit) return clean;
+  const paras = clean.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  const cap = limit - 1; // 末尾留一个「…」
+  let out = '';
+  for (const p of paras) {
+    if (out && out.length + 2 + p.length > cap) break;
+    if (!out && p.length > cap) {
+      // 第一段就超预算：按句读收；最后一句离得太远（不到一半）就不硬切在它后面，直接硬切
+      const head = p.slice(0, cap);
+      const m = head.match(SENTENCE_END);
+      const keep = m && m[0].length >= Math.floor(cap * 0.5) ? m[0] : head;
+      out = keep.trimEnd();
+      break;
+    }
+    out = out ? `${out}\n\n${p}` : p;
+  }
+  return `${out}…`;
+}
+
 /**
  * 选注入用的日记：最近 N 天，按天给出，受字符预算。
  * 为什么只给最近几天：日记是「档案」，全文按需翻（read_diary / memory_find），
  * 每轮塞整本会挤掉最近上下文——这正是注入体积的老问题。
+ *
+ * [localpatch:diary-digest-fit] 预算按需分配（water-fill），不再按天数硬平分：
+ *   旧版先到先得 → 长的一天吃光预算、短的一天整段消失（12-17 实机踩到过）；
+ *   均分 → 装得下的日子也被截（12-16 270 字 + 12-17 209 字共 500，520 预算里 12-16 却只拿到 249 被截）。
+ *   现在先扣抬头和换行：两天总需求装得下就都整篇给；装不下才从短的那天起按需分（短的先拿满，余下给长的），
+ *   每天至少 20 字，连下限都凑不齐时丢最旧的那天（跟「最近 N 天」一个方向）。
  * @returns {{ text: string, days: string[], chars: number, omitted: number }}
  */
 export function renderDiaryDigest(entries = [], { days = 2, maxChars = 800, now = Date.now() } = {}) {
   const want = Math.max(1, Math.floor(Number(days) || 2));
   const limit = Math.max(80, Math.floor(Number(maxChars) || 800));
+  const MIN_PER_DAY = 20;
   const all = groupDiaryByDay(entries);
-  const picked = all.slice(-want);
+  let picked = all.slice(-want);
   if (!picked.length) return { text: '', days: [], chars: 0, omitted: 0 };
-  const blocks = [];
-  let used = 0;
-  for (const d of [...picked].reverse()) { // 新的在前
-    const head = `${d.day}`;
-    const body = d.text.length > 240 ? `${d.text.slice(0, 239)}…` : d.text;
-    const line = `【${head}】${body}`;
-    if (used + line.length + 1 > limit) break;
-    blocks.push(line);
-    used += line.length + 1;
+  const overheadOf = (list) => list.reduce((n, d) => n + `【${d.day}】`.length, 0) + Math.max(0, list.length - 1);
+  while (picked.length > 1 && limit - overheadOf(picked) < picked.length * MIN_PER_DAY) {
+    picked = picked.slice(1); // 预算实在不够：先保新的那一天
   }
+  const overhead = overheadOf(picked);
+  const available = Math.max(picked.length * MIN_PER_DAY, limit - overhead);
+  const needs = picked.map((d) => d.text.length);
+  let budgets;
+  if (picked.length === 1) {
+    budgets = [Math.max(MIN_PER_DAY, available)];
+  } else if (needs.reduce((a, b) => a + b, 0) <= available) {
+    budgets = needs; // 总需求装得下：一天都不截
+  } else {
+    // 水满：短的先拿满，剩下的均分给长的（每次只按「剩余预算 ÷ 剩余天数」封顶）
+    budgets = new Array(picked.length).fill(0);
+    const order = picked.map((d, i) => [d.text.length, i]).sort((a, b) => a[0] - b[0]);
+    let remaining = available;
+    let left = picked.length;
+    for (const [need, idx] of order) {
+      const fair = Math.floor(remaining / left);
+      const take = Math.min(need, fair);
+      budgets[idx] = take;
+      remaining -= take;
+      left--;
+    }
+  }
+  const blocks = [];
+  for (let i = picked.length - 1; i >= 0; i--) { // 新的在前
+    const d = picked[i];
+    const body = fitDiaryDayText(d.text, budgets[i]);
+    if (body) blocks.push(`【${d.day}】${body}`);
+  }
+  const text = blocks.join('\n');
   return {
-    text: blocks.join('\n'),
+    text,
     days: picked.map((d) => d.day),
-    chars: used,
+    chars: text.length,
     omitted: Math.max(0, all.length - picked.length),
   };
 }

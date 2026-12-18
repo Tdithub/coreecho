@@ -6,7 +6,9 @@
 
 | 日期 | 案例 | 一句话 | 版本 |
 | --- | --- | --- | --- |
-| 2026-12-12 | [改 plugins 到底要不要重启宿主](2026-12-12-host-restart-criterion.md) | 同一笔提交三个窗口给出三种结论。反例：只看 `plugins/` 得非 rev 0 行 → 「不用重启宿主」是错的，插件在宿主里 `import '../../../core/index.js?rev=…'`（`plugins/coreecho/lib/memory-card.js:32/33/35/36`），core/src 改动顺 import 进宿主。判据：基线取宿主启动前那笔，三目录合一数非 rev 行；今天实数 0/83/28 | 未发布 |
+| 2026-12-18 | [日记注入：按段落截、两天都装得下、写之前能看到当天消息](2026-12-18-diary-digest-fit.md) | 12-17 日记抄了 12-16 的旧句子；旧版 240 字硬切把 12-16 从段落中间切开、12-15 长文只剩开头；公共额度 420 装不下两天（要 505）；写日记时没有当天消息参照。改为按段落收（`fitDiaryDayText`）+ 先看总需求再水满（520 下 270+209 两天整篇）+ 新增 `core/day-digest.js` 给 qq-owner/dsh 注入【今天的消息】（私聊 + 群聊摘要 + B站流水），今天日记已写则不注入 | 未发布 |
+| 2026-12-12 | [情绪五件：谁算谁的](2026-12-12-emotion-ownership.md) | 只画表：句子/心境/预测/人/记忆块各归 affect、mood-valence、predict-affect、liking、滋味。五个模块没改，注入没动 | 未发布 |
+| 2026-12-12 | [改 plugins 到底要不要重启宿主](2026-12-12-host-restart-criterion.md) | 只看 `plugins/` 得非 rev 0 → 「不用重启」是错的：插件在宿主里 import `core/index.js`。判据三目录合一，且必须 `--ignore-cr-at-eol -a --text`（否则 `src/bridge.js` 被当成整文件新增，16:02 裸 diff 假性 16721 行）。同基线实数 0/98/67 | 未发布 |
 | 2026-12-12 | [守卫留痕在卡旁边，不在 state/](2026-12-12-guard-ledger-path.md) | `core/memory-card.js:6033` 注释写 `state/memory-card-guard.jsonl`，`:6067` 实际写在 `path.dirname(paths.json)` 即 `<角色>/memory/` 下。更要紧的是语义：文件不存在 ≠ 没生效，只等于没撞上「盘新我更少」的窗口；验触发跑 `test-stale-card-write-guard.mjs`（5 passed） | 未发布 |
 | 2026-12-12 | [旧快照不许覆盖新卡（2026-12-12）](2026-12-12-stale-card-write-guard.md) | 两次「1518→746 / 1490→852 条」没有报错也没有日志。整份覆盖写里，一个几小时前的旧快照写回等于按旧快照删。落盘前加 `guardStaleCardWrite`：盘上更新**且**内存条目更少 → 拦，一个文件都不写，留一行 `memory-card-guard.jsonl` 证据；不合并是因为并错会把删掉的垃圾复活 | 未发布 |
 | 2026-12-12 | [设计稿统合：三把钥匙写进架构（2026-12-12）](2026-12-12-architecture-consolidated.md) | CORE-CENTRIC-ARCHITECTURE 新增 §1.7：三把钥匙、两层检索、认知闭环、记忆密度、两个触发点、观测拍板；登记表补钩子/私密组，关系档位从待办改成已收口 | 未发布 |

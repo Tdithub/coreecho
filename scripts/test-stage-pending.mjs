@@ -256,6 +256,13 @@ t('归一：保留 id/gist/to，daysLeft 反推去重键', () => {
   assert(Number(out[0].pendingSince) > 0, '去重键必须非零');
   assert(out[1].pendingSince > out[0].pendingSince, '剩余天数多的排后（键更大）');
 });
+t('core 给了真实挂起时刻就用它，不拿剩余天数反推', () => {
+  const now = Date.UTC(2026, 11, 8);
+  const at = now - 5 * 3600_000;
+  const out = proposalsFromQuery({ items: [{ id: 'a', gist: '猫', to: 'quantum', daysLeft: 2, pendingSince: at }] }, { now });
+  eq(out[0].pendingSince, at, '真实时刻原样保留');
+  eq(out[0].enteredAt, at, '攒批闸用 enteredAt 算静默');
+});
 t('同一条提议在同一天算出的键稳定（不会反复问）', () => {
   const now = Date.UTC(2026, 11, 8);
   const a = proposalsFromQuery({ items: [{ id: 'a', daysLeft: 2 }] }, { now });

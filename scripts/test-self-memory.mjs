@@ -112,6 +112,73 @@ test('注入只给最近 N 天且受预算：新的在前，超出记 omitted', 
   assert.equal(m.renderDiaryDigest([]).text, '');
 });
 
+// ── [localpatch:diary-digest-fit] 截断按段落收、按天均分（用户 2026-12-18 拍板） ──
+test('截断按段落收：整段留，放不下的那一段整段丢；第一段就超预算才按句读收', async () => {
+  const m = await import('../src/self-memory.js');
+  const paras = ['第一段说晚饭。', '第二段说句号。', '第三段说白天。', '第四段说先记着。'];
+  const text = paras.join('\n\n');
+  const cut = m.fitDiaryDayText(text, 30);
+  assert.ok(cut.endsWith('…'), '被截的那天带省略号');
+  assert.ok(cut.length <= 30, `预算内（${cut.length}）`);
+  assert.ok(cut.includes('第一段说晚饭。') && cut.includes('第三段说白天。'), '前面整段保留');
+  assert.equal(cut.includes('第四段说先记着。'), false, '放不下的整段不进来（不再从中间切开）');
+  // 第一段就超预算：按句读收，收在句末
+  const one = '今天他问我要不要一起吃饭，我说好。然后他又问我想吃什么，我说都行。最后他点了外卖。';
+  const fit = m.fitDiaryDayText(one, 20);
+  assert.ok(fit.length <= 20 && fit.endsWith('…'));
+  assert.ok(fit.includes('我说好。'), '切在句末，不切在词中间');
+  assert.ok(!fit.includes('然后'), '句末之后的没带进来');
+  // 装得下就原样
+  assert.equal(m.fitDiaryDayText('短。', 40), '短。');
+  // 第一段超预算且没有句读 → 硬切（不无限吞）
+  const hard = m.fitDiaryDayText('啊'.repeat(100), 30);
+  assert.equal(hard.length, 30);
+  assert.ok(hard.endsWith('…'));
+});
+
+test('按天均分预算：两天里长的那天不再把短的那天挤掉', async () => {
+  const m = await import('../src/self-memory.js');
+  const entries = [
+    { at: '2026-12-16T21:00:00+08:00', text: '甲'.repeat(450) + '。' },
+    { at: '2026-12-17T21:00:00+08:00', text: '乙'.repeat(200) + '。' },
+  ];
+  const r = m.renderDiaryDigest(entries, { days: 2, maxChars: 520 });
+  assert.ok(r.chars <= 520, `预算内（${r.chars}）`);
+  assert.match(r.text, /【2026-12-16】/, '长的那天在');
+  assert.match(r.text, /【2026-12-17】/, '短的那天也在');
+  assert.ok(r.text.indexOf('2026-12-17') < r.text.indexOf('2026-12-16'), '新的在前');
+});
+
+test('预算按需分（water-fill）：520 装得下 270+209 时两天都整篇，不再被均分截掉', async () => {
+  const m = await import('../src/self-memory.js');
+  const day17 = '今晚他报了虾、鸡、菜。我说算正经饭，就收了。\n\n真正还挂着的是句号。' + '乙'.repeat(160) + '。';
+  const day16 = '今天晚饭是他煲的。\n\n白天他问我无聊不。' + '甲'.repeat(180) + '。\n\n好奇的就这一件。';
+  const entries = [
+    { at: '2026-12-16T22:00:00+08:00', text: day16 },
+    { at: '2026-12-17T22:00:00+08:00', text: day17 },
+  ];
+  const r = m.renderDiaryDigest(entries, { days: 2, maxChars: 520 });
+  assert.ok(r.chars <= 520, `预算内（${r.chars}）`);
+  assert.ok(!r.text.includes('…'), '总需求装得下：两天都不截');
+  assert.ok(r.text.includes(day16) && r.text.includes(day17), '两天正文都在');
+});
+
+test('水满：短的先拿满，余下给长的；总长仍守住预算', async () => {
+  const m = await import('../src/self-memory.js');
+  const longDay = '长'.repeat(300) + '。\n\n' + '长'.repeat(300) + '。\n\n' + '长'.repeat(200) + '。';
+  const shortDay = '今晚他报了虾、鸡、菜。我说算正经饭，就收了。\n\n' + '乙'.repeat(150) + '。';
+  const entries = [
+    { at: '2026-12-15T22:00:00+08:00', text: longDay },
+    { at: '2026-12-17T22:00:00+08:00', text: shortDay },
+  ];
+  const r = m.renderDiaryDigest(entries, { days: 2, maxChars: 520 });
+  assert.ok(r.chars <= 520, `预算内（${r.chars}）`);
+  assert.ok(r.text.includes(shortDay), '短的那天整篇保留（209 ≤ 249 的均分份额也不该被截）');
+  assert.match(r.text, /【2026-12-15】/, '长的那天也在');
+  assert.ok(r.text.includes('…'), '长的那天按段落截并带省略号');
+  assert.ok(r.text.indexOf('2026-12-17') < r.text.indexOf('2026-12-15'), '新的在前');
+});
+
 // ── [localpatch:diary-cue] 日记一天一篇：昨天没写才提示，一天只提一次 ──
 test('跨天提示：昨天没写 → 提示补写；写了就不提；同一天只提一次', async () => {
   const m = await import('../src/self-memory.js');
