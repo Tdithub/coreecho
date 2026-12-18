@@ -17,6 +17,38 @@
 
 ## 待发布
 
+## 待办 2026-12-18 · 会话整理提示：读页函数挪到模块作用域，收尾提醒不再抛 ReferenceError（rev 20261218-v39）
+
+- 来源：验收看板第 11 张快照复核发现 #12「会话整理提示」不是等样本，而是被 bug 挡住：`state/bridge.log`
+  每次收尾都是 `[review-cue] 跳过：readReviewPagesForHooks is not defined`（12-17 08:31:56 起），
+  → 收尾提醒 `st.reviewCueLine` 从没挂上，`[review]` 全 0。这是 PITFALLS #177（diary-cue）和 2ae1907（cfg）同一个坑第三次复发。
+- 改了什么：
+  1. `src/bridge.js`：把 `readReviewPagesForHooks()`（`activeMemoryPaths().dir` 下 `review-pages.json` 原始页，
+     `readJsonSafe` 读取）从 `main()` 内（旧 :12449）挪到模块作用域（`readReviewPagesForDigest()` 之后，
+     `:541`，加 `[localpatch:review-cue-scope]` 注释），删掉 `main()` 里旧定义，原位留一行指向注释。
+     `armReviewCueV2`（模块级，`:596`）现在调得着；全文件只有 1 处定义，在 arm 之前、`main()`（`:2524` 起）之外。
+     不复用 `readReviewPagesForDigest`：那个按 USERPROFILE 解析角色根，给测试/子进程的 diary-cue 用；
+     review-cue 走 `activeMemoryPaths().dir`（当前角色），口径不同。
+  2. `scripts/test-memory-cues.mjs`：「接线：收尾那一刻 arm，且提示只摆一次」补三条源码断言——
+     armBody 必须调 `readReviewPagesForHooks()`；全文件 `function readReviewPagesForHooks(` 只许 1 处；定义必须在
+     arm 之前且在 `main()` 之外。
+- 测试：`node --check src\bridge.js` 通过；`node scripts/test-memory-cues.mjs` → 7/7（+3 条断言）；
+  `node scripts/test-audit.mjs` → 215/215 exit 0；`node scripts/test-core-rev-sync.mjs` 通过（rev `20261218-v39`）。
+- 注：桥接 12:05:20 控制台 `POST /api/restart` 退出，12:07:07 宿主 `autoStartBridge` 拉起新进程
+  `state/bridge.lock` = `58632`；启动日志正常（SnowLuma 已连）。实机「下一次真实收尾不再报错」待验证，
+  见 HANDOFF §2.1；#12 样本（她收到提醒后写一篇）还要等她的动作。
+- case：`docs/cases/2026-12-18-review-cue-reader-scope.md`；坑记 `docs/PITFALLS.md` #192。
+- 交接块：
+  - 改了哪些文件：`src/bridge.js`、`scripts/test-memory-cues.mjs`；rev `20261218-v39`（122 文件 419 处 + CORE_REV + 指纹 40 文件）；文档 `docs/cases/2026-12-18-review-cue-reader-scope.md`（新）、`docs/cases/README.md`、`docs/PITFALLS.md` #192、`docs/RELEASE-QUEUE.md`、`docs/HANDOFF.md`、`docs/guides/SESSION-HANDOFF-PROMPT.md`、`docs/cases/2026-12-12-acceptance-board.md`。
+  - 测过什么、结果如何：`node scripts/test-memory-cues.mjs` 7/7、`node scripts/test-audit.mjs` 215/215 exit 0、`node scripts/test-core-rev-sync.mjs` 通过；实机桥接重启后启动日志正常。
+  - 建议 patch 还是 minor：**patch**（只修 bug：模块级收尾钩子调不到读页函数导致提醒一直没发；不改配置/接口/判据/数据，修复后行为回到 12-11 设计原意）。
+  - case 文档路径：`docs/cases/2026-12-18-review-cue-reader-scope.md`（含完整交接块）。
+  - 改动层级：实现层（`src/bridge.js` 函数作用域搬迁）+ 测试（源码断言）；接口不变，配置不变，数据不变。
+  - 完整逻辑与爆炸半径：见 case「完整逻辑」段——只在 `armReviewCueV2` 收尾时读 `memory/review-pages.json`，
+    修好后走 core 的 `sessionCloseReviewCue` 判据决定提示/不提示；不删数据、不碰密钥、不花钱。
+  - 失败路径：`review-pages.json` 缺失/坏 → `readReviewPagesForHooks` 内 try/catch 返回 `[]`，`lastReviewAt=0`，收尾照常；`sessionCloseReviewCue` 抛错仍被 `armReviewCueV2` catch 记「跳过」。
+  - 还有什么没验证：① 下一次真实收尾的 `[review-cue]` 日志（应为 `提示（…）` 或 `不提示（already-reviewed/…）`，不再 `is not defined`）；② #12 的真实样本（她看到提醒后写一篇新整理稿）还等她的动作。
+
 ## 待办 2026-12-18 · 当天消息摘要：长句按句末收 + 群名落盘跨重启（rev 20261218-v38）
 
 - 来源：上一批 `docs/HANDOFF.md` §2.3 的两个小缺口——私聊摘要死切 20/44 把「我非把嘴拧一块说。」切成半句；

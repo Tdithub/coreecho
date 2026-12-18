@@ -82,7 +82,10 @@
   - `node scripts/test-memory-cues.mjs` → 7/7 通过（+ 三条新断言）。
   - `node scripts/test-audit.mjs` → `Audit suite[core]: 215/215 scripts passed.`（exit 0）。
   - `node scripts/test-core-rev-sync.mjs` → 通过（rev `20261218-v39`，指纹一致）。
-- 实机：待桥接拉起后补（见下）。
+- 实机：12:05:20 控制台 `POST /api/restart` 退出旧进程 39312，12:07:07 宿主 `autoStartBridge`
+  拉起新进程（`state/bridge.lock` = `58632`）；启动日志正常（SnowLuma 已连、13 个收藏表情已同步），
+  12:07 后无 `not defined`/Error 行。**下一次真实收尾的 `[review-cue]` 行还没出现**（12:09 查
+  `state/bridge.log` 最后一条仍是 08:53:55 的旧报错），所以「提醒真的挂上」待下一次收尾确认。
 - 失败路径：`review-pages.json` 缺失/坏 → `readReviewPagesForHooks` 内 try/catch 返回 `[]`，
   `lastReviewAt=0`，不影响日志/收尾；`sessionCloseReviewCue` 若抛错仍被 `armReviewCueV2` 的 catch
   记成「跳过」——不过这次 catch 是最后一道网，函数作用域错误已有源码断言挡住。

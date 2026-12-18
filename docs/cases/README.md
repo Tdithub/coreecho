@@ -6,6 +6,7 @@
 
 | 日期 | 案例 | 一句话 | 版本 |
 | --- | --- | --- | --- |
+| 2026-12-18 | [会话整理提示：收尾提醒够不着读页函数](2026-12-18-review-cue-reader-scope.md) | `armReviewCueV2` 是模块级函数，却调了 `main()` 里的 `readReviewPagesForHooks`（旧 :12449），ReferenceError 被 catch 咽成「[review-cue] 跳过」；12-17 起每次收尾都报、`st.reviewCueLine` 从没挂上，看板 #12 因此不是等样本而是被 bug 挡住。把读页函数挪到模块作用域（`readReviewPagesForHooks` 挪到 :541，删 `main()` 旧定义），`test-memory-cues` 补三条源码断言（arm 必调它、全文件只 1 处定义、定义在 arm 之前且 main 之外） | 未发布（rev `20261218-v39`） |
 | 2026-12-18 | [当天消息摘要：长句按句末收 + 群名落盘跨重启](2026-12-18-day-digest-sentence-and-group-name.md) | 私聊单条死切 20/44 把「我非把嘴拧一块说。」切成半句 → 加 `clipBySentence` 按句末/逗号收、单条放宽到 24/48；群聊抬头只有群号，群名只在两个内存 Map、桥接重启就空 → 群名落进 `social-v2.json` 的 `groupName`（`rememberGroupName`，首次/改名才写，空名不覆盖），读取链退回落盘群名；顺手堵 `bump-rev.mjs` 把 `--help` 当 rev 的口子 | 未发布 |
 | 2026-12-18 | [日记注入：按段落截、两天都装得下、写之前能看到当天消息](2026-12-18-diary-digest-fit.md) | 12-17 日记抄了 12-16 的旧句子；旧版 240 字硬切把 12-16 从段落中间切开、12-15 长文只剩开头；公共额度 420 装不下两天（要 505）；写日记时没有当天消息参照。改为按段落收（`fitDiaryDayText`）+ 先看总需求再水满（520 下 270+209 两天整篇）+ 新增 `core/day-digest.js` 给 qq-owner/dsh 注入【今天的消息】（私聊 + 群聊摘要 + B站流水），今天日记已写则不注入 | 未发布 |
 | 2026-12-12 | [情绪五件：谁算谁的](2026-12-12-emotion-ownership.md) | 只画表：句子/心境/预测/人/记忆块各归 affect、mood-valence、predict-affect、liking、滋味。五个模块没改，注入没动 | 未发布 |

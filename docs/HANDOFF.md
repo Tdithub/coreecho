@@ -3,26 +3,28 @@
 > **什么时候读**：每次开工，读完 `ROADMAP.md` 顶部后读这一页（AGENTS §0 第 2 步）。
 > **什么时候写**：会话收尾时改「一眼看现在」和「上一次做到哪」两段（ROADMAP 第 17 行「一天一结」）。
 > 这里只记**当前状态和没验证的事**；为什么这么改、踩了什么坑在 `PITFALLS.md` / `docs/cases/`，别在这里复述。
+> **验收看板顺手同步（2026-12-18 用户定）**：任何改动/复核只要涉及 `docs/cases/2026-12-12-acceptance-board.md` 的项（或改变其状态/证据），收尾写文档时顺手补掉，不等下次快照。
 > 时间一律本地时间（Asia/Shanghai）。快照过期就重核，别把「我记得」当事实。
 
 ---
 
-## 0. 一眼看现在（快照：2026-12-18 11:50）
+## 0. 一眼看现在（快照：2026-12-18 12:10）
 
 | 项 | 现状 |
 | --- | --- |
-| 仓库 | `C:\Users\Muxi\coreecho`，分支 `main`，HEAD = `c88fce0`（11:19:38 已推，v38 已提交；以 `git log -1` 为准）。两侧都直推 main，开工先 `git fetch && git rebase origin/main` |
-| 运行态 | DSH 宿主（DSH NEXT.exe）10:18:38 重启；桥接 11:15:57 控制台重启后由 `autoStartBridge` 11:17:05 拉起（`state/bridge.lock` = `39312`，控制台 `127.0.0.1:3100`，rev `20261218-v38`） |
-| 代码版本 | rev **`20261218-v38`**（v38 批次：当天消息摘要句末收 + 群名落盘跨重启 + `warmGroupNames` 启动预热 + bump-rev 拒 `--` 参数，均未提交 → 本次已提交） |
+| 仓库 | `C:\Users\Muxi\coreecho`，分支 `main`，HEAD = `51606f8`（12:08 v39 代码提交；文档紧随其后，以 `git log -1` 为准）。两侧都直推 main，开工先 `git fetch && git rebase origin/main` |
+| 运行态 | DSH 宿主（DSH NEXT.exe）10:18:38 重启；桥接 12:05:20 控制台重启后由 `autoStartBridge` 12:07:07 拉起（`state/bridge.lock` = `58632`，控制台 `127.0.0.1:3100`，rev `20261218-v39`） |
+| 代码版本 | rev **`20261218-v39`**（v39 批次：`readReviewPagesForHooks` 从 `main()` 挪到模块作用域，修 `[review-cue]` ReferenceError；`armReviewCueV2` 收尾提醒恢复；含 `test-memory-cues` 三条源码断言。v38 的摘要句末收/群名落盘仍在） |
 | 配置 | 认知块**已开**：unified `memoryCard.cognition` = `{enabled:true, shadow:false}`（12-12 起通电，`[cognition]` 今天已有 8 条、`chars=138/179`）；`cognition-shadow.jsonl` 停在 12-07 08:33:36 是切到 fire 模式后不再写 shadow，不是关。桥接读仓库根 `config.json`（`consoleToken` 在里面）；`~/.dsh/coreecho/config.json`（junction → `~/.dsh/surfcore/config.json`，12-12 23:57:10，sha256 前 8 位 `1b2901c7`）是 unified 那份 |
-| 测试 | `node scripts/test-audit.mjs` → **215/215**；`test-day-digest` / `test-group-name-persist`（8 条）/ `test-core-rev-sync` 全过 |
-| 待发布 | `docs/RELEASE-QUEUE.md` 待发布区 3 节：**12-18**（日记水满 + 当天消息 + 群名落盘，交接块已补）、**12-15**（掉层攒批推，交接块已补）、**12-14**（sinkW 再校，纯笔记，先不改数）。发布会话从那里取，版本号只在发布会话定、发版前问用户 |
-| 最该顺手修的一件事 | `[review-cue] 跳过：readReviewPagesForHooks is not defined`（12-17 早上起，每次收尾都报；`src/bridge.js:587` 模块级 `armReviewCueV2` 调了 main() 内的 `readReviewPagesForHooks`（:12449））——它挡着看板 #12 会话整理提示。详见看板「第 11 张快照」 |
+| 测试 | `node scripts/test-audit.mjs` → **215/215**；`test-memory-cues` 7/7、`test-day-digest` / `test-group-name-persist`（8 条）/ `test-core-rev-sync` 全过 |
+| 待发布 | `docs/RELEASE-QUEUE.md` 待发布区 4 节：**12-18 v39**（review-cue 作用域修复，建议 patch，交接块已补）、**12-18 v38**（日记水满 + 当天消息 + 群名落盘，交接块已补）、**12-15**（掉层攒批推，交接块已补）、**12-14**（sinkW 再校，纯笔记，先不改数）。发布会话从那里取，版本号只在发布会话定、发版前问用户 |
+| 最该顺手看的一件事 | `[review-cue]` 修好后**等下一次真实收尾日志**确认（应为 `提示（…）` 或 `不提示（already-reviewed/…）`，不再是 `跳过：readReviewPagesForHooks is not defined`）；之后再看 #12 她的样本。下一个新发现是【昨天】行滞后一天（12-18 读到 12-16），见看板「第 11 张快照」与 12:10 补记 |
 
 ---
 
 ## 1. 上一次交接（2026-12-18 上午 / 中午）做到哪
 
+- **12-18 12:08 v39 修复（review-cue，已提交 `51606f8` + 文档）**：`[review-cue] 跳过：readReviewPagesForHooks is not defined` 根因是模块级 `armReviewCueV2`（`:596`）调了 `main()` 里的读页函数（旧 `:12449`），ReferenceError 被 catch 咽成「跳过」→ 收尾提醒 `st.reviewCueLine` 从 12-17 08:31 起从没挂上，看板 #12 不是等样本而是被 bug 挡住。修法：`readReviewPagesForHooks()` 挪到模块作用域（`readReviewPagesForDigest()` 之后，`:541`），删 `main()` 旧定义、原位留指向注释；`test-memory-cues` 补三条源码断言（armBody 必调它、全文件只 1 处定义、定义在 arm 之前且 `main()` 之外）。测试：`test-memory-cues` 7/7、`test-audit` 215/215 exit 0、`test-core-rev-sync` 过（`20261218-v39`）。桥接 12:05:20 `POST /api/restart` 退出旧进程 39312，12:07:07 宿主 `autoStartBridge` 拉起新 pid 58632，启动日志正常。case `docs/cases/2026-12-18-review-cue-reader-scope.md`，坑记 `docs/PITFALLS.md` #192。实机「下一次真实收尾不再报错」仍待验证；#12 的真实样本还要等她写。
 - **12-18 11:45 复核补记（只读 + 文档）**：验收看板 #7 认人第一梯队改判通过（`state/wake-notes.jsonl` 私聊 `reason=private` 33 条、钩子全是「土豆说 / 我说」）；#8/#12/#14/#15/#3/#4 复核结论不变，证据写进 `docs/cases/2026-12-12-acceptance-board.md`「### 12-18 复核」。HANDOFF §2.2 与 `SESSION-HANDOFF-PROMPT.md` 里「#7 缺日常私聊样本」已一并改掉。未改代码、未重启。
 - **12-18 11:50 第 11 张快照（12-18 11:20–11:48 窗）**：`[cognition]` 今天 8 条 `chars=138/179`（**认知块 12-12 起就开着**，HANDOFF/SESSION 之前写「仍关、等用户拍板」是误写，已改）；`[prompt] total=16433/20000 persona=28.6%`、`[rest]` 全 immediate、`[anchors] l19/c16 ch1093 om384`、`[stage] ready=0 head=1.52/1.6`、`skippedLowInfo=196`。**新发现 #12 真根因**：`[review-cue]` 每次收尾抛 `readReviewPagesForHooks is not defined`（`src/bridge.js:587` 模块级 `armReviewCueV2` 调了 main() 内的 :12449；12-17 08:31 起），→ #12 改判「被 bug 挡住」，收尾提醒从没挂上。另发现【昨天】行滞后一天（12-18 读到的 latest daily 是 12-16）。看板 §一 #12 行 / 一句话 / §六「第 11 张快照」已补。
 
@@ -46,6 +48,7 @@
 
 ### 2.1 等下一次唤醒 / 第 11 张快照（谁先到谁看，不用专门跑）
 
+- **下一次真实收尾的 `[review-cue]` 日志**（v39 修好后第一条）：查 `state/bridge.log` 的 `[review-cue]`，应为 `提示（…）` 或 `不提示（already-reviewed/…）`，不再是 `跳过：readReviewPagesForHooks is not defined`。这条过了，#12 才算「提醒真的挂上了」，还差她写一篇新整理稿。
 - **DSH 原生会话里的【今天的消息】**：宿主 10:18:38 已重启，但重启后还没有 DSH 回合跑过提示词。下一次 DSH 会话（或今晚 21:30 叫醒）看提示词里有没有 `【今天的消息 · 2026-12-18】`（`NOTES_SCENE_RULES.DSH.dayDigest` 已开）。实机 `debug/prompt` 走的是桥接自己拼的提示词，只能证明 QQ 侧。
 - **今晚 22:40 写日记**：今天日记还没写时她应能看到【今天的消息】+ 两天整篇（600/520 水满）；写完该块不再注入（`writtenToday`）。看今晚写出来的日记是不是不再抄 12-17 的旧账。
 - **第 11 张快照（12-18 22:45 拍）**：重点看 `[cognition] chars` 与 `reason` 分布（已开，今天 8 条 138/179）、`[prompt] total ≤20000 / persona ≤6000`（11:17 是 `16433/20000`、`28.6%`）、`[rest] verdict=immediate`、`[anchors] lines/content≤16/chars`、`[stage] ready` 走势、`skippedLowInfo`。
@@ -58,7 +61,7 @@
 - **有结论 10 项**：#1 认知块通电（已开，12-12 起；12-18 上午 `[cognition]` 8 条 `chars=138/179`）、#2 低信息闸（`skippedLowInfo` 在涨）、#5 预算、#6 收尾、#7 认人第一梯队（12-18 复核：`wake-notes.jsonl` 私聊 `reason=private` 33 条，钩子全是「土豆说 / 我说」，日常私聊原文已补齐）、#9/#10 提示词形态、#11 工具注册、#13 日记叫醒、#18 情绪五件表。
 - **形态过、等实机**：#8 私密组（PC 修了「私密组在主人语境下永不出现」的 bug 后形态已对，等回复；12-18 复核注入流水 12-15 起私聊 `privateGroup=8` 195 条、群 0 条）。
 - **只观察**：#3 `[stage] ready` 走势（一周后拍板 longMinW；12-18 最新 `ready=0 head=1.52/1.6`，staging 526 条里 W<0.8 已有 1 条待确认）、#4 密度 `[anchors]`（content 仍顶 16）。
-- **等样本**：#14 working memory `pendingThoughts` 进注入（唯一一条 12-12 已过期，`pruned`）、#15 anchor-retire 退后/复活（1 篇始终 active）；**#12 会话整理「还剩点什么」不是缺样本，是被 bug 挡住**：`[review-cue] 跳过：readReviewPagesForHooks is not defined`，12-17 早上起每次收尾都报（`src/bridge.js:587` 模块级 `armReviewCueV2` 调了 main() 里的 `readReviewPagesForHooks`（:12449）），所以收尾提醒一直没发出去；`[review]` 全 0。
+- **等样本**：#14 working memory `pendingThoughts` 进注入（唯一一条 12-12 已过期，`pruned`）、#15 anchor-retire 退后/复活（1 篇始终 active）；**#12 会话整理**：12-17 早上起收尾提醒被 `[review-cue] 跳过：readReviewPagesForHooks is not defined` 挡住（模块级 `armReviewCueV2` 调了 `main()` 里的读页函数），**12-18 12:08 rev `20261218-v39` 已修**（函数挪到模块作用域，`test-memory-cues` 7/7）；现改为「bug 已修、等下一次真实收尾日志与她的样本」，`[review]` 修前全 0，未提前判通过。
 - **新增工作（不是验收）**：#16 agent-loop 侧认知注入、#17 `reviseReviewPage`（她能改整理稿）、#19 统一 `InjectionContext`。
 - 12-18 复核细节与证据见 `docs/cases/2026-12-12-acceptance-board.md`「### 12-18 复核」。
 
