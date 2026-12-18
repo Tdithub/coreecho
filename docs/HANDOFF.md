@@ -7,21 +7,23 @@
 
 ---
 
-## 0. 一眼看现在（快照：2026-12-18 11:20）
+## 0. 一眼看现在（快照：2026-12-18 11:45）
 
 | 项 | 现状 |
 | --- | --- |
 | 仓库 | `C:\Users\Muxi\coreecho`，分支 `main`，HEAD 待提交（以 `git log -1` 为准；上一提交 `f0abe3b`）。两侧都直推 main，开工先 `git fetch && git rebase origin/main` |
 | 运行态 | DSH 宿主（DSH NEXT.exe）10:18:38 重启；桥接 11:15:57 控制台重启后由 `autoStartBridge` 11:17:05 拉起（`state/bridge.lock` = `39312`，控制台 `127.0.0.1:3100`，rev `20261218-v38`） |
 | 代码版本 | rev **`20261218-v38`**（v38 批次：当天消息摘要句末收 + 群名落盘跨重启 + `warmGroupNames` 启动预热 + bump-rev 拒 `--` 参数，均未提交 → 本次已提交） |
-| 配置 | `cognition.enabled` 仍**关**（`cognition-shadow.jsonl` 最后一条 12-07 08:33:36；`core-shadow.jsonl`、`scene-gate-shadow.jsonl` 今天仍在写）。桥接读仓库根 `config.json`（`consoleToken` 在里面）；`~/.dsh/coreecho/config.json`（junction → `~/.dsh/surfcore/config.json`，12-12 23:57:10，sha256 前 8 位 `1b2901c7`）是 unified 那份 |
+| 配置 | 认知块**已开**：unified `memoryCard.cognition` = `{enabled:true, shadow:false}`（12-12 起通电，`[cognition]` 今天已有 8 条、`chars=138/179`）；`cognition-shadow.jsonl` 停在 12-07 08:33:36 是切到 fire 模式后不再写 shadow，不是关。桥接读仓库根 `config.json`（`consoleToken` 在里面）；`~/.dsh/coreecho/config.json`（junction → `~/.dsh/surfcore/config.json`，12-12 23:57:10，sha256 前 8 位 `1b2901c7`）是 unified 那份 |
 | 测试 | `node scripts/test-audit.mjs` → **215/215**；`test-day-digest` / `test-group-name-persist`（8 条）/ `test-core-rev-sync` 全过 |
 | 待发布 | `docs/RELEASE-QUEUE.md` 待发布区 3 节：**12-18**（日记水满 + 当天消息 + 群名落盘，交接块已补）、**12-15**（掉层攒批推，交接块已补）、**12-14**（sinkW 再校，纯笔记，先不改数）。发布会话从那里取，版本号只在发布会话定、发版前问用户 |
-| 最该等的一件事 | 用户拍板开认知块（看板 #1）：`cognition.enabled=true` + `shadow:false`，再看 `[cognition] chars>0` 与提示词【认知】块 |
+| 最该顺手修的一件事 | `[review-cue] 跳过：readReviewPagesForHooks is not defined`（12-17 早上起，每次收尾都报；`src/bridge.js:587` 模块级 `armReviewCueV2` 调了 main() 内的 `readReviewPagesForHooks`（:12449））——它挡着看板 #12 会话整理提示。详见看板「第 11 张复核」 |
 
 ---
 
 ## 1. 上一次交接（2026-12-18 上午 / 中午）做到哪
+
+- **12-18 11:45 复核补记（只读 + 文档）**：验收看板 #7 认人第一梯队改判通过（`state/wake-notes.jsonl` 私聊 `reason=private` 33 条、钩子全是「土豆说 / 我说」）；#8/#12/#14/#15/#3/#4 复核结论不变，证据写进 `docs/cases/2026-12-12-acceptance-board.md`「### 12-18 复核」。HANDOFF §2.2 与 `SESSION-HANDOFF-PROMPT.md` 里「#7 缺日常私聊样本」已一并改掉。未改代码、未重启。
 
 - **v38 批次（已提交、已测、桥接已重启实机验证）**：
   1. 当天消息摘要按句末收（`core/day-digest.js` 新增 `clipBySentence`，私聊单条 20/44 → 24/48，放不下只列他的话走 48→12 四级退路，不再从词中间截断）——实机 `debug/prompt` 已验证「…我非把嘴拧一块说。」完整。
@@ -45,18 +47,19 @@
 
 - **DSH 原生会话里的【今天的消息】**：宿主 10:18:38 已重启，但重启后还没有 DSH 回合跑过提示词。下一次 DSH 会话（或今晚 21:30 叫醒）看提示词里有没有 `【今天的消息 · 2026-12-18】`（`NOTES_SCENE_RULES.DSH.dayDigest` 已开）。实机 `debug/prompt` 走的是桥接自己拼的提示词，只能证明 QQ 侧。
 - **今晚 22:40 写日记**：今天日记还没写时她应能看到【今天的消息】+ 两天整篇（600/520 水满）；写完该块不再注入（`writtenToday`）。看今晚写出来的日记是不是不再抄 12-17 的旧账。
-- **第 11 张快照（12-18 22:45 拍）**：重点看 `[cognition] chars>0`（若用户开了认知块）、`[prompt] total ≤12000 / persona ≤3000`、`[rest] verdict=immediate`、`[anchors] lines/content≤16/chars`、`[stage] ready` 走势、`skippedLowInfo`。
+- **第 11 张快照（12-18 22:45 拍）**：重点看 `[cognition] chars` 与 `reason` 分布（已开，今天 8 条 138/179）、`[prompt] total ≤20000 / persona ≤6000`（11:17 是 `16433/20000`、`28.6%`）、`[rest] verdict=immediate`、`[anchors] lines/content≤16/chars`、`[stage] ready` 走势、`skippedLowInfo`。
 - **`bridge.log` 轮转丢行**：`state/bridge.log` 现在约 2 小时轮转一次、只留 `.1`（12-18 就轮了 04:45、06:53 两次），快照窗口里 cognition/core/rest/prompt 四行常被轮掉。下一张若还「复核不了」，观察工具要改：`[stage]`/`[anchors]` 本来就在 `plugin.log`，可让采样点改读那边，或加一个只追加的采样文件。这是观察问题，不是功能问题。
 - **12-15 那种 851 字长文水满**：只有单测；真实提示词里目前只有 12-16+12-17 两天（均整篇）。
 - **B 站流水**：`whale-log.jsonl` 最后一条 11-18，实机只有「B站：今天没有流水」；有数据时的显示只有单测。
 
 ### 2.2 验收看板（`docs/cases/2026-12-12-acceptance-board.md` §一，19 项）现状
 
-- **有结论 9 项**：#1 认知块通电（等用户拍板开）、#2 低信息闸（`skippedLowInfo` 在涨）、#5 预算、#6 收尾、#9/#10 提示词形态、#11 工具注册、#13 日记叫醒、#18 情绪五件表。
-- **形态过、等实机**：#8 私密组（PC 修了「私密组在主人语境下永不出现」的 bug 后形态已对，等回复）、#7 认人第一梯队（缺日常私聊样本）。
-- **只观察**：#3 `[stage] ready` 走势（一周后拍板 longMinW）、#4 密度 `[anchors]`。
-- **等样本**：#12 会话整理「还剩点什么」、#14 working memory `pendingThoughts` 进注入、#15 anchor-retire 退后/复活。
+- **有结论 10 项**：#1 认知块通电（已开，12-12 起；12-18 上午 `[cognition]` 8 条 `chars=138/179`）、#2 低信息闸（`skippedLowInfo` 在涨）、#5 预算、#6 收尾、#7 认人第一梯队（12-18 复核：`wake-notes.jsonl` 私聊 `reason=private` 33 条，钩子全是「土豆说 / 我说」，日常私聊原文已补齐）、#9/#10 提示词形态、#11 工具注册、#13 日记叫醒、#18 情绪五件表。
+- **形态过、等实机**：#8 私密组（PC 修了「私密组在主人语境下永不出现」的 bug 后形态已对，等回复；12-18 复核注入流水 12-15 起私聊 `privateGroup=8` 195 条、群 0 条）。
+- **只观察**：#3 `[stage] ready` 走势（一周后拍板 longMinW；12-18 最新 `ready=0 head=1.52/1.6`，staging 526 条里 W<0.8 已有 1 条待确认）、#4 密度 `[anchors]`（content 仍顶 16）。
+- **等样本**：#14 working memory `pendingThoughts` 进注入（唯一一条 12-12 已过期，`pruned`）、#15 anchor-retire 退后/复活（1 篇始终 active）；**#12 会话整理「还剩点什么」不是缺样本，是被 bug 挡住**：`[review-cue] 跳过：readReviewPagesForHooks is not defined`，12-17 早上起每次收尾都报（`src/bridge.js:587` 模块级 `armReviewCueV2` 调了 main() 里的 `readReviewPagesForHooks`（:12449）），所以收尾提醒一直没发出去；`[review]` 全 0。
 - **新增工作（不是验收）**：#16 agent-loop 侧认知注入、#17 `reviseReviewPage`（她能改整理稿）、#19 统一 `InjectionContext`。
+- 12-18 复核细节与证据见 `docs/cases/2026-12-12-acceptance-board.md`「### 12-18 复核」。
 
 ### 2.3 小缺口 / 下一小步（不挡写日记）
 

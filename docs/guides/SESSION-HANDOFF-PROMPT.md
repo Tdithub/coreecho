@@ -40,10 +40,10 @@
   不确定归属的改动**不要提交、不要覆盖**，先问我
 
 【已知待办（按优先级，动手前先跟我确认选哪个）】
-1. 【等用户拍板】认知块通电（看板 #1）：cognition.enabled=true + shadow:false，
-   再看 [cognition] chars>0 与提示词【认知】块
-2. 【等实机】#8 私密组（PC 刚修「私密组在主人语境下永不出现」）、#7 认人第一梯队（缺日常私聊样本）、
-   #12 / #14 / #15 等样本
+1. 【已开，不用等】认知块（看板 #1）：unified 配置 memoryCard.cognition = enabled:true + shadow:false，
+   12-12 起就在跑（今天 [cognition] 8 条 chars=138/179）；cognition-shadow.jsonl 停在 12-07 是切 fire 模式，不是关
+2. 【等实机】#8 私密组（PC 刚修「私密组在主人语境下永不出现」，等她的回复）、
+   #12 / #14 / #15 等样本（#7 认人第一梯队 12-18 已复核通过，不再缺日常私聊样本）
 3. 【观察】#3 [stage] ready 走势（一周后拍板 longMinW）、#4 密度 [anchors]
 4. 【新增工作，不是验收】#16 agent-loop 侧认知注入、#17 reviseReviewPage（她能改整理稿）、
    #19 统一 InjectionContext
