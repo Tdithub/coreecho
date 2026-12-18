@@ -48,7 +48,7 @@
 | 9 | 两类锚点分组 | 待肉眼 | 17:10 现造：【我整理过的】1 篇、【这几件还记得】15 条 | ✅ **形态过** |
 | 10 | 钩子时间格式 | 待肉眼 | 17:10 现造：`YYYY-MM-DD HH:mm` | ✅ **形态过** |
 | 11 | correct_memory 入口 | 待重启后确认 | `已注册 correct_memory / recall_correction（第四支笔）`，plugin.log `01:46:57Z` | ✅ 已注册；她还没真调过 |
-| 12 | 会话整理提示 | 待观察 | `review_write` 已注册。`[review] chars=0 items=0` 是她没写 | ⏳ 等一次收尾。不交给开发 |
+| 12 | 会话整理提示 | 待观察 | `review_write` 已注册。`[review] chars=0 items=0` 是她没写。**12-18 复核：`[review-cue] 跳过：readReviewPagesForHooks is not defined` 从 12-17 08:31 起每次收尾都报**（`src/bridge.js:587` 模块级 `armReviewCueV2` 调了 main() 里的 :12449；和 PITFALLS #177 同一个坑，2ae1907 只修了 cfg） | ⏳ **被 bug 挡住**（不是等样本）。收尾提醒从来没挂上；修法已定位，见 §六 第 11 张 |
 | 13 | 日记跨天提示 | 待观察 | 22:59：`diary-nudge.log` 最后一行 `[2026-12-12T14:40:02.007Z] 叫醒结果 ok=true status=200`。17:14 那行「还没到点」还在，不再是最后一行 | ✅ **到点叫醒了**。她有没有看见那句，这轮没看 |
 | 14 | working memory 注入 | PC 已接 | 22:59：唯一一行 `[working]` 是 22:32:21 `no-pending（pending=0）` | ⏳ **原因有了，不是没接线**。没有待处理项，所以这轮看不出注入长什么样 |
 | 15 | anchor-retire 退后/复活 | 待观察 | 没有掉层事件，日志只有行数 | ⏳ 无样本。不交给开发 |
@@ -57,7 +57,7 @@
 | 18 | 情绪五件「谁算谁的」表 | 未做 | `1f29fe3` 已提交：架构表 + `docs/cases/2026-12-12-emotion-ownership.md`。五个模块和注入没动 | ✅ **表已落**。只画表，不改行为 |
 | 19 | 统一 `InjectionContext` | 未做 | 三把钥匙仍各自解场景 | ⬜ 新增工作，不进本轮 |
 
-**一句话**（对齐到 22:59 / 00:30，12-13 的窗不并进；#7 按 12-18 复核改判）：**10 张有结论**（#1 通电、#2 闸在拦、#5 预算过、#6 收尾过、#7 认人第一梯队过、#9/#10 形态过、#11 已注册、#13 到点叫醒、#18 表已落）、**1 张形态过但等她的回复**（#8）、**3 张仍等样本**（#12 她没写、#14 只有过期项、#15 无掉层）、**2 张只观察不拍板**（#3 不降 `longMinW`、#4 content 仍顶 16）、**3 张新增工作不进本轮**（#16/#17/#19）。13:15 那版「#3 可拍板」作废。
+**一句话**（对齐到 12-18 11:50，12-13 的窗不并进；#7 按 12-18 复核改判、#12 按第 11 张改判）：**10 张有结论**（#1 通电、#2 闸在拦、#5 预算过、#6 收尾过、#7 认人第一梯队过、#9/#10 形态过、#11 已注册、#13 到点叫醒、#18 表已落）、**1 张形态过但等她的回复**（#8）、**1 张被 bug 挡住**（#12：`[review-cue]` ReferenceError，收尾提醒从没挂上）、**2 张仍等样本**（#14 只有过期项、#15 无掉层）、**2 张只观察不拍板**（#3 不降 `longMinW`、#4 content 仍顶 16）、**3 张新增工作不进本轮**（#16/#17/#19）。13:15 那版「#3 可拍板」作废。
 
 ## 二 证据原文
 
@@ -286,8 +286,34 @@ state/bridge.log.1（12-11 21:25 起那一段，字数更短——说明它在�
 - **#4 `[anchors]` 密度（只观察）**：content 仍顶 16，见上条 anchors 末值。
 - **真群改名**：`social-v2.json` 里 `group:643229328` 群名已是「🎣鱼来🎣鱼来④（SurfCore用户群）」（落盘名与消息带的 `groupName` 一致），但该群不在 `allow.groups`（只有 616202223），`bridge.log.1` 反复「忽略未授权会话 group:643229328」；真群改名仍只在 `scripts/test-group-name-persist.mjs`（8 条）夹具里验证。
 
+### 11:50 第 11 张快照（12-18 11:20–11:48 窗口；只补本段，不改 §一 的判，除 #12 按本段发现改判）
+
+- **谁看的**：审核侧。只读日志、配置、卡片、注入流水与现场 `debug/prompt`；改了本段、§一 #12 行 / 一句话、HANDOFF §0/§2.2、SESSION-HANDOFF-PROMPT。没改代码、配置，没重启。
+- **仓库/运行态**：`c88fce0`（11:19:38 推的 v38：当天消息句末收 + 群名落盘/预热 + bump-rev 拒 `-`）；树干净；audit 215/215。宿主 10:18:38 重启；桥接 pid 39312 @11:17:05（11:15:57 控制台重启后 autoStartBridge 拉起），rev `20261218-v38`。
+- **认知块是开着的（HANDOFF/SESSION 原先写反了，已改）**：unified `memoryCard.cognition = {enabled:true, shadow:false, lambda:0.5, maxChars:280}`；`[cognition]` 今天 8 条：`08:32 replyCheck chars=138 private:2021116102`、`08:46 bootstrap chars=138`、`09:46:30 / 09:51:08 backlog chars=179 group:616202223`、`10:28…11:07 debug chars=138 private`。`cognition-shadow.jsonl` 停 12-07 是 fire 模式不写 shadow，不是关。现场提示词确有【认知】块（私聊 138 字：「这次想起是为了answer。想起：土豆：…倾向：回避。…这是倾向，不是命令。」；群 179 字）。
+- **对得上的**：
+  - `[prompt]` 11:17:27 `total=16433/20000 persona=28.6% live=161 review=0 memory=4885`，无 ⚠（persona ≈4700 字 ≤6000）。
+  - `[rest]` 今天 4 条（08:32、08:48、08:50、08:53 private），全 `closed→rest=0~1ms observeMs=300000 rejected=0 verdict=immediate`。
+  - `[anchors]` plugin.log `12-18T02:19:36Z`（10:19:36）`lines=19 content=16 chars=1093 pages=1 records=15 omitted=384`（content 仍顶 16）。
+  - `[stage]` plugin.log 今天 02:13–03:38Z 6 条全 `promoted=0 demoted=0 proposed=0 records=606 staging=526 long=68 quantum=7 archive=5 ready=0 head=1.52/1.6 headAge=0.8~0.9d（差一点的 235 条）` → `ready=0`、头 1.52<1.6，不拍 `longMinW`。
+  - 低信息闸：`skippedLowInfo=196`；留样 `low-info-skipped.jsonl` 末两条 `12-17T12:07:53Z len3「刚刚吃」`、`12-18T00:46:36Z len2「早安」`（被拦的能回看）。
+- **新发现（要修）**：
+  1. **`[review-cue]` 一直在抛 ReferenceError（#12 真根因）**：`state/bridge.log` 今天 08:32 / 08:48 / 08:50 / 08:53 每次收尾都是 `[review-cue] 跳过：readReviewPagesForHooks is not defined`；`bridge.log.1`（12-17 04:45–12-18 06:52）里 12-17 08:31:56 起 15 条同样。根因：模块级 `armReviewCueV2`（`src/bridge.js:580`）在 :587 调 `readReviewPagesForHooks()`，而它定义在 `main()` 里的 :12449（main 自 :2508 起，:17646 才 `main().catch`）。和日记那回同一个坑（PITFALLS #177，已加模块级 `readReviewPagesForDigest` @:526），2ae1907 只修了 cfg。**#12 从「等样本」改判「被 bug 挡住」**——收尾提醒（`st.reviewCueLine`）从来没挂上。
+  2. **【昨天】行滞后一天**：12-18 11:30 的 prompt 抬头是 `【昨天 · 2026-12-16】`，正文来自 `digests/2026-12-16-daily.json`（`generatedAt 12-17T15:50:14Z` = 12-17 23:50 写成，内容以「我昨天跟他说」起头）；`2026-12-17-daily.json` 还不存在。生成器 `digest-daily.mjs` 每天 23:50 以 `--ago=1` 写**前一天**，所以 12-18 白天能读到的最新一份是前天的，却被标【昨天】。另正文残留 `[表情176]` 标签。待确认改法（提前生成 / 抬头按 `period` 与 `今天-1` 校验）。
+  3. `debug/prompt` 里【这些是私底下的事】private/group 两次都不出现：`memory-card.json` 606 条按会话分布 `private:2021116102` 428、`group:616202223` 96、pet 67、空 15，**别人私聊 `private:`（非主人）0 条**；`privateMark` 要 `private:` 非主人记录，所以 #8 的规则句真机无条件出现（私密组走 `privateGroupIds` 另一条路，12-18 复核：私聊 `privateGroup=8` 195 条、群 0 条）。
+- **复核不了 / 仍无样本**：
+  - #11：`correct_memory / recall_correction` 注册行在（plugin.log `12-18T02:19:00Z`「已注册…第四支笔」），但 `state/tool-calls.jsonl` 与 `~/.dsh/logs` 没有调用记录 → 仍「已注册、没真调」。
+  - #14：`[working]` 今天全是 `pruned（pending=1）`（唯一 pendingThought 12-12 建、08:39 过期）或 `no-pending` → 接线通、样本过期；
+  - #15：页面 active、score 1.367 不 soon、无退后/复活；
+  - #13：12-17 已写 → 今天不提示正确；12-04 起天天写，`[diary-cue]` 从无实机记录；
+  - #16/#17/#19 未做（#17 只 docs 提及；#16 notes 侧没有认知块，grep「认知」仅 memory-card 注释 + `agent-task.js:88` cognize 检索）。
+- **判**：§一 除 #12 外不动；#3/#4 继续只观察（ready=0、头 1.52）；#8 形态过等回复。
+- **下一步**：先修 `armReviewCueV2` 的 `readReviewPagesForHooks` 引用（1 行级；改 core/bridge 后要 bump rev + 重启桥接 + 补 case/测试），再看 #12；【昨天】lag 一天另记一单。
+
 ## 遗留
 
 - #16 / #17 / #19 仍是新增工作（agent-loop 侧认知注入、`reviseReviewPage`、统一 `InjectionContext`），不进本轮验收；要做另立任务单。#18 的表已在 `1f29fe3` 落库，见 §一。
+- **`[review-cue]` ReferenceError**（本段新发现）：`src/bridge.js:587` 调 `readReviewPagesForHooks`（main 内 :12449）→ 每次收尾 `[review-cue] 跳过`；修好后 #12 才有样本，顺带 `st.reviewCueLine` 才可能进唤醒提醒。
+- **【昨天】行滞后一天**：`digests/<D>-daily.json` 于 D+1 23:50 写（内容 cover D，但到 D+2 才被看到）；12-18 读到的「昨天」是 12-16。另 `[表情176]` 标签残留在正文。
 - 注入流水里没有认知块字段：想知道「这次醒来的提示词里认知块到底写了什么」，目前只能从 `bridge.log` 的 chars 推断字数，拿不到正文。若要把 #7/#9/#10 这类「肉眼确认」变成可复核的，得给注入流水补一段认知块原文（或落一份采样）。
 - `release/install-manifest.json` 里登记着 `docs/ARCHITECTURE-DELTA-TOKEN.md` 的 sha256，本轮改了这份文档，所以清单那一条**现在就是过期的**。别手工改 hash —— 发版时 `node scripts/release-manifest.mjs` 会按 HEAD 统一重生成（`docs/cases/README.md` 里 2026-11-27 P4 那条已有同样先例）。
