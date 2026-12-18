@@ -12,7 +12,7 @@
 //   · B站：当天 whale-log 的 note（按**本地日**筛，不能按 UTC 日期前缀——旧 todaysWatches 的坑）。
 //
 // 纯函数、不碰文件：读 social-v2.json / whale-log.jsonl 是宿主（notes.js）的事，这里只收数据。
-import { dayKeyOf } from './self-memory.js?rev=20261218-v37';
+import { dayKeyOf } from './self-memory.js?rev=20261218-v38';
 
 /** 各段字数上限（含行首「· …：」）。合计 500+200+90 + 抬头 25 ≈ 815，留 5 字余量。 */
 export const DAY_DIGEST_LIMITS = Object.freeze({ total: 820, private: 500, group: 200, bili: 90 });
@@ -22,6 +22,36 @@ const clip = (text, n) => {
   const max = Math.max(1, Math.floor(Number(n) || 1));
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 };
+
+// 句末标点（含省略号/分号）；逗号级只在句末够不着时兜底。
+const SENTENCE_END = /^[\s\S]*[。！？!?…；;]/;
+const CLAUSE_END = /^[\s\S]*[，,、]/;
+
+/**
+ * 按句末收：长消息截短时先收到句末标点，句末太靠前（不到一半）才退回硬切。
+ * 为什么要这样（2026-12-18 用户指出「我非把嘴拧…」读起来有点断）：
+ *   旧版对每条消息死切 20/44 字，正好会把「我非把嘴拧一块说。」切成半句；
+ *   和日记的 fitDiaryDayText 同一思路——宁可少一刀，也别断在词中间。
+ * @param {string} text
+ * @param {number} n 最多多少字（含省略号）
+ * @returns {string}
+ */
+export function clipBySentence(text, n) {
+  const s = String(text ?? '').replace(/\s+/g, ' ').trim();
+  const max = Math.max(1, Math.floor(Number(n) || 1));
+  if (s.length <= max) return s;
+  const head = s.slice(0, max - 1);
+  // 句末标点已经在 head 里（max-1 以内），收到句末就是一句完整的话：保留句号，不再补「…」。
+  const m = head.match(SENTENCE_END);
+  if (m && m[0].trimEnd().length >= Math.ceil((max - 1) * 0.5)) return m[0].trimEnd();
+  // 逗号/顿号级兜底：去掉末尾那个逗号再补「…」（「说，…」不如「说…」）。
+  const c = head.match(CLAUSE_END);
+  if (c && c[0].trimEnd().length >= Math.ceil((max - 1) * 0.5)) {
+    const body = c[0].trimEnd().replace(/[，,、]$/, '');
+    if (body) return `${body}…`;
+  }
+  return `${head}…`;
+}
 
 /**
  * 把一条 QQ 消息清成能进摘要的一行：去引用前缀、图片描述收成 `[图]`、表情编号收成 `[表情]`。
@@ -67,15 +97,19 @@ export function fitPrivateDay(messages = [], budget = 500) {
 
   // 1) 两句都列：能全量放下就全量（她的回复也是当天的事实）
   const headAll = `· 私聊（${total} 条）：`;
-  const full = clean.map((m) => `${label(m)}：${clip(m.clean, m.isSelf ? 20 : 44)}`).join('｜');
+  // 单条放宽到 24/48 句读收（旧版 20/44 死切，「我非把嘴拧一块说。」被切成半句）；
+  // 装不下时由后面的「只列他说的」逐档收缩兜住，总预算不变。
+  const selfMax = 24;
+  const ownerMax = 48;
+  const full = clean.map((m) => `${label(m)}：${clipBySentence(m.clean, m.isSelf ? selfMax : ownerMax)}`).join('｜');
   if (headAll.length + full.length <= budget) return headAll + full;
 
   // 2) 放不下 → 只列他说的（保住一整天都覆盖到），她回了多少句用括号带一句
   if (owners.length) {
     const head = `· 私聊（${total} 条，只列他说的）：`;
     const suffix = selfCount ? `（我回了 ${selfCount} 句）` : '';
-    for (const per of [44, 36, 28, 20, 14]) {
-      const body = owners.map((m) => `${ownerName}：${clip(m.clean, per)}`).join('｜');
+    for (const per of [48, 40, 32, 24, 16, 12]) {
+      const body = owners.map((m) => `${ownerName}：${clipBySentence(m.clean, per)}`).join('｜');
       const line = `${head}${body}${suffix}`;
       if (line.length <= budget) return line;
     }
@@ -100,7 +134,7 @@ export function fitPrivateDay(messages = [], budget = 500) {
   const head = `· 私聊（${total} 条）：`;
   let body = '';
   for (let i = 0; i < clean.length; i += 1) {
-    const piece = `我：${clip(clean[i].clean, 20)}`;
+    const piece = `我：${clipBySentence(clean[i].clean, selfMax)}`;
     const next = body ? `${body}｜${piece}` : piece;
     if (head.length + next.length + 1 > budget) break;
     body = next;
@@ -114,9 +148,10 @@ export function fitPrivateDay(messages = [], budget = 500) {
  * @param {Array<object>} messages 当天的群消息
  * @param {number} budget
  * @param {string} groupId
+ * @param {string} groupName 群名（social-v2.json 里落盘的）；空 = 回退成群号开头
  * @returns {string}
  */
-export function fitGroupDay(messages = [], budget = 200, groupId = '') {
+export function fitGroupDay(messages = [], budget = 200, groupId = '', groupName = '') {
   const clean = (Array.isArray(messages) ? messages : [])
     .map((m) => ({ ...m, clean: cleanMsgText(m.text), who: String(m?.sender ?? '').trim() || '群友' }))
     .filter((m) => m.clean);
@@ -124,7 +159,11 @@ export function fitGroupDay(messages = [], budget = 200, groupId = '') {
   if (!total) return '';
   const selfCount = clean.filter((m) => m.isSelf).length;
   const others = clean.filter((m) => !m.isSelf);
-  const head = `· 群聊 ${groupId || '?'}（${total} 条）：`;
+  // 群名优先，保留群号在括号里当定位（同名群/改名后还能对上）；没有群名时退回旧格式 `· 群聊 616202223（N 条）：`。
+  const gname = String(groupName ?? '').replace(/\s+/g, ' ').trim();
+  const head = gname
+    ? `· 群聊 ${gname}（${groupId || '?'}）（${total} 条）：`
+    : `· 群聊 ${groupId || '?'}（${total} 条）：`;
   const suffix = selfCount ? `（我发了 ${selfCount} 条）` : '';
   const contentful = (c) => {
     if (/^\[拍一拍\]/.test(c)) return false; // 戳一戳不算「说了什么」
@@ -210,12 +249,17 @@ export function renderDayDigest({ social = null, biliLog = [], day = '', now = D
     const onDay = msgs.filter((m) => m && dayKeyOf(Number(m.time) || 0) === targetDay);
     if (!onDay.length) continue;
     if (String(key).startsWith('private:')) privMsgs.push(...onDay);
-    else if (String(key).startsWith('group:')) groups.push({ id: String(key).slice(6), messages: onDay });
+    else if (String(key).startsWith('group:')) {
+      // 群名由桥接落进 social-v2.json（loadSocialV2State/saveSocialV2State 的 groupName 字段）；
+      // 旧状态还没有这个字段时为空串，fitGroupDay 会退回只用群号。
+      const gname = String(conv?.groupName ?? conv?.group_name ?? '').trim();
+      groups.push({ id: String(key).slice(6), name: gname, messages: onDay });
+    }
   }
   privMsgs.sort((a, b) => (Number(a.time) || 0) - (Number(b.time) || 0));
   const priv = fitPrivateDay(privMsgs, lim.private);
   groups.sort((a, b) => b.messages.length - a.messages.length);
-  const groupLines = groups.map((g) => fitGroupDay(g.messages, lim.group, g.id)).filter(Boolean);
+  const groupLines = groups.map((g) => fitGroupDay(g.messages, lim.group, g.id, g.name)).filter(Boolean);
   // 今天既没有私聊也没有群聊 → 整段不出（凌晨/安静的日子不拿「B站今天没有流水」占位）
   if (!priv && !groupLines.length) return { text: '', chars: 0, parts: [], day: targetDay };
   const bili = fitBiliDay(biliLog, targetDay, lim.bili);

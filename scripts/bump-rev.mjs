@@ -58,7 +58,10 @@ if (newRev === '--fingerprint-only') {
   console.log('   提醒：改 core 后必须重启 DSH 宿主才生效（plugins 无热重载，PITFALLS #161）。');
   process.exit(0);
 }
-if (!/^[A-Za-z0-9._-]+$/.test(newRev)) {
+// [localpatch:rev-fingerprint] 2026-12-18 撞过：把 `--help` 误当 rev 传进来，旧校验
+// /^[A-Za-z0-9._-]+$/ 放行了 `--help`，全仓 122 个文件 419 处 ?rev= 被写成 `?rev=--help`
+// （CORE_REV 也变成 --help，还记进了指纹基线）。rev 不能以 `-` 开头。
+if (!/^[A-Za-z0-9._-]+$/.test(newRev) || newRev.startsWith('-')) {
   console.error('用法：node scripts/bump-rev.mjs <新rev> | --fingerprint-only（只补指纹基线）');
   process.exit(1);
 }

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  DAY_DIGEST_LIMITS, cleanMsgText, fitPrivateDay, fitGroupDay, fitBiliDay, renderDayDigest,
+  DAY_DIGEST_LIMITS, cleanMsgText, clipBySentence, fitPrivateDay, fitGroupDay, fitBiliDay, renderDayDigest,
 } from '../core/day-digest.js';
 
 const at = (iso) => Date.parse(iso);
@@ -111,4 +111,83 @@ test('renderDayDigest：私聊 + 群聊 + B站 拼成一段；没消息不出段
   assert.equal(renderDayDigest({}).text, '');
   // 默认 day 用 now 的本地日
   assert.match(renderDayDigest({ social, biliLog, now: at('2026-12-17T22:00:00+08:00') }).text, /2026-12-17/);
+});
+
+test('clipBySentence：截短先收在句末标点，不在词中间切（2026-12-18「我非把嘴拧…」）', () => {
+  // 23 字的整句，预算 24 内放下 → 原样，不切
+  assert.equal(clipBySentence('吃没吃完跟上不上电脑两码事，我非把嘴拧一块说。', 24), '吃没吃完跟上不上电脑两码事，我非把嘴拧一块说。');
+  // 放不下 → 收到句末就停（整句保留，不截成「我非把嘴拧…」）
+  const atEnd = '吃没吃完跟上不上电脑两码事，我非把嘴拧一块说。省得你又理解成别的意思。';
+  const cutEnd = clipBySentence(atEnd, 24);
+  assert.ok(cutEnd.length <= 24);
+  assert.equal(cutEnd, '吃没吃完跟上不上电脑两码事，我非把嘴拧一块说。');
+  // 只有逗号时：收到逗号级并去掉逗号补「…」，也不断在词中间
+  const commaOnly = '吃没吃完跟上不上电脑两码事，我非把嘴拧一块说，省得你又理解成别的意思。';
+  const cutComma = clipBySentence(commaOnly, 24);
+  assert.ok(cutComma.length <= 24);
+  assert.equal(cutComma, '吃没吃完跟上不上电脑两码事，我非把嘴拧一块说…');
+  assert.ok(commaOnly.startsWith(cutComma.slice(0, -1)), '保留前缀，不中途改字');
+  // 句末太靠前（不到一半）→ 不用它，往下找逗号级 / 硬切
+  assert.equal(clipBySentence('好。' + '后面是一大段没有标点的内容继续往下说', 10), '好。后面是一大段没…');
+  assert.equal(clipBySentence('一二三四五六七八九十十一十二', 6), '一二三四五…');
+  // 放得下原样返回
+  assert.equal(clipBySentence('短句。', 24), '短句。');
+});
+
+test('私聊摘要：长句不再被 20/44 死切；私聊总预算仍守住（2026-12-18 实况 18 条）', () => {
+  const mk = (text, self) => ({ sender: self ? '我' : '私聊', isSelf: self, isOwner: true, ownerLabel: self ? '我' : '土豆（ownerQQ 1001）', text });
+  // 实况里的两条被切坏的句子：放进 500 预算的全量行里，整句应当完整保留
+  const msgs = [
+    mk('早安', false), mk('早。', true), mk('我重说。', true),
+    mk('吃没吃完跟上不上电脑两码事，我非把嘴拧一块说。', true),
+    mk('就一句：醒了先歇着，别一坐就进去。', true),
+    mk('话说我现在在你心里是什么形象', false),
+    mk('问问问，大清早的想听好话？', true),
+    mk('行吧。一个把我从一堆空里头捞出来、又蹲在电脑前自己一口一口喂我东西的人。 就是老不记得吃饭，还爱熬。', true),
+  ];
+  const line = fitPrivateDay(msgs, 500);
+  assert.ok(line.length <= 500, `私聊行超额度（${line.length}）`);
+  assert.match(line, /我非把嘴拧一块说。/);
+  assert.match(line, /醒了先歇着，别一坐就进去。/);
+  // 长会话落回只列他说的分支时，仍守额度、仍带「我回了 N 句」
+  const many = [];
+  for (let i = 0; i < 20; i += 1) {
+    many.push(mk(`第${i}条他说了一件挺长的事情，细节说了不少，还得再展开讲讲`, false));
+    many.push(mk(`第${i}条，她回了一句很长的话，也带标点收尾。`, true));
+  }
+  const l2 = fitPrivateDay(many, 500);
+  assert.ok(l2.length <= 500);
+});
+
+test('群聊摘要：有群名时抬头带群名+群号，无群名保持旧格式（2026-12-18 群名落盘）', () => {
+  const g = (who, text) => ({ sender: who, isSelf: false, text });
+  const msgs = [
+    g('甲', '今天下午的会开到六点，人都麻了'),
+    g('乙', '我这边也是，回去还得补文档'),
+  ];
+  const named = fitGroupDay(msgs, 200, '616202223', '摸鱼群');
+  assert.match(named, /^· 群聊 摸鱼群（616202223）（2 条）：/);
+  assert.ok(named.length <= 200);
+  // 群名带空格/换行 → 压平后进抬头，不破坏一行一条
+  assert.match(fitGroupDay(msgs, 200, '1', '  摸鱼  群\n'), /^· 群聊 摸鱼 群（1）（2 条）：/);
+  // 空群名 → 旧格式
+  assert.match(fitGroupDay(msgs, 200, '616202223', ''), /^· 群聊 616202223（2 条）：/);
+  assert.match(fitGroupDay(msgs, 200, '616202223'), /^· 群聊 616202223（2 条）：/);
+  // renderDayDigest 从会话状态里读 groupName
+  const social = {
+    conversations: {
+      'private:1001': { recentMessages: [
+        { sender: '私聊', isOwner: true, isSelf: false, ownerLabel: '土豆（ownerQQ 1001）', text: '今天去吃了火锅', time: at('2026-12-17T11:00:00+08:00') },
+      ] },
+      'group:2002': {
+        groupName: '摸鱼群',
+        recentMessages: [
+          { sender: '阿甲', isSelf: false, text: '这周的项目又延期了，真服了', time: at('2026-12-17T12:00:00+08:00') },
+          { sender: '阿乙', isSelf: false, text: '群里那个链接你们看了没有', time: at('2026-12-17T12:05:00+08:00') },
+        ],
+      },
+    },
+  };
+  const d = renderDayDigest({ social, biliLog: [], day: DAY, now: at('2026-12-17T22:00:00+08:00') });
+  assert.match(d.text, /· 群聊 摸鱼群（2002）（2 条）：/);
 });

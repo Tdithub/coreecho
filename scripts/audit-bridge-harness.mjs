@@ -156,7 +156,7 @@ function wavFixture() {
   return Buffer.concat([h, data]);
 }
 
-export async function bridgeHarness({ config = {}, savedState, files = {}, globals = {}, history = {} } = {}) {
+export async function bridgeHarness({ config = {}, savedState, files = {}, globals = {}, history = {}, groupInfo = {} } = {}) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'qq-audit-bridge-'));
   fs.mkdirSync(path.join(temp, 'src'));
   fs.mkdirSync(path.join(temp, 'state'));
@@ -173,7 +173,7 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, typeof content === 'string' ? content : JSON.stringify(content));
   }
-  const calls = { created: [], archived: [], sent: [], prompts: [], follows: [], cancelled: [], images: [], faces: [], http: [] };
+  const calls = { created: [], archived: [], sent: [], prompts: [], follows: [], cancelled: [], images: [], faces: [], groupInfo: [], http: [] };
   // 语音发送在桥接里是**直接 fetch 网关**（与文本/表情共用 sendChain，但要自己带 record 段），
   // 所以这里给 VM 注入一个记录型 fetch：既不让测试真的发 QQ 消息，又能断言发出的段内容。
   const fakeFetch = async (url, init = {}) => {
@@ -244,6 +244,18 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
       return { base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+k3ioAAAAASUVORK5CYII=' };
     }
     async fetchFaceEntity(id) { calls.faces.push(id); return null; }
+    // 群信息：群名落盘测试用。groupInfo[群号] 可指定群名（'' = 空名），false = 模拟网关报错；
+    // 不传时默认返回 `fixture-group-<群号>`。
+    async getGroupInfo(groupId) {
+      calls.groupInfo.push(groupId);
+      const gid = String(groupId);
+      if (Object.prototype.hasOwnProperty.call(groupInfo, gid)) {
+        const custom = groupInfo[gid];
+        if (custom === false) throw new Error('fixture getGroupInfo failed');
+        return { group_id: groupId, group_name: custom, member_count: 3 };
+      }
+      return { group_id: groupId, group_name: `fixture-group-${gid}`, member_count: 3 };
+    }
     async request() { return { status: 'ok', retcode: 0, data: [{ emoji_id: 'fixture-sticker', url: 'https://public.invalid/sticker' }] }; }
   }
   let source = fs.readFileSync(path.join(root, 'src/bridge.js'), 'utf8');
@@ -270,6 +282,7 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
     ensureSession, ensureSlangLearnerSession, resolvePresetName, deliverPrompt, drainPromptQueue,
     sendToQQ, sendStickerV2, handleIncoming, startConsoleServer, cfg, state, api, promptQueues,
     getSocialV2State, appendSocialV2Message, recordSentMessagesV2,
+    ensureGroupMeta, ensureFishGroupName, groupNameForMemory, rememberGroupName, warmGroupNames,
     fishChatWindows, evaluateConversationFishGuard, fishGuardSendBlock, recordFishWindow,
     buildWakePromptV2, buildWakeSnapshotV2, wakeFoldedNoticeV2, sendWakePromptV2, socialV2,
     // [localpatch:prompt-volume] 体积断言要能直接调那个纯函数（它只喂数据，判据在 core）。

@@ -6,6 +6,7 @@
 
 | 日期 | 案例 | 一句话 | 版本 |
 | --- | --- | --- | --- |
+| 2026-12-18 | [当天消息摘要：长句按句末收 + 群名落盘跨重启](2026-12-18-day-digest-sentence-and-group-name.md) | 私聊单条死切 20/44 把「我非把嘴拧一块说。」切成半句 → 加 `clipBySentence` 按句末/逗号收、单条放宽到 24/48；群聊抬头只有群号，群名只在两个内存 Map、桥接重启就空 → 群名落进 `social-v2.json` 的 `groupName`（`rememberGroupName`，首次/改名才写，空名不覆盖），读取链退回落盘群名；顺手堵 `bump-rev.mjs` 把 `--help` 当 rev 的口子 | 未发布 |
 | 2026-12-18 | [日记注入：按段落截、两天都装得下、写之前能看到当天消息](2026-12-18-diary-digest-fit.md) | 12-17 日记抄了 12-16 的旧句子；旧版 240 字硬切把 12-16 从段落中间切开、12-15 长文只剩开头；公共额度 420 装不下两天（要 505）；写日记时没有当天消息参照。改为按段落收（`fitDiaryDayText`）+ 先看总需求再水满（520 下 270+209 两天整篇）+ 新增 `core/day-digest.js` 给 qq-owner/dsh 注入【今天的消息】（私聊 + 群聊摘要 + B站流水），今天日记已写则不注入 | 未发布 |
 | 2026-12-12 | [情绪五件：谁算谁的](2026-12-12-emotion-ownership.md) | 只画表：句子/心境/预测/人/记忆块各归 affect、mood-valence、predict-affect、liking、滋味。五个模块没改，注入没动 | 未发布 |
 | 2026-12-12 | [改 plugins 到底要不要重启宿主](2026-12-12-host-restart-criterion.md) | 只看 `plugins/` 得非 rev 0 → 「不用重启」是错的：插件在宿主里 import `core/index.js`。判据三目录合一，且必须 `--ignore-cr-at-eol -a --text`（否则 `src/bridge.js` 被当成整文件新增，16:02 裸 diff 假性 16721 行）。同基线实数 0/98/67 | 未发布 |

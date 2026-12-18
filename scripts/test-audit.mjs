@@ -319,6 +319,9 @@ const tests = [
   'test-diary-md.mjs',
   // [localpatch:day-digest] 2026-12-18：写日记的参照（当天私聊 + 群聊摘要 + B站流水，按本地日筛）。
   'test-day-digest.mjs',
+  // 群名落盘（2026-12-18）：以前群名只在进程内缓存，重启就只剩群号；现在落进
+  // social-v2.json 的 groupName，跨重启给摘要/记忆入库/写日记参照用。
+  'test-group-name-persist.mjs',
   // [localpatch:fix-list] 维护侧反馈五项：安全总闸 / 容量淘汰政策 / 降级日志 / rev 与编排白名单。
   'test-emergency-switch.mjs', 'test-compact-policy.mjs', 'test-degradation-log.mjs',
   // [localpatch:year-scale] 一年多模拟：淡忘/残底/归层/归档的长期行为。

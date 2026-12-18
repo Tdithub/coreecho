@@ -7,22 +7,29 @@
 
 ---
 
-## 0. 一眼看现在（快照：2026-12-18 10:30）
+## 0. 一眼看现在（快照：2026-12-18 11:20）
 
 | 项 | 现状 |
 | --- | --- |
-| 仓库 | `C:\Users\Muxi\coreecho`，分支 `main`，HEAD `59d73f3`（= `origin/main`，已 push）。两侧都直推 main，开工先 `git fetch && git rebase origin/main` |
-| 运行态 | DSH 宿主（DSH NEXT.exe）**10:18:38 重启**；桥接 10:19:01 随宿主自动拉起（`state/bridge.lock` = `70780`，控制台 `127.0.0.1:3100`）；`~/.dsh/coreecho/plugin.log` 02:19:01Z 扩展加载 |
-| 代码版本 | rev **`20261218-v37`**（DSH 宿主与桥接两侧都已是新模块） |
-| 配置 | `cognition.enabled` 仍**关**（`cognition-shadow.jsonl` 最后一条 12-07 08:33:36；`core-shadow.jsonl`、`scene-gate-shadow.jsonl` 今天仍在写）。桥接读仓库根 `config.json`（10:19:02 启动时被重写，`consoleToken` 在里面）；`~/.dsh/coreecho/config.json`（junction → `~/.dsh/surfcore/config.json`，12-12 23:57:10，sha256 前 8 位 `1b2901c7`）是 unified 那份 |
-| 测试 | `node scripts/test-audit.mjs` → **214/214**（今天 10:00 左右跑过；改完再跑一次为准） |
-| 待发布 | `docs/RELEASE-QUEUE.md` 待发布区 3 节：**12-18**（日记水满 + 当天消息，交接块已补）、**12-15**（掉层攒批推，交接块已补）、**12-14**（sinkW 再校，纯笔记，先不改数）。发布会话从那里取，版本号只在发布会话定、发版前问用户 |
+| 仓库 | `C:\Users\Muxi\coreecho`，分支 `main`，HEAD 待提交（以 `git log -1` 为准；上一提交 `f0abe3b`）。两侧都直推 main，开工先 `git fetch && git rebase origin/main` |
+| 运行态 | DSH 宿主（DSH NEXT.exe）10:18:38 重启；桥接 11:15:57 控制台重启后由 `autoStartBridge` 11:17:05 拉起（`state/bridge.lock` = `39312`，控制台 `127.0.0.1:3100`，rev `20261218-v38`） |
+| 代码版本 | rev **`20261218-v38`**（v38 批次：当天消息摘要句末收 + 群名落盘跨重启 + `warmGroupNames` 启动预热 + bump-rev 拒 `--` 参数，均未提交 → 本次已提交） |
+| 配置 | `cognition.enabled` 仍**关**（`cognition-shadow.jsonl` 最后一条 12-07 08:33:36；`core-shadow.jsonl`、`scene-gate-shadow.jsonl` 今天仍在写）。桥接读仓库根 `config.json`（`consoleToken` 在里面）；`~/.dsh/coreecho/config.json`（junction → `~/.dsh/surfcore/config.json`，12-12 23:57:10，sha256 前 8 位 `1b2901c7`）是 unified 那份 |
+| 测试 | `node scripts/test-audit.mjs` → **215/215**；`test-day-digest` / `test-group-name-persist`（8 条）/ `test-core-rev-sync` 全过 |
+| 待发布 | `docs/RELEASE-QUEUE.md` 待发布区 3 节：**12-18**（日记水满 + 当天消息 + 群名落盘，交接块已补）、**12-15**（掉层攒批推，交接块已补）、**12-14**（sinkW 再校，纯笔记，先不改数）。发布会话从那里取，版本号只在发布会话定、发版前问用户 |
 | 最该等的一件事 | 用户拍板开认知块（看板 #1）：`cognition.enabled=true` + `shadow:false`，再看 `[cognition] chars>0` 与提示词【认知】块 |
 
 ---
 
-## 1. 上一次交接（2026-12-18 上午）做到哪
+## 1. 上一次交接（2026-12-18 上午 / 中午）做到哪
 
+- **v38 批次（已提交、已测、桥接已重启实机验证）**：
+  1. 当天消息摘要按句末收（`core/day-digest.js` 新增 `clipBySentence`，私聊单条 20/44 → 24/48，放不下只列他的话走 48→12 四级退路，不再从词中间截断）——实机 `debug/prompt` 已验证「…我非把嘴拧一块说。」完整。
+  2. 群名落盘跨重启（`social-v2.json` 会话状态新增 `groupName`；`rememberGroupName` 首次拿到/改名写盘；`groupNameForMemory` / `fishGuardGroupName` 读不到内存退回落盘名；`getSocialV2State` / `load` / `save` / `appendSocialV2Message` 四处带）——实机 `group:616202223` 群名 `GreyZelda` 已落盘、提示词抬头为 `· 群聊 GreyZelda（616202223）（6 条）：`。
+  3. 新增 `warmGroupNames()` 启动预热：`bot.on('open')` 触发，给 `social-v2.json` 里 `groupName` 为空的白名单群补查群信息并落盘（用 `ensureGroupMeta` 自带负缓存）——11:17 实机补上 616202223。
+  4. `scripts/bump-rev.mjs` 拒绝 `-` 开头参数（防 `--help` 再当 rev 写全仓）。
+  5. 新增 case 文档 `docs/cases/2026-12-18-day-digest-sentence-and-group-name.md`（已补实机验证段）；新测试 `scripts/test-group-name-persist.mjs`（8 条）已登记 `test-audit.mjs`。
+  - 注意：`/api/restart` 退出后靠宿主 `autoStartBridge` 2 分钟轮询自愈（约 1 分钟空窗），重启后查 `state/bridge.lock`。
 - 用户「按这个」拍板的三件事已全部落地、测过、提交（`90616f3`，整树 150 files +1887/−862，含上一批 12-14/12-15 未提交的 stage 攒批、认知块去常驻提醒、日记叫醒为什么、PITFALLS #189/#190）：
   1. **日记不再 240 字硬切**：`core/self-memory.js` 新增 `fitDiaryDayText`（按段收；放不下整段丢 + `…`；首段超预算才按句末/逗号收）。
   2. **公共场景日记额度 420→520 + 水满**：`renderDiaryDigest` 两天装得下就整篇；装不下短的先拿满，剩余均分给长的；每天下限 20 字。
@@ -53,12 +60,13 @@
 
 ### 2.3 小缺口 / 下一小步（不挡写日记）
 
-- 群聊摘要群名只有 id（`群聊 616202223`）：`groupNameForMemory` 只在内存缓存，桥接重启后拿不到；要补得把群名落进 `social-v2.json` 或状态。
-- 私聊摘要单条截断：她的话 20 字、土豆的话 44 字，今天那条「我非把嘴拧…」读起来有点断；可放宽或按句末收（和 `fitDiaryDayText` 同一思路）。
-- 12-15 待办里「`test-cognition-line` / `test-anchor-retire` / `test-memory-card-act` 改口后没重跑」——今天 audit 214/214 已覆盖，算已补。
+- ~~群聊摘要群名只有 id~~ / ~~私聊摘要单条截断~~：**2026-12-18 已修**（v38：群名落盘 + 启动预热、`clipBySentence` 句末收），实机 `debug/prompt` 已验证（`GreyZelda（616202223）`、「…我非把嘴拧一块说。」完整）。
+- `bridge.log` 轮转丢行导致快照四行复核不了：观察工具要改（§2.1 已列）。
+- 12-15 待办里「`test-cognition-line` / `test-anchor-retire` / `test-memory-card-act` 改口后没重跑」——今天 audit 215/215 已覆盖，算已补。
 - `release/install-manifest.json` 过期：发版时按 `docs/RELEASE.md` 重生成，不要手改。
 - 12-14 sinkW 再校：等那 625 条再衰几天，看有没有跌破 0.8，再决定改不改 `sinkW`（现在 0.8 不动）。
 - 12-15 那批的实机首触发（`full` 满 5 立刻推 / `held` 满 3 静满 2 小时）还没在真实数据上看到。
+- 新增：`/api/restart` 退出后要等宿主 `autoStartBridge` 的 2 分钟轮询自愈（11:15:57 重启 → 11:17:05 拉起），空窗约 1 分钟；属现有设计，若嫌慢可把轮询调密（待用户定，未改）。
 
 ---
 

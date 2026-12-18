@@ -27,13 +27,14 @@
 - 桥接控制台：http://127.0.0.1:3100，令牌在仓库根 config.json 的 consoleToken（或 state/console-token）
 - 日志：桥接 state/bridge.log（约 2 小时轮转、只留 .1）；插件/认知/锚点/掉层 ~/.dsh/coreecho/plugin.log
 - 硬规则：不碰 config.json / state/ / ~/.dsh 里的密钥；删除前先备份或 rename 到 ~/.dsh/_quarantine/
-- 测试：node scripts/test-audit.mjs（当前必须 214/214）；改插件跑 plugins/coreecho 下对应 test-*.mjs；
+- 测试：node scripts/test-audit.mjs（当前必须 215/215）；改插件跑 plugins/coreecho 下对应 test-*.mjs；
   碰协议/桥接加 npm run test:regressions
 
 【当前状态（先自己核实，别只信这段话）】
 - 最新已发布：1.3.0（2026-12-04）；package.json 也是 1.3.0
 - 待发布：docs/RELEASE-QUEUE.md 待发布区 12-14 / 12-15 / 12-18 三节
-  （12-18 日记水满+当天消息、12-15 掉层攒批推；12-14 是纯笔记）→ 发布会话取，建议 minor
+  （12-18 日记水满+当天消息+群名落盘/启动预热、12-15 掉层攒批推；12-14 是纯笔记）→ 发布会话取，建议 minor
+- 当前 rev：20261218-v38（12-18 已修：当天消息摘要句末收、群名落盘跨重启 + 启动预热、bump-rev 拒绝 - 参数）
 - 运行态、看板 19 项现状、没验证清单：全部在 docs/HANDOFF.md §0/§2，先看它
 - 工作区可能有别的会话留下的未提交改动 → 先 git status 看清楚；
   不确定归属的改动**不要提交、不要覆盖**，先问我
@@ -46,8 +47,8 @@
 3. 【观察】#3 [stage] ready 走势（一周后拍板 longMinW）、#4 密度 [anchors]
 4. 【新增工作，不是验收】#16 agent-loop 侧认知注入、#17 reviseReviewPage（她能改整理稿）、
    #19 统一 InjectionContext
-5. 【小缺口】群名只有 id（群聊 616202223 群名未落盘）、私聊摘要单条 20 字截断略断、
-   bridge.log 轮转导致快照四行复核不了（观察工具要改）
+5. 【小缺口】bridge.log 轮转导致快照四行复核不了（观察工具要改）；
+   群名只有 id / 私聊摘要 20 字截断已在 12-18 v38 修复并实机验证
 （完整清单和「为什么」见 docs/HANDOFF.md §2 与 docs/cases/2026-12-12-acceptance-board.md）
 
 【工作方式】

@@ -17,6 +17,27 @@
 
 ## 待发布
 
+## 待办 2026-12-18 · 当天消息摘要：长句按句末收 + 群名落盘跨重启（rev 20261218-v38）
+
+- 来源：上一批 `docs/HANDOFF.md` §2.3 的两个小缺口——私聊摘要死切 20/44 把「我非把嘴拧一块说。」切成半句；
+  群聊抬头只有群号，群名只在内存 Map、桥接重启就空。
+- 改了什么：
+  1. `core/day-digest.js`：新增 `clipBySentence(text, n)`（头段最多 n-1 字；句末标点 `。！？!?…；;` 且 ≥ 一半预算 → 收到句末不补「…」；否则退逗号/顿号级、去逗号补「…」；再不行硬切补「…」）；`fitPrivateDay` 单条放宽到她 24 / 他 48 字，全走 `clipBySentence`（总预算 500 不变）；`fitGroupDay(…, groupName='')` 抬头有群名写 `· 群聊 <群名>（<群号>）（N 条）：`、无群名退回旧格式；`renderDayDigest` 群分支读 `conv.groupName`。
+  2. `src/bridge.js`：新增 `rememberGroupName(groupId, rawName)`——群名写进 `state/social-v2.json` 的 `conversations['group:<id>'].groupName`，首次/改名才写、同值不重复写、空名/网关报错不覆盖旧名，改名同时更新 `fishGroupNames` / `groupMetaCache`；`ensureFishGroupName` / `ensureGroupMeta` 命中缓存与取到 info 都调它；`groupNameForMemory` / `fishGuardGroupName` 读不到内存就退回落盘群名；`getSocialV2State`（新会话从内存缓存补 `groupName`）、`loadSocialV2State`、`saveSocialV2State`、`appendSocialV2Message` 四处带 `groupName`；新增 `warmGroupNames()`，在 `bot.on('open')` 里触发——对 `groupName` 为空的白名单群会话调 `ensureGroupMeta` 补查并落盘（自带负缓存）。
+  3. `scripts/bump-rev.mjs`：rev 以 `-` 开头直接拒绝（防 `--help` 再被当 rev；当天 10:57 误跑一次已改回 `20261218-v38`）。
+- 测试：`scripts/test-day-digest.mjs` 8/8（+3：句读截短 / 实况长句完整 / 群名抬头两种格式）；新建 `scripts/test-group-name-persist.mjs` 8/8（落盘、重启读回、报错与空名不覆盖、改名盖缓存、同名不写、`ensureGroupMeta` 落盘、`warmGroupNames` 补缺名不查已有/白名单外、报错静默，另加源码级接线断言），已进 `test-audit.mjs`；`scripts/audit-bridge-harness.mjs` 加可注入的 `FakeBot.getGroupInfo` 并导出 `rememberGroupName` / `warmGroupNames` 等。`node scripts/test-audit.mjs` → `215/215 scripts passed`（exit 0）；`test-core-rev-sync` 通过（rev `20261218-v38`）；`test-audit-bridge` / `test-audit-regressions` / `test-blacklist` / `test-memory-voice` / `test-digest-wiring` / `test-fish-guard` / `test-notes` / `test-memory-sharing` / `golden-guards` 全过。
+- 注：桥接已于 11:15:57 控制台重启、11:17:05 宿主 `autoStartBridge` 拉起新 pid `39312`（跑 rev `20261218-v38`）；实机 `debug/prompt` 已确认群聊抬头 `· 群聊 GreyZelda（616202223）（6 条）：…`、私聊长句「…我非把嘴拧一块说。」完整；`social-v2.json` 的 `group:616202223` 群名经启动预热补成 `GreyZelda`。
+- case：`docs/cases/2026-12-18-day-digest-sentence-and-group-name.md`；坑记 `docs/PITFALLS.md` #191。
+- 交接块：
+  - 改了哪些文件：`core/day-digest.js`、`src/bridge.js`、`scripts/audit-bridge-harness.mjs`、`scripts/test-day-digest.mjs`、`scripts/test-audit.mjs`、`scripts/bump-rev.mjs`（校验）、`scripts/test-group-name-persist.mjs`（新）；rev `20261218-v38`（122 文件 419 处 + CORE_REV + 指纹 40 文件）；文档 `docs/cases/2026-12-18-day-digest-sentence-and-group-name.md`（新）、`docs/cases/README.md`、`docs/PITFALLS.md` #191、`docs/HANDOFF.md`。
+  - 测过什么、结果如何：`node scripts/test-audit.mjs` → `215/215 scripts passed`（exit 0，上一批 214 + 新增 1 个脚本）；`test-day-digest` 8/8、`test-group-name-persist` 8/8、`test-core-rev-sync` 通过（`20261218-v38`）、`test-audit-regressions` 全过。实机 `debug/prompt` 已看到新抬头（`GreyZelda（616202223）`）与完整长句。
+  - 建议 patch 还是 minor：**patch**（提示词文本细节变化：句子截短更整、群聊抬头带群名；无接口/配置/行为语义变化；`social-v2.json` 只多一个不删不改旧数据的 `groupName` 字段）。
+  - case 文档路径：`docs/cases/2026-12-18-day-digest-sentence-and-group-name.md`（含完整交接块）。
+  - 改动层级：实现层（core 纯函数 + 桥接状态读写）；接口只增不改：`fitGroupDay` 加可选 `groupName`（缺省旧格式）、`clipBySentence` 新导出、`social-v2.json` 会话对象加可选 `groupName`。
+  - 完整逻辑与爆炸半径：见 case「完整逻辑」段——只读/写 `social-v2.json` 一个新增字段，不删不改旧数据、不碰密钥、不花钱；提示词只多群名几个字，预算不变。
+  - 失败路径：网关群信息报错/空名 → 旧群名保留（有测试）；`saveSocialV2State` 写盘失败被 try/catch 吞掉、下一轮重试补写；旧状态文件无 `groupName` → 加载为空串、摘要退回旧抬头、不报错。
+  - 还有什么没验证：① DSH 原生会话里的当天消息块（等下一次 DSH 回合）；② 真群改名只在 fixture 里测过。
+
 ## 待办 2026-12-18 · 日记按段收 + 公共额度水满 + 写日记带当天消息（day-digest）
 
 - 用户口径（12-18 09:10）：截断别按 240 字硬切（按段落收，长文至少保住它写的是哪件事）；公共额度 420 放不下两天（要 505）一起调；要让日记参照「当天所有消息」，新做一层按天消息汇总（私聊 + 群聊摘要 + B站 流水）塞给她。
