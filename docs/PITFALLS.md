@@ -6093,3 +6093,27 @@ src/bridge/cognition-line.js:38   渲染时 `${who}：${body}`，旧形状（无
 **顺带**：把私聊摘要的死切 20/44 改成 `clipBySentence`（句末/逗号级收，单条放宽到 24/48）。
 另堵一个口子：`bump-rev.mjs` 的校验放行 `--help`（字符集允许 `-` 开头），2026-12-18 10:57
 误把全仓 122 文件 419 处 `?rev=` 写成 `--help`；已改回 `20261218-v38`，校验补 `startsWith('-')` 拒绝。
+
+## #192 同一个坑第三次：review-cue 里的读页函数还在 main() 里，被 catch 咽成「跳过」（2026-12-18）
+
+**现象**：看板 #12「会话整理提示」一直没样本，原以为是「她没写」。第 11 张快照复核发现
+`state/bridge.log` 从 12-17 08:31:56 起每次收尾都是 `[review-cue] 跳过：readReviewPagesForHooks is not defined`，
+`[review]` 全 0——收尾提醒（`st.reviewCueLine`）从没挂上。
+
+**根因**：`armReviewCueV2` 是模块级函数（`src/bridge.js:596`，12-15 为修 `cfg is not defined` 改成
+自己 `readUnifiedReviewConfig()`），它调的 `readReviewPagesForHooks()` 还定义在 `main()` 里
+（旧 `:12449`）。和 #177（diary-cue 调同款函数）、2ae1907（cfg）是同一个作用域层级问题，**第三次**。
+`try/catch` 把 ReferenceError 记成「跳过」，与「最近写过 / 今天提过 / 太近」的合法跳过混在一起；
+`test-memory-cues` 只断言了 `armBody` 不读 `cfg.review`、必调 `readUnifiedReviewConfig()`，
+没断言读页函数在模块作用域、也没真跑过 `armReviewCueV2`。
+
+**判据**：凡是收到「提醒一直没出现 / 跳过」类日志，先 grep 错误原文 `is not defined`；
+再 `Select-String -Pattern '^(async )?function main\('` 比对定义行号——在 `main()` 之后不代表在
+模块作用域，同文件不缩进的函数声明也可能是 `main()` 内的。
+
+**修法**：把 `readReviewPagesForHooks()` 挪到模块作用域（`readReviewPagesForDigest()` 之后，约 `:541`），
+删掉 `main()` 里的旧定义；`scripts/test-memory-cues.mjs` 补三条源码断言（armBody 必须调它、
+全文件只许 1 处定义、定义必须在 arm 之前且 `main()` 之外）。rev `20261218-v39`。
+
+**注意**：别再「复用」`readReviewPagesForDigest`——它按 USERPROFILE 解析角色根，给测试/子进程用；
+`armReviewCueV2` 走 `activeMemoryPaths().dir`（当前角色），口径不同。

@@ -12,7 +12,7 @@
 //   · B站：当天 whale-log 的 note（按**本地日**筛，不能按 UTC 日期前缀——旧 todaysWatches 的坑）。
 //
 // 纯函数、不碰文件：读 social-v2.json / whale-log.jsonl 是宿主（notes.js）的事，这里只收数据。
-import { dayKeyOf } from './self-memory.js?rev=20261218-v38';
+import { dayKeyOf } from './self-memory.js?rev=20261218-v39';
 
 /** 各段字数上限（含行首「· …：」）。合计 500+200+90 + 抬头 25 ≈ 815，留 5 字余量。 */
 export const DAY_DIGEST_LIMITS = Object.freeze({ total: 820, private: 500, group: 200, bili: 90 });

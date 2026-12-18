@@ -63,6 +63,17 @@ test('接线：收尾那一刻 arm，且提示只摆一次', async () => {
   const armBody = BRIDGE.slice(arm, BRIDGE.indexOf('function reviewCuePromptLine(', arm));
   assert.doesNotMatch(armBody, /\bcfg\.review\b/, '顶层函数不能读 main() 里的 cfg.review');
   assert.match(armBody, /readUnifiedReviewConfig\(\)/, 'review 段要在顶层自己读');
+
+  // [localpatch:review-cue-scope] 2026-12-17 真机起每次收尾都抛
+  // 「readReviewPagesForHooks is not defined」：armReviewCueV2 是模块级函数，
+  // 但读页函数还在 main() 里（:12449），够不着——和 diary-cue 同一个坑。
+  // 钉两条：① arm 调的是模块级那份；② 全文件只有一处定义，模块作用域在 arm 之前。
+  assert.match(armBody, /readReviewPagesForHooks\(\)/, 'arm 必须读整理稿页算 lastReviewAt');
+  const defs = [...BRIDGE.matchAll(/function readReviewPagesForHooks\s*\(/g)].map((m) => m.index);
+  assert.equal(defs.length, 1, 'readReviewPagesForHooks 只能有一处定义（别再在 main() 里留同名版本）');
+  assert.ok(defs[0] < arm, '定义必须在 armReviewCueV2 之前（模块作用域，main 之外）');
+  const mainAt = BRIDGE.indexOf('async function main(');
+  assert.ok(mainAt > defs[0], '定义必须在 main() 之外，否则模块级 arm 仍够不着');
 });
 
 // ── 任务 3：跨天补写日记 ──
