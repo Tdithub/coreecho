@@ -1,0 +1,102 @@
+# HANDOFF.md — 交接本（上一个会话做到哪、什么还没验证）
+
+> **什么时候读**：每次开工，读完 `ROADMAP.md` 顶部后读这一页（AGENTS §0 第 2 步）。
+> **什么时候写**：会话收尾时改「一眼看现在」和「上一次做到哪」两段（ROADMAP 第 17 行「一天一结」）。
+> 这里只记**当前状态和没验证的事**；为什么这么改、踩了什么坑在 `PITFALLS.md` / `docs/cases/`，别在这里复述。
+> 时间一律本地时间（Asia/Shanghai）。快照过期就重核，别把「我记得」当事实。
+
+---
+
+## 0. 一眼看现在（快照：2026-12-18 10:30）
+
+| 项 | 现状 |
+| --- | --- |
+| 仓库 | `C:\Users\Muxi\coreecho`，分支 `main`，HEAD `59d73f3`（= `origin/main`，已 push）。两侧都直推 main，开工先 `git fetch && git rebase origin/main` |
+| 运行态 | DSH 宿主（DSH NEXT.exe）**10:18:38 重启**；桥接 10:19:01 随宿主自动拉起（`state/bridge.lock` = `70780`，控制台 `127.0.0.1:3100`）；`~/.dsh/coreecho/plugin.log` 02:19:01Z 扩展加载 |
+| 代码版本 | rev **`20261218-v37`**（DSH 宿主与桥接两侧都已是新模块） |
+| 配置 | `cognition.enabled` 仍**关**（`cognition-shadow.jsonl` 最后一条 12-07 08:33:36；`core-shadow.jsonl`、`scene-gate-shadow.jsonl` 今天仍在写）。桥接读仓库根 `config.json`（10:19:02 启动时被重写，`consoleToken` 在里面）；`~/.dsh/coreecho/config.json`（junction → `~/.dsh/surfcore/config.json`，12-12 23:57:10，sha256 前 8 位 `1b2901c7`）是 unified 那份 |
+| 测试 | `node scripts/test-audit.mjs` → **214/214**（今天 10:00 左右跑过；改完再跑一次为准） |
+| 待发布 | `docs/RELEASE-QUEUE.md` 待发布区 3 节：**12-18**（日记水满 + 当天消息，交接块已补）、**12-15**（掉层攒批推，交接块已补）、**12-14**（sinkW 再校，纯笔记，先不改数）。发布会话从那里取，版本号只在发布会话定、发版前问用户 |
+| 最该等的一件事 | 用户拍板开认知块（看板 #1）：`cognition.enabled=true` + `shadow:false`，再看 `[cognition] chars>0` 与提示词【认知】块 |
+
+---
+
+## 1. 上一次交接（2026-12-18 上午）做到哪
+
+- 用户「按这个」拍板的三件事已全部落地、测过、提交（`90616f3`，整树 150 files +1887/−862，含上一批 12-14/12-15 未提交的 stage 攒批、认知块去常驻提醒、日记叫醒为什么、PITFALLS #189/#190）：
+  1. **日记不再 240 字硬切**：`core/self-memory.js` 新增 `fitDiaryDayText`（按段收；放不下整段丢 + `…`；首段超预算才按句末/逗号收）。
+  2. **公共场景日记额度 420→520 + 水满**：`renderDiaryDigest` 两天装得下就整篇；装不下短的先拿满，剩余均分给长的；每天下限 20 字。
+  3. **写日记前能看到当天消息**：`core/day-digest.js`（新；私聊 + 群聊摘要 + B 站流水，总 820 字，只在 `qq-owner`/`dsh` 且今天日记还没写时注入），接进 `plugins/coreecho-plus/host/notes.js`（`dayDigest:true` + `stateDir`）与两处接线（`register-optional-tools.js`、`src/bridge.js`）。
+- 看板第 10 张（12-17 22:45 快照）复核写进 `docs/cases/2026-12-12-acceptance-board.md`「### 10:10 第 10 张复核」并提交 `59d73f3`：stage 75 行对得上（`staging=521 long=67 ready=0 head=1.53/1.6@0.3d`）；anchors 窗口内 7 条末值 `l19/c16 ch1093 om396`；`skippedLowInfo` 195→现 196；cognition/core/rest/prompt 四行因 `bridge.log` 轮转复核不了。
+- 文档：`docs/cases/2026-12-18-diary-digest-fit.md`（含「交接块」，已修掉过时的「DSH 宿主还没重启」）；`docs/RELEASE-QUEUE.md` 12-18 / 12-15 补交接块；新建本文件；`docs/README.md` 工程纪律表加本文件一行。
+
+---
+
+## 2. 什么还没验证 / 接下来干什么（按优先级）
+
+### 2.1 等下一次唤醒 / 第 11 张快照（谁先到谁看，不用专门跑）
+
+- **DSH 原生会话里的【今天的消息】**：宿主 10:18:38 已重启，但重启后还没有 DSH 回合跑过提示词。下一次 DSH 会话（或今晚 21:30 叫醒）看提示词里有没有 `【今天的消息 · 2026-12-18】`（`NOTES_SCENE_RULES.DSH.dayDigest` 已开）。实机 `debug/prompt` 走的是桥接自己拼的提示词，只能证明 QQ 侧。
+- **今晚 22:40 写日记**：今天日记还没写时她应能看到【今天的消息】+ 两天整篇（600/520 水满）；写完该块不再注入（`writtenToday`）。看今晚写出来的日记是不是不再抄 12-17 的旧账。
+- **第 11 张快照（12-18 22:45 拍）**：重点看 `[cognition] chars>0`（若用户开了认知块）、`[prompt] total ≤12000 / persona ≤3000`、`[rest] verdict=immediate`、`[anchors] lines/content≤16/chars`、`[stage] ready` 走势、`skippedLowInfo`。
+- **`bridge.log` 轮转丢行**：`state/bridge.log` 现在约 2 小时轮转一次、只留 `.1`（12-18 就轮了 04:45、06:53 两次），快照窗口里 cognition/core/rest/prompt 四行常被轮掉。下一张若还「复核不了」，观察工具要改：`[stage]`/`[anchors]` 本来就在 `plugin.log`，可让采样点改读那边，或加一个只追加的采样文件。这是观察问题，不是功能问题。
+- **12-15 那种 851 字长文水满**：只有单测；真实提示词里目前只有 12-16+12-17 两天（均整篇）。
+- **B 站流水**：`whale-log.jsonl` 最后一条 11-18，实机只有「B站：今天没有流水」；有数据时的显示只有单测。
+
+### 2.2 验收看板（`docs/cases/2026-12-12-acceptance-board.md` §一，19 项）现状
+
+- **有结论 9 项**：#1 认知块通电（等用户拍板开）、#2 低信息闸（`skippedLowInfo` 在涨）、#5 预算、#6 收尾、#9/#10 提示词形态、#11 工具注册、#13 日记叫醒、#18 情绪五件表。
+- **形态过、等实机**：#8 私密组（PC 修了「私密组在主人语境下永不出现」的 bug 后形态已对，等回复）、#7 认人第一梯队（缺日常私聊样本）。
+- **只观察**：#3 `[stage] ready` 走势（一周后拍板 longMinW）、#4 密度 `[anchors]`。
+- **等样本**：#12 会话整理「还剩点什么」、#14 working memory `pendingThoughts` 进注入、#15 anchor-retire 退后/复活。
+- **新增工作（不是验收）**：#16 agent-loop 侧认知注入、#17 `reviseReviewPage`（她能改整理稿）、#19 统一 `InjectionContext`。
+
+### 2.3 小缺口 / 下一小步（不挡写日记）
+
+- 群聊摘要群名只有 id（`群聊 616202223`）：`groupNameForMemory` 只在内存缓存，桥接重启后拿不到；要补得把群名落进 `social-v2.json` 或状态。
+- 私聊摘要单条截断：她的话 20 字、土豆的话 44 字，今天那条「我非把嘴拧…」读起来有点断；可放宽或按句末收（和 `fitDiaryDayText` 同一思路）。
+- 12-15 待办里「`test-cognition-line` / `test-anchor-retire` / `test-memory-card-act` 改口后没重跑」——今天 audit 214/214 已覆盖，算已补。
+- `release/install-manifest.json` 过期：发版时按 `docs/RELEASE.md` 重生成，不要手改。
+- 12-14 sinkW 再校：等那 625 条再衰几天，看有没有跌破 0.8，再决定改不改 `sinkW`（现在 0.8 不动）。
+- 12-15 那批的实机首触发（`full` 满 5 立刻推 / `held` 满 3 静满 2 小时）还没在真实数据上看到。
+
+---
+
+## 3. 怎么复核（命令，从仓库根跑）
+
+```powershell
+cd C:\Users\Muxi\coreecho
+git status --short; git log --oneline -3; git fetch; git status -sb
+
+# 测试（改完必跑；单跑某个）
+node scripts/test-audit.mjs
+node scripts/test-day-digest.mjs; node scripts/test-notes.mjs; node scripts/test-self-memory.mjs; node scripts/test-core-rev-sync.mjs
+
+# 实机提示词（桥接控制台 127.0.0.1:3100；令牌在仓库根 config.json 的 consoleToken）
+$tok = (Get-Content config.json -Raw -Encoding UTF8 | ConvertFrom-Json).consoleToken
+$p = Invoke-WebRequest "http://127.0.0.1:3100/api/debug/prompt?key=private:2021116102&full=1&token=$tok" -UseBasicParsing | ConvertFrom-Json
+$p.length; $p.full.Contains('【今天的消息')   # 群聊 key=group:616202223
+
+# 运行态 / 日志
+Get-Content state\bridge.lock                                        # 桥接 pid
+Select-String -Path state\bridge.log -Pattern '\[prompt\]|\[cognition\]|\[rest\]' -Encoding UTF8 | Select-Object -Last 5
+Select-String -Path "$env:USERPROFILE\.dsh\coreecho\plugin.log" -Pattern '\[stage\]|\[anchors\]' -Encoding UTF8 | Select-Object -Last 3
+```
+
+- 日志位置：桥接 `state/bridge.log`（+ `.1`，约 2 小时轮转）；插件/认知/锚点/掉层 `~/.dsh/coreecho/plugin.log`；QQ 活动 `state/qq-activity.log`。
+- 改了 `core/` 或插件模块后要重启：DSH 宿主（`DSH NEXT.exe`）重启后桥接会随 `autoStartBridge` 拉起；只重启桥接用 `plugins/coreecho/lib/bridge.js` 的 `restart()`（PITFALLS #161：插件模块无热重载）。
+- 改配置前先看 `loadConfig` 的 `config-passthrough` 白名单（新段必须逐段列进 `loadConfig` 才生效，见 `src/bridge.js` `loadConfig` 上方注释）。
+
+---
+
+## 4. 文档地图（想知道什么去哪看）
+
+| 想知道 | 看 |
+| --- | --- |
+| 该不该动手、底线、路线 | `docs/ROADMAP.md` |
+| 踩过的坑（含复现命令） | `docs/PITFALLS.md`（新坑先记这里；#189/#190 是 12-15/12-18 的） |
+| 这批改了什么、建议版本、交接块 | `docs/RELEASE-QUEUE.md`（待发布区）+ `docs/cases/2026-12-18-diary-digest-fit.md` |
+| 验收进度（19 项）与历次快照复核 | `docs/cases/2026-12-12-acceptance-board.md` |
+| 两侧（PC 落地 / 手机 开发）怎么同步 | `docs/guides/TWO-SESSIONS-SYNC.md`、`docs/COORDINATION.md` §0.0 |
+| 发布怎么做 | `docs/RELEASE.md` |
+| 模块/子系统细节 | `docs/MODULE-*.md`、`docs/SUBSYSTEM-*.md`、`docs/ARCHITECTURE.md` |

@@ -57,7 +57,8 @@
   - 为什么群聊只给 3 条摘要：群聊是背景，不是她写日记的主体；她主要在私聊里和人说话。
   - 为什么不用 `bridge.log` / `qq-activity.log`：桥接的日志里 12-16 之前没落私聊记录，口径也不统一；`social-v2.json` 是桥接自己维护的会话存储，字段全。
 - **生效与重启**：`core/` 和 `plugins/` 都改了，**桥接和 DSH 宿主都要重启**才吃到新代码。
-  已重启桥接（pid 68424）；DSH 宿主（DSH NEXT.exe）还没重启，DSH 原生会话里的【今天的消息】要等宿主重启后才出现。
+  2026-12-18 10:18:38 已重启 DSH 宿主（`DSH NEXT.exe`），10:19:01 桥接随宿主自动拉起（pid 70780）；
+  两边现在跑的都是 rev `20261218-v37`。DSH 原生会话里的【今天的消息】要等宿主重启后**第一个 DSH 回合**才能实机看到（见「验证 · 没验证到的部分」）。
 
 ## 修法
 
@@ -89,8 +90,19 @@
   `whale-log` 缺失 → 只少 B 站那行。已由 `test-notes` 的「坏 JSON 不拖垮日记」用例覆盖。
 - 没验证到的部分：
   - 12-15 那种 851 字长文在水满下的实际显示（真实提示词里目前只有 12-16+12-17 两天，均为整篇），只有单测覆盖。
-  - DSH 宿主还没重启，DSH 原生会话里的当天消息块没实机看到。
+  - DSH 原生会话里的当天消息块：宿主 10:18:38 已重启，但重启后还没有 DSH 回合跑过提示词（下一次 DSH 会话/21:30 叫醒可确认）。
   - B 站流水实机是「今天没有流水」（`whale-log.jsonl` 最后一条是 11-18，那之后没有新流水），有数据时的显示只测了单测。
+
+## 交接块（给发布会话，2026-12-18 10:20 补）
+
+- **改了哪些文件**：`core/self-memory.js`（`fitDiaryDayText` 新增、`renderDiaryDigest` 水满预算）、`core/day-digest.js`（新，当天消息汇总）、`plugins/coreecho-plus/host/notes.js`（公共额度 420→520、`dayDigest` 场景位、`stateDir`）、`plugins/coreecho/lib/register-optional-tools.js`（传 `stateDir`）、`src/bridge.js`（传 `stateDir`）；测试 `scripts/test-day-digest.mjs`（新）+ `test-self-memory` / `test-notes` / `test-notes-qq` / `test-diary-md` / `test-audit` 更新；rev → `20261218-v37`。
+- **测过什么、结果如何**：`node scripts/test-audit.mjs` → `214/214 scripts passed`（exit 0）；专项：`test-self-memory` 13/13、`test-day-digest` 5/5、`test-notes` 15/15、`test-notes-qq` 6/6、`test-diary-md` 10/10、`test-core-rev-sync` 通过。实机 `/api/debug/prompt`：私聊（qq-owner）len=16860、含【今天的消息 · 2026-12-18】与两天整篇日记；群聊 len=13126、无当天消息、日记 514 字两天整篇。
+- **建议 patch 还是 minor**：**minor**（提示词内容与注入行为变化：公共场景日记额度 420→520、加当天消息块；纯提示词、无接口/配置变更）。
+- **case 文档路径**：`docs/cases/2026-12-18-diary-digest-fit.md`（本文件）。
+- **改动层级**：实现层（core 函数 + 插件提示词拼装 + 接线）；接口只增不改：`renderDiaryDigest` 签名不变、`renderNotes` 新增可选 `stateDir`（缺省时跳过当天消息块）、`fitDiaryDayText` 新导出。配置键无新增，向后兼容。
+- **完整逻辑与爆炸半径**：见本文件「完整逻辑」段——只读 `social-v2.json` / `whale-log.jsonl` / 日记本，只写日记本；提示词在 qq-owner / dsh 场景约 +375 字，群聊不变；不花钱、不碰密钥。回滚见「修法 · 回滚」。
+- **失败路径**：`stateDir` 缺省或 `social-v2.json` 坏 → `renderNotes` 打一行日志、只少当天消息块，日记与锚点照旧；`whale-log` 缺失 → 只少 B 站那行。测试 `test-notes` 有「坏 JSON 不拖垮日记」用例；「当天没有任何消息」时不输出该块（`test-day-digest` 覆盖）。
+- **还有什么没验证**：① DSH 原生会话重启后的实际提示词（下一次 DSH 回合确认）；② 851 字长文在水满下的真实显示（只有单测）；③ B 站有流水时实机显示（`whale-log.jsonl` 最后一条 11-18，目前实机是「今天没有流水」）；④ 群名只有 id、私聊单条 20 字截断两个小缺口见「遗留」。
 
 ## 遗留 / 后续
 
@@ -98,4 +110,4 @@
   桥接重启后拿不到；要补得在 `social-v2.json` 或状态里落群名。属于下一小步，不影响写日记。
 - 私聊摘要单条截断：她自己的话截 20 字、土豆的话截 44 字，今天那条「我非把嘴拧…」读起来有点断；
   可以再放宽或按句末收（和日记的 `fitDiaryDayText` 同一个思路）。
-- DSH 宿主重启后确认 DSH 场景也有【今天的消息】（`NOTES_SCENE_RULES.DSH` 已开 `dayDigest`）。
+- DSH 原生会话里的【今天的消息】：宿主已于 10:18:38 重启，等下一次 DSH 回合（或今晚 21:30 叫醒）确认（`NOTES_SCENE_RULES.DSH` 已开 `dayDigest`）。

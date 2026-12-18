@@ -2,51 +2,53 @@
 
 > 用法：新开一个 DSH 会话，把下面代码块**整段**粘贴发送。
 > 这个会话负责「改代码」；发版本在另一个会话做（见 `docs/RELEASE.md`）。
+>
+> **2026-12-18 更新**：仓库路径、版本/测试数字、当前状态对齐到今天；开工前仍以 `docs/HANDOFF.md` 和 `git status` 为准。
 
 ```text
-你是 CoreEcho 的「编辑会话」：只负责改代码、加测试、写案例文档、本地提交。
+你是 CoreEcho 的「编辑会话」：只负责改代码、加测试、写案例文档、本地提交并推 main。
 发版本由另一个会话负责，你不改版本号、不打 tag、不推公开仓库。
 
 【开工前必读（按顺序，别跳）】
 1. AGENTS.md（尤其 1.5 节：发布与编辑分开）
 2. docs/ROADMAP.md 顶部「路线守则」
-3. docs/HANDOFF.md（上一个做到哪、什么没验证）
+3. docs/HANDOFF.md（上一个做到哪、什么没验证、接下来按什么优先级）
 4. docs/PITFALLS.md（踩过的坑）
 5. docs/RELEASE.md（了解发布方怎么用你的产出）
 6. docs/cases/README.md + 最近一个版本的 CHANGELOG
 7. 最后再看代码
 
-【环境事实】
-- 开发仓库：D:\deepseekwork\coreecho（本机，无 remote）
-- 公开镜像：D:\deepseekwork\opensource\coreecho（发布会话负责同步）
-- 本机 DSH：0.2.1-rc.2；插件跑在 DSH 宿主进程里，插件目录就是仓库根
-- 桥接控制台：http://127.0.0.1:3100（需要 consoleToken）
+【环境事实（2026-12-18）】
+- 仓库：C:\Users\Muxi\coreecho（git，remote origin = https://github.com/Tdithub/coreecho.git）
+- 分支：main 直推（dev 已停用，见 AGENTS §1.5 裁决）；PC 落地与手机开发都在 main 上提交，
+  开工先 git fetch && git rebase origin/main，推之前再同步一次
+- 本机 DSH：DSH NEXT；插件目录就是仓库根（plugins/coreecho 等）；插件模块无热重载，改完要重启 DSH 宿主
+  （桥接会随 autoStartBridge 拉起；只重启桥接用 plugins/coreecho/lib/bridge.js 的 restart()）
+- 桥接控制台：http://127.0.0.1:3100，令牌在仓库根 config.json 的 consoleToken（或 state/console-token）
+- 日志：桥接 state/bridge.log（约 2 小时轮转、只留 .1）；插件/认知/锚点/掉层 ~/.dsh/coreecho/plugin.log
 - 硬规则：不碰 config.json / state/ / ~/.dsh 里的密钥；删除前先备份或 rename 到 ~/.dsh/_quarantine/
-- 测试：npm run test:audit（必须 77/77）；改插件跑 cd plugins/coreecho && npm test（必须 0 失败）；
+- 测试：node scripts/test-audit.mjs（当前必须 214/214）；改插件跑 plugins/coreecho 下对应 test-*.mjs；
   碰协议/桥接加 npm run test:regressions
 
 【当前状态（先自己核实，别只信这段话）】
-- 最新已发布：v0.6.22（coreecho + surfvoicelocal + surfvoicecloud 三个仓库都已推）
-- 工作区可能有别的会话留下的未提交改动（例如 client.js、docs/README.md、docs/guides/12-LESSONS-ARCHITECTURE.md）
-  → 先 git status 看清楚；不确定归属的改动**不要提交、不要覆盖**，先问我
-- 本地和公开仓库的差异以发布会话为准，你不要尝试同步
+- 最新已发布：1.3.0（2026-12-04）；package.json 也是 1.3.0
+- 待发布：docs/RELEASE-QUEUE.md 待发布区 12-14 / 12-15 / 12-18 三节
+  （12-18 日记水满+当天消息、12-15 掉层攒批推；12-14 是纯笔记）→ 发布会话取，建议 minor
+- 运行态、看板 19 项现状、没验证清单：全部在 docs/HANDOFF.md §0/§2，先看它
+- 工作区可能有别的会话留下的未提交改动 → 先 git status 看清楚；
+  不确定归属的改动**不要提交、不要覆盖**，先问我
 
 【已知待办（按优先级，动手前先跟我确认选哪个）】
-1. 【安全】voice-cloud 的 config.toml 里硬编码了火山 app_id / access_key。
-   公开发布会让别人用我们的额度计费 → 改成让用户自己填 + 安装引导 + 文档说明。
-2. 【兼容】DSH rc.3 兼容性未补完：
-   - 工具名清单是对 0.1.7-rc.2 的，0.2.x 有增删；
-   - 需要写一个 rc.3 自检脚本（导出宿主实际工具名 + MCP 挂载 + 关键 API 是否存在），
-     让 rc.3 用户跑了把结果贴回来，再更新 qq-tool-restrict 名单。
-3. 【功能】记忆迁移工具未做：用户旧记忆 → 符合记忆卡结构的 JSONL →
-   scripts/memory-import.mjs（校验/去重/合并/自动备份，带 --dry-run）+ 一段给 DSH 的整理提示词。
-   注意：跨角色记忆不能混进同一张卡。
-4. 【体验】语音安装遗留：
-   - 真机验证 jieba_fast 替身能否让 api_v2.py 通过 import、imageio-ffmpeg 路径 voxd 能否读到；
-   - MCP 工具列表是进程启动快照，改语音/工具开关后必须重启 DSH（目前只有 UI 提示，没做热重载）。
-5. 【文档】README 的 macOS 支持 FAQ 目前只有一句，可以分模块写清「哪些能跑、哪些不能」。
-6. piper 本地轻量音色：已决定收手，结论在 D:\deepseekwork\voice\piper-distill\RESULT.md，
-   除非我明确要求，不要再碰。
+1. 【等用户拍板】认知块通电（看板 #1）：cognition.enabled=true + shadow:false，
+   再看 [cognition] chars>0 与提示词【认知】块
+2. 【等实机】#8 私密组（PC 刚修「私密组在主人语境下永不出现」）、#7 认人第一梯队（缺日常私聊样本）、
+   #12 / #14 / #15 等样本
+3. 【观察】#3 [stage] ready 走势（一周后拍板 longMinW）、#4 密度 [anchors]
+4. 【新增工作，不是验收】#16 agent-loop 侧认知注入、#17 reviseReviewPage（她能改整理稿）、
+   #19 统一 InjectionContext
+5. 【小缺口】群名只有 id（群聊 616202223 群名未落盘）、私聊摘要单条 20 字截断略断、
+   bridge.log 轮转导致快照四行复核不了（观察工具要改）
+（完整清单和「为什么」见 docs/HANDOFF.md §2 与 docs/cases/2026-12-12-acceptance-board.md）
 
 【工作方式】
 - 先分析（现象 → 根因 → 影响面 → 修法 → 怎么验证），分析到能预判失败点再动手；
@@ -59,6 +61,8 @@
 【收工交接】
 做完一个修复后，给我一段交接说明：
   改了哪些文件 / 测了什么、结果如何 / 建议 patch 还是 minor / case 文档路径 / 还有什么没验证
+并更新 docs/HANDOFF.md「一眼看现在」「上一次做到哪」两段（ROADMAP 第 17 行一天一结），
+改动批次追加进 docs/RELEASE-QUEUE.md 待发布区（带交接块）。
 我会把它转给发布会话。
 
 现在：先读上面 7 份文件，再跑 git status 和 git log --oneline -5，
@@ -68,5 +72,5 @@
 ## 说明（给你自己看）
 
 - 这段提示词**假设新会话是编辑会话**。如果新会话也要发布，就把它和 `docs/RELEASE.md` 一起读，但别让它同时做两件事。
-- 里面列的待办是我按现有信息整理的，**新会话应先核实再动手**（文件比记忆可靠）。
-- 工作区里那三个未提交文件，来源不确定（可能是你另一个会话），提示词里已经让它先问、不要覆盖。
+- 里面列的待办是 2026-12-18 10:30 的快照，**新会话应先核实再动手**（文件比记忆可靠）；细节以 `docs/HANDOFF.md` 为准。
+- 提示词里的路径、测试数、版本号会过期：每次收尾改 `HANDOFF.md` 时顺手核一眼这里。

@@ -26,8 +26,17 @@
   3. `core/day-digest.js`（新）：`renderDayDigest({social, biliLog, day, now})` 汇总当天私聊（主人/她分列，单条 20 字，引文保留完整不截半截）、群聊摘要（活跃群按条数，单条 20 字，只列别人说的）、B站流水（读 `bili/whale-log.jsonl`，60 字）；总量 820（私聊 500 / 群聊 200 / B站 90）；只在主人场景（qq-owner/dsh）且当天日记还没写时注入，群聊不注入。
   4. 接线：`plugins/coreecho/lib/register-optional-tools.js`、`src/bridge.js` 给 `renderNotes` 传 `stateDir`。
 - 验证：`test-day-digest.mjs` 5 条、`test-self-memory.mjs` 13 条、`test-notes.mjs` 15 条、`test-notes-qq.mjs` 6 条、`test-diary-md.mjs` 10 条（顺手修了过期断言）；`test-audit.mjs` 214/214 exit 0；`test-core-rev-sync` 通过（rev `20261218-v37`）。实机 `debug/prompt`：私聊场景日记 514 字两天整篇、带【今天的消息】375 字；群聊场景 514 字、无【今天的消息】。
-- 注：桥接已重启（pid 68424）；DSH 宿主（DSH NEXT.exe）没重启，DSH 原生会话仍加载旧插件模块，今晚 21:30/22:40 要等宿主重启后才走新逻辑。
+- 注：桥接已重启（10:19:01 随宿主重启自动拉起，pid 70780）；DSH 宿主（DSH NEXT.exe）已于 10:18:38 重启，两侧现在都跑 rev `20261218-v37`，DSH 原生会话的当天消息块待下一次 DSH 回合确认。
 - case：`docs/cases/2026-12-18-diary-digest-fit.md`。
+- 交接块：
+  - 改了哪些文件：`core/self-memory.js`、`core/day-digest.js`（新）、`plugins/coreecho-plus/host/notes.js`、`plugins/coreecho/lib/register-optional-tools.js`、`src/bridge.js`；测试 `scripts/test-day-digest.mjs`（新）+ `test-self-memory` / `test-notes` / `test-notes-qq` / `test-diary-md` / `test-audit`；rev `20261218-v37`（121 文件 418 处 + 指纹 40 文件）。
+  - 测过什么、结果如何：`node scripts/test-audit.mjs` → `214/214 scripts passed`（exit 0）；专项 `test-self-memory` 13/13、`test-day-digest` 5/5、`test-notes` 15/15、`test-notes-qq` 6/6、`test-diary-md` 10/10、`test-core-rev-sync` 通过。实机 `/api/debug/prompt`：私聊（qq-owner）len=16860、含【今天的消息 · 2026-12-18】、日记 514 字两天整篇；群聊 len=13126、无当天消息、日记 514 字两天整篇。
+  - 建议 patch 还是 minor：**minor**（提示词内容变化：公共场景日记额度 420→520、主人场景加当天消息块；无接口/配置变更，纯提示词）。
+  - case 文档路径：`docs/cases/2026-12-18-diary-digest-fit.md`（含完整交接块）。
+  - 改动层级：实现层（core 函数 + 插件拼装 + 接线）；接口只增不改：`renderDiaryDigest` 签名不变、`renderNotes` 新增可选 `stateDir`（缺省跳过当天消息块）、`fitDiaryDayText` 新导出；配置键无新增，向后兼容。
+  - 完整逻辑与爆炸半径：见 case「完整逻辑」段——只读 `social-v2.json` / `whale-log.jsonl` / 日记本，只写日记本；提示词在 qq-owner/dsh 场景约 +375 字，群聊不变；不花钱、不碰密钥；回滚见 case「修法 · 回滚」。
+  - 失败路径：`stateDir` 缺省或 `social-v2.json` 坏 → 打一行日志、只少当天消息块，日记与锚点照旧；`whale-log` 缺失 → 只少 B 站那行；当天无任何消息 → 不输出该块（`test-day-digest` 覆盖）；`test-notes` 有「坏 JSON 不拖垮日记」用例。
+  - 还有什么没验证：① DSH 原生会话重启后实际提示词（下一次 DSH 回合/21:30 叫醒确认）；② 851 字长文水满下的真实显示（只有单测）；③ B 站有流水时实机显示（`whale-log.jsonl` 最后一条 11-18，实机是「今天没有流水」）；④ 群名只有 id、私聊单条 20 字截断两个小缺口见 case「遗留」。
 
 ## 待办 2026-12-15 · 掉层提示攒批才推，不常驻（stage-batch-resink）
 
@@ -47,6 +56,15 @@
 - 验证：`test-stage-prompt.mjs` 10 条（1～2 条先攒 / 满 3 未静够 waiting-new / 满 3 静满 held / 满 5 立刻 full / 重启即清空 / 推完接着攒 / 再沉下来算新的一次 / 空清单 / 坏 JSON / 接线）。`test-cognition-line.mjs`、`test-anchor-retire.mjs`、`test-memory-card-act.mjs` 的通过数是写本节时记的，改口后没重跑。
 - 配置：`minItems` / `maxShown` / `holdHours` 仍生效。`staleHours` / `resurfaceHours` 留着不报错，但闸不再读它们。
 - 注：这一版要重启桥接才跑。「念过」不落盘，上一版写在 `state/stage-pending.json` 里的 `injectedIds` 重启后不再挡。
+- 交接块（2026-12-18 10:20 补；与本批 12-18 日记改动同一笔提交 `90616f3`）：
+  - 改了哪些文件：`src/bridge/stage-pending.js`（攒批闸 `promptBlock`）、`src/bridge.js`（`stagePendingPromptLine` / `promptGate` 喂 `minItems/maxShown/holdHours`）、`src/bridge/cognition-line.js`（认知块不再常驻「正在变模糊」）、`scripts/diary/nudge.mjs`（日记叫醒写「为什么」）；测试 `scripts/test-stage-prompt.mjs`（10 条重写）+ `test-cognition-line` / `test-anchor-retire` / `test-memory-card-act`；`docs/PITFALLS.md` #189/#190。
+  - 测过什么、结果如何：`node scripts/test-audit.mjs` → `214/214 scripts passed`（exit 0，含 `test-stage-prompt` 10/10、`test-cognition-line`、`test-anchor-retire`、`test-memory-card-act`）；`test-core-rev-sync` 通过（rev `20261218-v37`）。
+  - 建议 patch 还是 minor：**minor**（掉层提醒的注入时机与口径变化：从常驻/来一条提一次 → 攒批才推；无接口/配置键变更）。
+  - case 文档路径：无独立 case；逻辑与验证见本节 + `docs/PITFALLS.md` #189/#190。
+  - 改动层级：实现层（桥接提示词拼装 + 认知块渲染）；`promptBlock()` 返回结构（verdict + text）保持兼容，`cognitionPromptBlock` 仍支持 fading 旧调用；配置 `staleHours` / `resurfaceHours` 留着不报错但不再读。
+  - 完整逻辑与爆炸半径：见本节「改了什么」第 1～4 点——只改提示词注入时机与文本；不写记忆卡、不落盘「念过」；重启后「念过」清空（本批 10:19:01 重启已生效）。
+  - 失败路径：`state/stage-pending.json` 坏 JSON → 当空清单（`test-stage-prompt` 有坏 JSON 用例）；只有整理稿 → `anchors-only`；`promptGate` 读不到配置 → 默认 3/5/2。
+  - 还有什么没验证：真实数据下 `full`（满 5 立刻推）/`held`（满 3 静满 2 小时）的首次实机触发；`[stage] ready` 走势要一周（看板 #3）。
 
 ## 待办 2026-12-14 · sinkW 再校（先不改数）
 

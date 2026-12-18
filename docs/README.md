@@ -13,6 +13,7 @@
 | --- | --- | --- |
 | [../AGENTS.md](../AGENTS.md) | 本工作区自动注入的干活纪律：开工动线、十条铁律、环境事实、交付定义 | ✅ DSH 会自动加载 |
 | [ROADMAP.md](ROADMAP.md) | **路线守则**（先分析→算收益→不佳就回退→不补屎山→不盲跑探针）+ 项目目标/底线/可接受妥协 + 路线候选 + 人工决策点 + 已放弃路线 | ✅ 改路线先改这里 |
+| [HANDOFF.md](HANDOFF.md) | **交接本**：上一个会话做到哪、什么还没验证、接下来按什么优先级看、复核命令、文档地图 | ✅ 2026-12-18 新建；每次收尾改「一眼看现在」和「上一次做到哪」 |
 | [PITFALLS.md](PITFALLS.md) | 踩坑档案：现象 / 根因 / 处置 / 怎么验证 / 残余风险（含 2026-10-22 会话日志事故全流程） | ✅ 新坑先记这里 |
 | [RISK_REGISTER.md](RISK_REGISTER.md) | 风险台账：风险 / 影响 / 现有缓解 / 状态 / 残余风险，按严重度排序 | ✅ 发现新风险就加一行 |
 | [RELEASE-QUEUE.md](RELEASE-QUEUE.md) | **发布待办队列**：编辑会话每次「总结这次的改动」追加带时间戳/覆盖提交的批次 + 可直接复制的交接块；发布会话从这里取 | ✅ 2026-10-29 新增 |
@@ -29,6 +30,7 @@
 | [guides/CONSOLE-UI-TESTING.md](guides/CONSOLE-UI-TESTING.md) | 控制台离线预览（`npm run preview:console`）与离线浏览器回归（`npm run test:console-ui`）怎么用 | ✅ 2026 整理时自 `scripts/` 移入 |
 | [guides/TEST-SKIPS.md](guides/TEST-SKIPS.md) | `npm run test:audit` 那 13 条跳过到底是什么：真环境（`COREECHO_LIVE=1`）/ 发版专用 / 不是独立脚本，各有跑法 | ✅ |
 | [guides/TWO-SESSIONS-SYNC.md](guides/TWO-SESSIONS-SYNC.md) | **两侧同步（PC 落地 ↔ 手机 开发）**：分工表、每轮固定动作、`npm run sync:status` 的退出码 0/1/2、撞车与回滚、为什么运行时数据（`~/.dsh/coreecho` 2.96GB）不走 git | ✅ **两个会话开工前先看这篇**（2026-12-05 新增） |
+| [guides/SESSION-HANDOFF-PROMPT.md](guides/SESSION-HANDOFF-PROMPT.md) | **新会话交接提示词（编辑会话）**：新开 DSH 会话时整段粘贴；环境事实、当前状态、已知待办、收工交接要求 | ✅ 2026-12-18 对齐到今天 |
 | [guides/SECURITY_BASELINE.md](guides/SECURITY_BASELINE.md) | **安全基线与威胁模型**：威胁主体、已实现的边界（准入/工具面/出站/控制台/落盘/网络）、已知残余风险、发布前回归清单、改动检查单 | ✅ **改动安全相关代码前必读**（2026-09-20 新增） |
 | [guides/MEMORY_CARD.md](guides/MEMORY_CARD.md) | **记忆卡设计与使用**：衰减卡 vs 全量卡、重要度评分、「最初」30 天概率与初次相遇指定、清晰度/遗忘、80/90/100% 容量告警、压缩、全量存档/召回、隐私 scope、配置/API/验证 | ✅ 2026-10-22 新增 |
 | [guides/VECTOR_MEMORY.md](guides/VECTOR_MEMORY.md) | **向量记忆（独立系统）**：与叙事记忆并列、两套存储各自继续、`memory.mode` 只影响读取；独立 JSONL/索引、三模型、检索打分与过滤、注入预算、配置/API/失败降级/回滚 | ✅ 2026-11-02 新增 |
