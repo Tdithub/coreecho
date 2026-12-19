@@ -17,6 +17,43 @@
 
 ## 待发布
 
+## 待办 2026-12-19 · 会话整理整段对话按时间排序：两个来源合并后不再串行（rev 20261219-v42）
+
+- 来源：13:15 实机复核 v41 的 `reviewCueTranscript` 时发现顺序错乱——群 `group:616202223` 的 121 行以 `12:35–12:39` 开头、末尾却接 `08:53 / 09:03 / 12:39`；私聊 `private:2021116102` 的 103 行以 `12-19 13:03` 开头、紧接着掉回 `12-18 13:09 / 13:10 / 13:11`。根因：`armReviewCueV2` 把本段实时缓冲 `st.reviewDialogue` 与滚动窗口 `recentMessages` 去重合并后直接交给 `formatReviewTranscript`，该函数按入参顺序拼行、没按时间排；`recentMessages` 还混有上一段旧话，故出现「先 13:03、再 12-18 13:09」。
+- 改了什么：`core/review-anchor.js` 的 `formatReviewTranscript` 改为先收集 `{time, line}`，用 `sort((a,b)=>a.time-b.time)` 稳定排序（同毫秒保留原顺序）再拼行；`scripts/test-review-anchor.mjs` 加「乱序来源合并后必须按时间排，不能一段新话后面又接昨天」，`scripts/test-closure-wiring.mjs` 加「实时缓冲 + recentMessages 兜底合并不是按拼接顺序（`indexEarly < indexLate < indexLast`）」；rev `20261219-v42`（125 文件）。
+- 测试：`node scripts/test-review-anchor.mjs` **43/43**、`node scripts/test-closure-wiring.mjs` **11/11**、`node scripts/test-memory-cues.mjs` **7/7**、`node scripts/test-audit.mjs` **215/215 exit 0**、`node scripts/test-core-rev-sync.mjs` 通过（rev `20261219-v42`）。
+- 实机：13:17:12 控制台 `POST /api/restart` 发重启，13:17:54 宿主 `autoStartBridge` 拉起新 pid **66576**（`state/bridge.lock`，rev `20261219-v42`），启动日志正常。下一条真实 `[review-cue]` 的 transcrip 顺序待核对（单测已覆盖排序）。
+- case：`docs/cases/2026-12-19-memory-hold-before-staging.md`（「修法」+「实机补记」）；看板 #12 行 / 一句话 / §六 13:20 补记同步。
+- 交接块：
+  - 改了哪些文件：`core/review-anchor.js`、`scripts/test-review-anchor.mjs`、`scripts/test-closure-wiring.mjs`；rev `20261219-v42`（125 文件 483 处 + `CORE_REV` + 指纹 40 文件）；文档 `docs/cases/2026-12-19-memory-hold-before-staging.md`、`docs/cases/README.md`、`docs/RELEASE-QUEUE.md`、`docs/HANDOFF.md`、`docs/guides/SESSION-HANDOFF-PROMPT.md`、`docs/cases/2026-12-12-acceptance-board.md`。
+  - 测过什么、结果如何：`test-review-anchor` 43/43、`test-closure-wiring` 11/11、`test-memory-cues` 7/7、`test-audit` 215/215 exit 0、`test-core-rev-sync` 通过（v42）；桥接 13:17:54 拉起 pid 66576；真实 cue 顺序待下一条验证（乱序单测已覆盖）。
+  - 建议 patch 还是 minor：**patch**（只修 `formatReviewTranscript` 排序，行为从错序改回按时间顺序；接口、状态结构、配置都没变，旧状态兼容）。
+  - case 文档路径：`docs/cases/2026-12-19-memory-hold-before-staging.md`。
+  - 改动层级：`core/review-anchor.js` 纯函数排序；无新接口；无新状态字段。
+  - 完整逻辑与爆炸半径：只影响整合对话的输出顺序（同一段材料内按 `time` 升序），不改变消息收发、存储、权重；两个来源没有丢（去重已按时间+发送人+文本），旧状态无影响；需重启桥接生效。
+  - 失败路径：同一毫秒消息保留原入参顺序（稳定排序）；无效时间/无正文仍被过滤（`formatReviewTranscript` 原过滤不变）；`reviewDialogue` 缺省时仍走 `recentMessages` 兜底。
+  - 还有什么没验证：13:17:54 重启后的下一条真实 `[review-cue]` 的 transcrip 顺序（单测已覆盖排序）；无新增。前节 v41 未验证项（`pendingMemory` 2000 条上限、写失败重试、`memoryHoldMs:0` 实机、长会话 token 体积）沿用。
+
+## 待办 2026-12-19 · 记忆进感时前静默缓冲 10 分钟，静默到点才落 inbox 并唤醒整理（rev 20261219-v41）
+
+- 来源：用户 12-19 11:56 的原话「作用是防止提醒变成骚扰。按时间来吧，记忆进入感时记忆前先在另一个地方存着，超过10分钟后如果没有新消息再唤醒一次她进行整理，然后进入感时记忆（也可以不整理，没有整理的记忆天然权重低，会很快掉到下一层）这样整理的记忆天然权重高，信息密度高，而没有的记忆则会被快速淘汰忘记」。旧行为是消息一到立刻写 `memory-inbox.jsonl`，插件每 60 秒维护进 `memory-card` 感时层，v40 收尾又立刻挂整理提示，聊天还没停就已经进库、连着说也会连着被叫。
+- 改了什么：
+  1. `src/bridge.js`：新增 `MEMORY_HOLD_DEFAULT_MS=600000`、`memoryHoldMsV2()`（`socialV2.memoryHoldMs`，0~24h，缺省 10 分钟）、`clearMemoryHoldTimerV2`、`nextReviewActivityAtV2`；会话态新增 `pendingMemory`（上限 2000）、`memoryLastActivityAt`、`reviewCursorAt`，默认/加载/保存三处都带。`recordMemoryInboxEvent`、`recordSelfMemoryEvent`、语音等入 inbox 的写入口改为 `queueMemoryInboxEventV2` 只推进 `st.pendingMemory`；入站文字、拍一拍、她自己的文字/语音回复及待入库事件都调用 `noteMemoryActivityV2` 重置 10 分钟静默计时（`history` 历史补拉不算）。`scheduleMemoryHoldTimerV2` 按 `last+hold` 挂 `setTimeout`，静默到期 `flushMemoryHoldV2` 才逐条 `appendMemoryInboxEvent` 写盘；失败条目留在 `pendingMemory` 不丢、1~60 秒内重试；成功后清空缓冲、`reviewCursorAt=now`、`memoryLastActivityAt=0`、落盘，调 `armReviewCueV2(key, st, last, prevCursor)` 用两次 flush 之间整段对话挂一次提示，`wrote>0` 时异步 `callPluginMemoryAction('maintain')` 立刻摄取进感时层，有 cue 则 `scheduleWakeV2(key, 'memory-idle')`。`closeConversationV2` 不再立刻挂整理提示（v40 的 `armReviewCueV2` 调用删除），提示统一等静默满 10 分钟。`memory-idle` 接进 `WAKE_PRIORITY` / `TIMER_WAKE_REASONS` 和定时唤醒重放；`clearSocialV2Timers` 用 `keepMemoryHold: true` 保留未到点的静默定时器；桥接启动加载状态后按落盘的 pending 重新挂表。
+  2. `plugins/coreecho/lib/memory-card.js`：已有 `startMemoryCardTimer` 每 `TICK_MS=60_000` 维护，本批没改摄取层和权重算法（本机导入该插件文件时遇到 Windows 绝对路径 ESM 解析失败，未复制运行；其定时结构用源码读核，端到端由桥接 `maintain` 调用 + `test-memory-card-wiring` 覆盖）。
+  3. 测试：`scripts/test-memory-cues.mjs` 改为断言静默满 10 分钟才入库/挂 cue、失败保留重试、`scheduleWakeV2('memory-idle')`、状态保存/加载带 `pendingMemory`、`clearSocialV2Timers` 带 `keepMemoryHold: true`；`scripts/test-closure-wiring.mjs` 改「收尾不立刻挂、静默 flush 才挂、下一次唤醒只摆一次、每次 flush 都提示、130 条超 recentMessages 100 条窗口仍完整、flush 后缓冲清空」；`scripts/test-memory-card-wiring.mjs` 加 10 分钟缓冲/刷新计时/落 inbox 用例；`scripts/test-e2e.mjs` 改用 `journal` 取消息以避开 dsh 次级扫描/缓冲。rev `20261219-v41`（122 文件 rev 引用 + `CORE_REV` + 指纹 40 文件）。
+- 测试：`node --check src/bridge.js`、`node --check core/review-anchor.js` 过；`node scripts/test-memory-cues.mjs` 7/7、`node scripts/test-closure-wiring.mjs` 10/10、`node scripts/test-memory-card-wiring.mjs`（memory-card wiring: OK）、`node scripts/test-e2e.mjs`、`node scripts/test-audit.mjs` → **215/215 exit 0**、`node scripts/test-core-rev-sync.mjs` → 通过（rev `20261219-v41`）。v41 代码提交 `4d4524b`（127 文件）。
+- 实机：v41 全链实机已走通（13:05 群、13:13 私聊）：13:05:31 群 `group:616202223` `[memory-hold] 静默 603s：入 inbox 27 条，整理提示=已挂` + `[review-cue] 提示（session-closed，transcript=5256字）`，13:05:37 `[reserved2] 唤醒（memory-idle）`；13:13:18 私聊 `private:2021116102` `[memory-hold] 静默 603s：入 inbox 1 条，整理提示=已挂` + `[review-cue] 提示（session-closed，transcript=3523字）`，13:13:22 `memory-idle` 唤醒；她 **13:13:38 写了整理稿《一点零三分那两声，没等到回音》（`rv-202612191313-jobl`，182 字，`memberIds:[]`，`persons:["土豆"]`）**，`review-pages.json` 第 5 篇。同日 13:15 复核发现 v41 两份来源拼接未按时间排序（群 121 行以 12:35–12:39 开头、末尾接 08:53/09:03/12:39；私聊 103 行以 12-19 13:03 开头、紧接 12-18 13:09/13:10/13:11），v42 已修为按时间稳定排序并在 13:17:54 重启 pid 66576。详细见 case「实机补记」。
+- case：`docs/cases/2026-12-19-memory-hold-before-staging.md`；`docs/cases/README.md` 顶部再加一行；看板 #12 行 / 一句话 / §六 补记同步。
+- 交接块：
+  - 改了哪些文件：`src/bridge.js`、`scripts/test-memory-cues.mjs`、`scripts/test-closure-wiring.mjs`、`scripts/test-memory-card-wiring.mjs`、`scripts/test-e2e.mjs`、`scripts/test-audit.mjs`（如改）、`scripts/audit-bridge-harness.mjs`；rev `20261219-v41`（122 文件 418 处 + `CORE_REV` + 指纹 40 文件）；文档 `docs/cases/2026-12-19-memory-hold-before-staging.md`（新）、`docs/cases/README.md`、`docs/RELEASE-QUEUE.md`、`docs/HANDOFF.md`、`docs/guides/SESSION-HANDOFF-PROMPT.md`、`docs/cases/2026-12-12-acceptance-board.md`。
+  - 测过什么、结果如何：`test-memory-cues` 7/7、`test-closure-wiring` 10/10、`test-memory-card-wiring` OK、`test-audit` 215/215 exit 0、`test-core-rev-sync` 过（`20261219-v41`）；实机 13:05 群、13:13 私聊静默 603s 自动 flush（入 inbox 27 条 / 1 条）→ `memory-idle` 唤醒 → 她 13:13:38 写整理稿，全链已见。
+  - 建议 patch 还是 minor：**minor**（用户改行为口径：入感时前先静默缓冲 10 分钟才落 inbox + 挂整理提示，收尾不再立刻提醒；接口只增不删，旧状态缺字段按空/0 处理；无配置/数据删除）。
+  - case 文档路径：`docs/cases/2026-12-19-memory-hold-before-staging.md`。
+  - 改动层级：实现层（桥接会话状态 + 静默计时/flush + 唤醒调度/定时器清理）+ 测试；接口只增 `queueMemoryInboxEventV2` / `noteMemoryActivityV2` / `flushMemoryHoldV2` / `memoryHoldMs` 配置（默认 10 分钟）；`social-v2.json` 会话对象新增 `pendingMemory` / `memoryLastActivityAt` / `reviewCursorAt` 字段；`memory-idle` 加入唤醒理由和优先级。
+  - 完整逻辑与爆炸半径：见 case「完整逻辑」段——只动 QQ 桥接写入 inbox 的时机与整理提醒的挂载时机；不删数据、不碰密钥、不花钱；`pendingMemory` 上限 2000 条，进程在未 flush 时被杀最多丢最后在等待的 10 分钟缓冲（正常退出/重启可读回）；插件宿主无热重载，需重启桥接；不改 `memory-card` 权重/衰减算法，不整理仍按老路低权重淘汰，整理稿仍走原高分路。
+  - 失败路径：`appendMemoryInboxEvent` 写盘失败 → 失败条目留在 `pendingMemory`，1~60 秒重试，不丢原文不挂空 cue；10 分钟内新消息 → `noteMemoryActivityV2` 重置计时；`review-pages.json` 缺失/坏 → `[]`、首次仍可提示；这一段无新原文/空对话 → 不挂 cue；重启 `pendingMemory` 未 flush → 从 `social-v2.json` 读回并重挂表；`memoryHoldMs` 缺省/非数 → 默认 600000，0 → 不等待。
+  - 还有什么没验证：① 新消息到达时静默计时顺延的实机窗口（单测覆盖 `noteMemoryActivityV2` 重置与 `test-memory-card-wiring`）；② `pendingMemory` 2000 条上限、flush 写失败重试、长会话 token 体积仅单测覆盖；③ `memoryHoldMs:0` 实机行为仅单测；④ v42 排序修复后的下一条真实 cue 顺序核对（单测 `test-review-anchor`、`test-closure-wiring` 已覆盖）。
+
 ## 待办 2026-12-19 · 会话整理提示：每次收尾都提、带整段对话（rev 20261219-v40）
 
 - 来源：用户 12-19 10:05 看到提示后问「六小时出现一次是怎么回事？应该是每一次会话结束后都会提示吧？还有今天可以留的也很奇怪，每一次会话整理应该是全部的对话吧，只挑几个会不会失去原意？」。旧实现有三处与新要求相反：core 30 分钟冷却 + 每日 6 次、桥接 6 小时过期、桥接「今天还可以留的」只摆 `reviewStoreSingleton.candidates` 挑的 3~5 条候选记忆。
