@@ -17,6 +17,27 @@
 
 ## 待发布
 
+## 待办 2026-12-19 · 会话印象：静默 10 分钟后由她决定写不写，写了原文不进感时（rev 20261219-v43）
+
+- 来源：用户 17:28 看流程后提出「说是一段整理稿，用印象更为贴切一些……会话整理改为会话印象吧，记忆由她自己筛选」，并按她确认的口径改：「对话先留在静默缓冲里，不提前进感时。静默 10 分钟后叫醒她，由她决定要不要写。写了：这段对话成为锚点或整理稿，走高密度、高权重那套；这段原文不再作为普通记忆再进一遍。没写：这段原文才进感时层，作为普通记忆，初始权重低，按原来的规则往下掉」。旧 v42 是静默到点先把原文写进 `memory-inbox.jsonl` 并 `maintain` 进感时，再挂提示叫醒她——写不写都已经进过普通记忆。
+- 改了什么：
+  1. `src/bridge.js`：`flushMemoryHoldV2` 到点不再提前写 inbox，把整段原文暂存 `memoryChoiceRaw`（设 `memoryChoiceAt`），只挂 `reviewCue` + `scheduleWakeV2('memory-idle')`；新增 `writeOrdinaryMemoryV2` / `resolveMemoryChoiceV2` / `maybeResolveMemoryChoiceAtTurnEndV2` / `isMemoryChoicePendingV2` / `isReviewCuePendingV2`。`review_write` 成功的 `tool/result`（兼容 MCP 前缀）调用 `resolveMemoryChoiceV2({written:true})`：丢弃 `memoryChoiceRaw`，原文不再作为普通记忆进感时；agent loop 回合结束调用 `resolveMemoryChoiceV2({written:false})` 时才把原文写 `memory-inbox.jsonl` 并立即 `callPluginMemoryAction('maintain')`（权重算法不改）；分岔期间新消息只进 `pendingMemory`、重置计时、不混段；`already-reviewed`（这段时间已经写过印象）不挂 cue 也不再进普通记忆，其它没挂出提示的段（如只有拍一拍）照旧写 inbox 进普通记忆；`memory-idle` 优先级 21；`history` 补读不进缓冲。`clearMemoryHoldTimerV2` 增加 `keepMemoryHold` 参数以兼容会话退役/重置/模式切换。
+  2. `core/review-anchor.js`：抬头 `PAGES_HEAD` 改 `【我写下的印象】`；锚点抬头提示行 `（想细看哪篇，说「打开」+标题，我按标题就能开）`；`sessionCloseReviewCue` 文案改「写进 review_write 就是你的会话印象；不写，它会作为普通记忆慢慢淡下去」。
+  3. 文案：`plugins/coreecho-plus/host/review.js`、`plugins/coreecho-plus/host/memory-find.js`、`src/agent-toolbox.js`、`src/bridge/review-store.js` 的「会话整理/整理稿」改「会话印象/印象」；`src/bridge/stage-pending.js` 退后提示改「印象在退后 / 已经退后了」。内部 `review*` 文件名/函数名不变。
+  4. 测试：`scripts/test-closure-wiring.mjs` 改/增到 13 组（静默满 10 分钟挂提示且原文先冻结；不写→回合结束才进普通记忆；写了印象→原文不进感时；分岔期间新消息不丢；轮转短会话每次提示；实时缓冲+recentMessages 合并按时间；130 条长会话不丢开头）；`scripts/test-memory-cues.mjs` 同步新口径/源码断言；`scripts/test-notes.mjs`、`test-notes-qq.mjs`、`test-review-anchor.mjs`、`test-review-inject.mjs`、`test-anchor-retire.mjs`、`golden/wake-prompt.json` 跟随抬头/文案改名。rev `20261219-v43`（122 文件 418 处 + `CORE_REV` + 指纹 40 文件）。
+- 测试：`node --check src/bridge.js`、`node --check core/review-anchor.js` 过；重点 `test-closure-wiring` 13 组全过、`test-memory-cues` 7/7、`test-memory-card-wiring` OK、`test-core-rev-sync` 过、`test-review-anchor` 43/43、`test-review-inject` 7/7、`golden-wake` 6 场景一致、`test-notes` / `test-notes-qq` 过、`test-anchor-retire` 15 通过；`node scripts/test-audit.mjs` → **215/215 scripts passed，exit 0**（17:50:22）。代码提交 `9608a05`（135 文件 +742 −528）。
+- 实机：17:51:04 控制台 `POST /api/restart` 发重启，17:51:10 宿主 `autoStartBridge` 拉起新 pid **68452**（`state/bridge.lock`，rev v43），启动正常。17:52 `GET /api/debug/prompt?key=private:2021116102&full=1` 返回 `full.length=18941`，含 `【我写下的印象】\n（想细看哪篇，说「打开」+标题，我按标题就能开）`，不含 `【我整理过的】`，`reviewCueShownAt` 仍 0（debug 不消费）。v42 遗留的 17:43:13 `private` cue（`transcript=1498字`，旧 74 字提示行）保留待下一次真实唤醒消费。**v43 新分岔的真实 QQ 样本仍待下一段静默（先有消息→静默满 10 分钟）核对**；DSH 宿主未重启，宿主侧工具说明仍可能显示旧「会话整理」文案。
+- case：`docs/cases/2026-12-19-session-impression-memory-branch.md`（新）；`docs/cases/README.md` 顶部新增一行；看板 §一 #12 行 / 一句话 / §六 17:55 补记同步。
+- 交接块：
+  - 改了哪些文件：`src/bridge.js`、`core/review-anchor.js`、`plugins/coreecho-plus/host/review.js`、`plugins/coreecho-plus/host/memory-find.js`、`src/agent-toolbox.js`、`src/bridge/review-store.js`、`src/bridge/stage-pending.js`、`scripts/review-anchor-lib.mjs`、`scripts/test-memory-cues.mjs`、`scripts/test-closure-wiring.mjs`、`scripts/test-notes.mjs`、`scripts/test-notes-qq.mjs`、`scripts/test-anchor-retire.mjs`、`scripts/test-review.mjs`、`scripts/test-review-inject.mjs`、`scripts/test-review-anchor.mjs`、`scripts/golden/wake-prompt.json`；rev `20261219-v43`（122 文件 418 处 + `CORE_REV` + 指纹 40 文件）；文档 `docs/cases/2026-12-19-session-impression-memory-branch.md`（新）、`docs/cases/README.md`、`docs/RELEASE-QUEUE.md`、`docs/HANDOFF.md`、`docs/guides/SESSION-HANDOFF-PROMPT.md`、`docs/cases/2026-12-12-acceptance-board.md`。
+  - 测过什么、结果如何：见上「测试」与「实机」；桥接 17:51:10 重启 pid 68452，prompt 抬头已切换，v43 真实写/不写分岔样本待下一段静默。
+  - 建议 patch 还是 minor：**minor**（按用户新口径改会话记忆去路：新增「写印象→原文不进感时 / 不写→回合结束再进感时」分岔，接口只增不删，旧状态 `memoryChoice*` 缺字段按 0/空处理；无删除既有数据）。
+  - case 文档路径：`docs/cases/2026-12-19-session-impression-memory-branch.md`。
+  - 改动层级：实现层（桥接静默缓冲分岔 + review_write/回合结束落定 + 提示词/工具文案改名）+ 测试；`social-v2.json` 会话对象新增 `memoryChoiceRaw` / `memoryChoiceAt`（只增）；`memory-idle` 维持优先级 21。
+  - 完整逻辑与爆炸半径：见 case「完整逻辑」——静默满 10 分钟原文从 `pendingMemory` 移入 `memoryChoiceRaw`，不再提前进 `memory-inbox`/感时；她写会话印象成功后原文丢弃，没写则回合结束写 inbox + 立即 maintain 按原低权重衰减；分岔期间新消息进 `pendingMemory`、不混段不丢。不动权重/分层算法、不删历史卡片、不加密钥、不花钱；仅影响 QQ 桥接新消息的会话记忆入路。
+  - 失败路径：`appendMemoryInboxEvent` 失败回填 `pendingMemory` 按 1~60 秒重试（不丢原文）；`review_write` 失败或未成功不落 `written:true`，回合结束仍按未写进普通记忆（不产生空印象）；分岔期间新消息不丢、不混段；重启从 `social-v2.json` 读回 `pendingMemory`/`memoryChoiceRaw` 重挂计时；无对话/`already-reviewed` 不挂 cue；其中 `already-reviewed` 也不再进普通记忆，其它无提示段照旧走普通记忆。已知：旧 v42 已入 inbox 的历史记录不回滚。
+  - 还有什么没验证：① **v43 新分岔的真实 QQ 样本**（静默满 10 分钟 → `memory-idle` → `review_write` 成功 / 未写两条路，看 `review_write` 的 `tool/result` 命中与回合结束落定日志）；② DSH 宿主未重启，宿主侧工具说明仍是旧「会话整理」文案；③ v42 遗留 cue 的旧提示行仍会展示一次（状态字段兼容，不重写历史 cue）。
+
 ## 待办 2026-12-19 · 会话整理整段对话按时间排序：两个来源合并后不再串行（rev 20261219-v42）
 
 - 来源：13:15 实机复核 v41 的 `reviewCueTranscript` 时发现顺序错乱——群 `group:616202223` 的 121 行以 `12:35–12:39` 开头、末尾却接 `08:53 / 09:03 / 12:39`；私聊 `private:2021116102` 的 103 行以 `12-19 13:03` 开头、紧接着掉回 `12-18 13:09 / 13:10 / 13:11`。根因：`armReviewCueV2` 把本段实时缓冲 `st.reviewDialogue` 与滚动窗口 `recentMessages` 去重合并后直接交给 `formatReviewTranscript`，该函数按入参顺序拼行、没按时间排；`recentMessages` 还混有上一段旧话，故出现「先 13:03、再 12-18 13:09」。
