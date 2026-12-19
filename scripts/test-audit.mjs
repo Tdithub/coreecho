@@ -259,6 +259,8 @@ const tests = [
   'test-memory-find-wiring.mjs',
   // [localpatch:review-anchor] 会话整理 + 锚点：只注入标题、按需展开。
   'test-review-anchor.mjs',
+  // [localpatch:review-anchor-memory] v45 记忆锚点进短时记忆：只同步标题，正文/原文仍在锚点页。
+  'test-review-anchor-memory.mjs',
   // [localpatch:review-store] 宿主侧整理本子：落盘/改口/打开记账/按标题打开/分页，正文不进注入。
   'test-review-store.mjs',
   'test-review-schema.mjs',

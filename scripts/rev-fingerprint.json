@@ -1,6 +1,6 @@
 {
-  "rev": "20261219-v44",
-  "at": "2026-12-19T10:11:51.442Z",
+  "rev": "20261219-v45",
+  "at": "2026-12-19T12:17:42.024Z",
   "files": [
     {
       "file": "core/affect.js",
@@ -12,11 +12,11 @@
     },
     {
       "file": "core/core-terminal.js",
-      "hash": "50b90caa4916e34a"
+      "hash": "836b197540aa9337"
     },
     {
       "file": "core/day-digest.js",
-      "hash": "a50b0d25d30a2037"
+      "hash": "03cab30682e39cb1"
     },
     {
       "file": "core/forgetting-curve.js",
@@ -24,7 +24,7 @@
     },
     {
       "file": "core/index.js",
-      "hash": "ad05664daf8ae1e0"
+      "hash": "cc509fad85ba8c39"
     },
     {
       "file": "core/liking.js",
@@ -32,11 +32,11 @@
     },
     {
       "file": "core/memory-card.js",
-      "hash": "aed3783d847e0359"
+      "hash": "0ba54a629fe02891"
     },
     {
       "file": "core/memory-consolidation.js",
-      "hash": "72be99cae1a852bb"
+      "hash": "5b3325ceeff1761e"
     },
     {
       "file": "core/memory-find.js",
@@ -52,7 +52,7 @@
     },
     {
       "file": "core/memory-stage.js",
-      "hash": "9f92c132dfc4fdf3"
+      "hash": "084a2467d4bffb99"
     },
     {
       "file": "core/metacognition.js",
@@ -60,7 +60,7 @@
     },
     {
       "file": "core/mind-model.js",
-      "hash": "3199be2d0c86339c"
+      "hash": "bd7587de5cedd313"
     },
     {
       "file": "core/mood-valence.js",
@@ -72,7 +72,7 @@
     },
     {
       "file": "core/predict-affect.js",
-      "hash": "56267ed942dd6b29"
+      "hash": "75c43a2093fa2515"
     },
     {
       "file": "core/prompt-budget.js",
@@ -80,23 +80,23 @@
     },
     {
       "file": "core/recall-purpose.js",
-      "hash": "ce20740e3d3a75de"
+      "hash": "a5b88a11fcce289b"
     },
     {
       "file": "core/recall-rerank.js",
-      "hash": "d7745773aa156afc"
+      "hash": "387633f153228780"
     },
     {
       "file": "core/recall-sampling.js",
-      "hash": "2f4ffe6ccbca9b87"
+      "hash": "00529e9879f723f3"
     },
     {
       "file": "core/review-anchor.js",
-      "hash": "b4f02d0e37202e88"
+      "hash": "fbacf9c484c30c5f"
     },
     {
       "file": "core/schema.js",
-      "hash": "c90d4c0fcbd983ea"
+      "hash": "ce2996ffc8a612a3"
     },
     {
       "file": "core/self-memory.js",
@@ -144,7 +144,7 @@
     },
     {
       "file": "core/timeline.js",
-      "hash": "c2d41c672369b349"
+      "hash": "1ec70a671569726a"
     },
     {
       "file": "core/vector-memory.js",

@@ -1,7 +1,7 @@
 /**
  * scripts/test-notes.mjs — 全局注入段（plugins/coreecho-plus/host/notes.js）的护栏。
  *
- * 为什么单开一支：这一段是「日记 + 整理稿锚点」的唯一注入点（QQ 桥接那份已退掉），
+ * 为什么单开一支：这一段是「日记 + 记忆锚点兜底」的注入点（v45 起锚点本体走记忆卡），
  * 它错了就是全端一起错，而且错法很隐蔽——读不到文件、config 传空、插值炸整轮，
  * 三种都表现为「她好像什么都没记得」，靠肉眼看不出来。
  */
@@ -41,7 +41,7 @@ const day = (offset) => {
 
 const NOW = new Date(2026, 11, 10, 12, 0, 0).getTime();
 
-test('顺序：日记在前、锚点在后（设计稿 §七 末条）', () => {
+test('顺序：日记在前、记忆锚点在后（设计稿 §七 末条）', () => {
   const { charDir, mem } = tmpMemory();
   writeDiary(charDir, [[day(0), '今天跟他互相放狠话。'], [day(1), '昨天聊了聊记忆。']]);
   writePages(mem, [{
@@ -50,7 +50,7 @@ test('顺序：日记在前、锚点在后（设计稿 §七 末条）', () => {
   }]);
   const text = renderNotes({ memoryDir: mem, reviewConfig: { enabled: true }, now: NOW });
   const iDiary = text.indexOf('【最近两天的日记】');
-  const iAnchor = text.indexOf('【我写下的印象】');
+  const iAnchor = text.indexOf('【记忆锚点】');
   assert.ok(iDiary >= 0, '缺日记抬头');
   assert.ok(iAnchor >= 0, '缺锚点抬头');
   assert.ok(iDiary < iAnchor, '顺序反了：日记应在锚点之前');
@@ -67,7 +67,7 @@ test('config 传空 → 锚点整块不出（normalizeReviewConfig 判 enabled:f
   }]);
   const text = renderNotes({ memoryDir: mem, reviewConfig: {}, now: NOW });
   assert.ok(text.includes('【最近两天的日记】'), '日记不该被 config 影响');
-  assert.ok(!text.includes('【我写下的印象】'), '没开 review 时不该出锚点');
+  assert.ok(!text.includes('【记忆锚点】'), '没开 review 时不该出锚点');
 });
 
 test('什么都没有 → 返回空串（不拿空节骗字数）', () => {
@@ -81,7 +81,7 @@ test('读不到/坏文件 → 空串，不抛（注入是锦上添花，不能�
   fs.writeFileSync(path.join(mem, 'review-pages.json'), '{不是 json', 'utf8');
   const text = renderNotes({ memoryDir: mem, reviewConfig: { enabled: true }, now: NOW });
   assert.equal(typeof text, 'string');
-  assert.ok(!text.includes('【我写下的印象】'), '坏 json 不该出锚点');
+  assert.ok(!text.includes('【记忆锚点】'), '坏 json 不该出锚点');
 });
 
 test('注册：name 唯一、interpolate:false、text 是函数（每 step 重算）', () => {
@@ -123,7 +123,7 @@ test('注册：没有 systemPrompt 服务 / 关着 → 不炸、不挂', () => {
 
 // ── 分场景（用户 m01917「记得我们要分场景」/ m01979 选 A） ──────────────────
 
-test('分场景：群聊 → 日记 + 记忆索引都给（2026-12-11 全局统一）', () => {
+test('分场景：QQ 群聊 → 日记照给；记忆锚点改由记忆卡注入，notes 不再重复给', () => {
   const { charDir, mem } = tmpMemory();
   writeDiary(charDir, [[day(0), '今天他洗澡去了。'], [day(1), '聊了聊记忆。']]);
   writePages(mem, [{
@@ -131,13 +131,12 @@ test('分场景：群聊 → 日记 + 记忆索引都给（2026-12-11 全局统�
   }]);
   const text = renderNotes({ memoryDir: mem, reviewConfig: { enabled: true }, scene: 'qq-group', now: NOW });
   assert.ok(text.includes('【最近两天的日记】'), '群里也该记得日记');
-  // [2026-12-11] 用户拍板「都分开吧，全局统一，要不每个都得改」：
-  //   以前群里不给整理稿（怕白花 token），现在两个块各场景一律给——
-  //   内容只由 core 一处生成，场景层面只剩「给不给」这一个开关。
-  assert.ok(text.includes('【我写下的印象】'), '群里也给她看得见自己的稿子（全局统一）');
+  // [2026-12-19 v45] 记忆锚点已经是短时记忆里的普通记录，由记忆卡统一注入；
+  //   notes 只负责 DSH 全局段的兜底，QQ 场景不再单独给一份（否则群里会重复）。
+  assert.ok(!text.includes('【记忆锚点】'), 'QQ 场景锚点走记忆卡，notes 不该再给');
 });
 
-test('分场景：主人私聊 → 日记 + 锚点都在', () => {
+test('分场景：QQ 主人私聊 → 日记在；锚点走记忆卡，notes 不重复', () => {
   const { charDir, mem } = tmpMemory();
   writeDiary(charDir, [[day(0), '今天他洗澡去了。']]);
   writePages(mem, [{
@@ -145,7 +144,7 @@ test('分场景：主人私聊 → 日记 + 锚点都在', () => {
   }]);
   const text = renderNotes({ memoryDir: mem, reviewConfig: { enabled: true }, scene: 'qq-owner', now: NOW });
   assert.ok(text.includes('【最近两天的日记】'));
-  assert.ok(text.includes('【我写下的印象】'));
+  assert.ok(!text.includes('【记忆锚点】'));
 });
 
 test('分场景：dispatch 子 agent → 整段不给', () => {
@@ -253,10 +252,10 @@ test('注册后的 text(context) 真按会话 id 认场景', () => {
   const dispText = captured.text({ agent: { id: 'sess-disp' }, scope: {} });
   const localText = captured.text({ agent: { id: 'sess-local' }, scope: {} });
   assert.ok(groupText.includes('【最近两天的日记】'));
-  // [2026-12-11 全局统一] 群会话也带记忆索引（以前是「群里不给」）
-  assert.ok(groupText.includes('【我写下的印象】'), '群会话也带记忆索引（全局统一）');
+  // [2026-12-19 v45] 记忆锚点归记忆卡；notes 只给 DSH 全局段兜底，QQ 群会话不再重复。
+  assert.ok(!groupText.includes('【记忆锚点】'), 'QQ 群会话的锚点走记忆卡，notes 不重复');
   assert.equal(dispText, '', 'dispatch 会话整段不给');
-  assert.ok(localText.includes('【我写下的印象】'), '本地会话该带锚点');
+  assert.ok(localText.includes('【记忆锚点】'), '本地会话该带锚点兜底');
 });
 
 // ── [localpatch:person-key] 三把钥匙接线：notes 收 person/ownerId 并传给 core ──

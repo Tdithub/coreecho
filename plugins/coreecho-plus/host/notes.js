@@ -26,19 +26,19 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261219-v44';
-import { parseDiaryMarkdown } from '../../../src/diary-md.js?rev=20261219-v44';
-import { renderDiaryDigest, dayKeyOf } from '../../../core/self-memory.js?rev=20261219-v44';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261219-v45';
+import { parseDiaryMarkdown } from '../../../src/diary-md.js?rev=20261219-v45';
+import { renderDiaryDigest, dayKeyOf } from '../../../core/self-memory.js?rev=20261219-v45';
 // [localpatch:day-digest] 写日记的参照：当天的 QQ 私聊 + 群聊摘要 + B 站流水（用户 2026-12-18 拍板）。
-import { renderDayDigest } from '../../../core/day-digest.js?rev=20261219-v44';
+import { renderDayDigest } from '../../../core/day-digest.js?rev=20261219-v45';
 // [localpatch:anchors-unified] 2026-12-11 用户拍板「都分开吧，全局统一，要不每个都得改」：
 //   内容只由 core 的 composeAnchorLines 一处生成（两个块、两个抬头都由它给），
 //   这里和桥接都只是**采纳点**——以后改口径/改阈值只动 core，不用逐场景改。
 //   selectReviewAnchors 保留：dev 侧用它挑「整理稿」这一半，勾子那半走 composeAnchorLines。
-import { selectReviewAnchors, composeAnchorLines, normalizeReviewConfig, anchorDensityDigest } from '../../../core/review-anchor.js?rev=20261219-v44';
-import { resolveMemoryCardPaths } from '../../../src/memory-card.js?rev=20261219-v44';
-import { REVIEW_STORE_FILE } from '../../../src/bridge/review-store.js?rev=20261219-v44';
-import { readPromptScene, SCENES } from '../lib/prompt-scenes.js?rev=20261219-v44';
+import { selectReviewAnchors, composeAnchorLines, normalizeReviewConfig, anchorDensityDigest } from '../../../core/review-anchor.js?rev=20261219-v45';
+import { resolveMemoryCardPaths } from '../../../src/memory-card.js?rev=20261219-v45';
+import { REVIEW_STORE_FILE } from '../../../src/bridge/review-store.js?rev=20261219-v45';
+import { readPromptScene, SCENES } from '../lib/prompt-scenes.js?rev=20261219-v45';
 // 日记本真身的口径只有一份（`<char>/bili/whale-diary.md`，没有 bili 层落 memory），
 // 这里复用 host/diary.js 的实现，避免第三处分叉。
 import { diaryFileOf } from './diary.js';
@@ -177,8 +177,17 @@ export function renderNotes({ memoryDir, reviewConfig = {}, scene = SCENES.DSH, 
       //   privacy 从 scene 推导：qq-group 是公开场合，其余（私聊/DSH/桌宠）不过筛不标记。
       //   她知道但不说（不是硬筛）——私事单独一组带规则句，主人例外（身份全局公开）。
       const privacy = scene === SCENES.QQ_GROUP ? 'public' : '';
+      // [localpatch:review-anchor-memory] 记忆锚点现在是记忆卡里的普通短时记忆：
+      //   QQ 场景的记忆卡 prompt 已经会列出【记忆锚点】，notes 这边不再重复列一份；
+      //   DSH 场景没有另注记忆卡 prompt，仍由 notes 从记忆卡记录里把锚点标题带上。
+      //   还没同步成记录的新页在 DSH 侧仍可由 composeAnchorLines 兜底。
+      const qqScene = String(scene).startsWith('qq-');
+      const noteRecords = reviewConfig?.hooks === false
+        ? []
+        : (qqScene ? records.filter((r) => r?.source !== 'review-anchor' && r?.kind !== 'review-anchor') : records);
       const out = composeAnchorLines({
-        pages, records: reviewConfig?.hooks === false ? [] : records,
+        pages: qqScene ? [] : pages,
+        records: noteRecords,
         config: reviewConfig, now, maxChars: NOTES_ANCHOR_CHARS,
         person, privacy, ownerId,
       });

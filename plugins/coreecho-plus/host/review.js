@@ -12,18 +12,18 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { runTool } from '../../../src/agent-toolbox.js?rev=20261219-v44';
-import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261219-v44';
-import { createReviewStore } from '../../../src/bridge/review-store.js?rev=20261219-v44';
-import { reviewAnchor } from '../../../core/index.js?rev=20261219-v44';
+import { runTool } from '../../../src/agent-toolbox.js?rev=20261219-v45';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261219-v45';
+import { createReviewStore } from '../../../src/bridge/review-store.js?rev=20261219-v45';
+import { reviewAnchor } from '../../../core/index.js?rev=20261219-v45';
 
 const WRITE_DESCRIPTION =
-  '写一段会话印象：把刚才那段对话里你真正留下的理解，写成一篇你自己的叙述，只用一个标题挂进记忆，'
-  + '正文随时能打开看。写的时候这段对话的原话会留在印象下面作参考；写了，这段对话就以印象留下，'
-  + '不再作为普通记忆进感时；不写也没关系，它才会作为普通记忆慢慢淡下去。不必总结，也不必交代清楚。';
+  '写一段记忆锚点：把刚才那段对话里你真正留下的理解，写成一篇你自己的叙述。'
+  + '标题会作为一条普通记忆进短时记忆，跟别的记忆一样有自己的权重和沉浮；正文和这段对话的原文参考会单独存在锚点页里，'
+  + '随时能用标题打开看。写了，这段对话就以锚点留下；不写也没关系，它才会作为普通记忆慢慢淡下去。不必总结，也不必交代清楚。';
 
 const READ_DESCRIPTION =
-  '打开你自己写过的一篇会话印象看正文。只记得标题里的几个字也行；'
+  '打开你自己写过的一篇记忆锚点看正文。只记得标题里的几个字也行；'
   + '正文后面如果附了当时那段对话的原文参考，也会一起给出来。一次只取一段，不会一次倒出整本。';
 
 const WRITE_PARAMETERS = {
@@ -43,7 +43,7 @@ const READ_PARAMETERS = {
   type: 'object',
   properties: {
     title: { type: 'string', description: '标题（或标题里的几个字）' },
-    id: { type: 'string', description: '印象 id（知道的话更准，可选）' },
+    id: { type: 'string', description: '记忆锚点 id（知道的话更准，可选）' },
     offset: { type: 'integer', description: '从第几个字开始（看后半段时用，默认 0）' },
     limit: { type: 'integer', description: '这次最多取多少字（默认 4000）' },
   },
@@ -71,7 +71,7 @@ export function registerReview(ctx, { enabled, log, dir: dirOverride } = {}) {
   if (enabled !== true) return () => {};
   const tools = ctx?.get?.('tools');
   if (!tools) {
-    log?.('[review] 未找到 tools 服务，会话印象两支笔未注册');
+    log?.('[review] 未找到 tools 服务，记忆锚点两支笔未注册');
     return () => {};
   }
 
@@ -142,7 +142,7 @@ export function registerReview(ctx, { enabled, log, dir: dirOverride } = {}) {
     },
   });
 
-  log?.('[review] 已注册 review_write / review_open（她自己的会话印象本子）');
+  log?.('[review] 已注册 review_write / review_open（她自己的记忆锚点本子）');
   return () => {
     for (const dispose of disposers) {
       try { dispose(); } catch { /* 忽略 */ }

@@ -211,7 +211,7 @@ export function createCoreRuntime({
      * 写：跑一轮维护。顺序与插件壳一致（都调 core 的同一批函数），但**不做**插件专属的事
      * （备份轮转、owner 通知、promptCache、shadow 审计行——那些留给宿主）。
      */
-    async tick({ forceDecay = false, mood = null } = {}) {
+    async tick({ forceDecay = false, mood = null, reviewPages = [] } = {}) {
       if (ticking) return { ok: false, code: 'tick.busy', error: '维护正在跑', hint: '等上一轮结束再调' };
       ticking = true;
       try {
@@ -226,6 +226,8 @@ export function createCoreRuntime({
             config: memoryConfig(),
             inboxLines: await collectInboxLines(),
             biliEntries: await collectBiliEntries(),
+            // [localpatch:review-anchor-memory] 宿主读到的记忆锚点页：只把标题同步成普通记忆记录。
+            reviewPages,
             now: startedAt,
             forceDecay,
             fullPaths: paths.memory,

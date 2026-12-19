@@ -107,9 +107,11 @@ console.log('【接线】');
 const bridgeText = fs.readFileSync(path.join(root, 'src/bridge.js'), 'utf8');
 const spText = fs.readFileSync(path.join(root, 'src/bridge/stage-pending.js'), 'utf8');
 
-test('bridge 把整理稿清单传进 stage-pending（不只是 core 会算）', () => {
-  assert(/pendingAnchors:\s*\(\)\s*=>/.test(bridgeText), 'bridge 缺 pendingAnchors 注入');
-  assert(bridgeText.includes('reviewAnchor.pendingAnchorRetirements'), 'bridge 没调 core 的 pendingAnchorRetirements');
+test('bridge 不再把记忆锚点清单传进 stage-pending（锚点走记忆卡普通短时生命周期）', () => {
+  // 2026-12-19 起锚点进记忆卡短时层，掉层提示由记忆卡自己的阶段/遗忘机制负责；
+  // 桥接这里显式返回 null，而不是继续算一套独立的锚点冷热。
+  assert(/pendingAnchors:\s*\(\)\s*=>\s*null/.test(bridgeText), 'bridge 应显式关闭 pendingAnchors');
+  assert(!bridgeText.includes('reviewAnchor.pendingAnchorRetirements'), 'bridge 不应再调旧的 pendingAnchorRetirements');
 });
 
 test('stage-pending 有 anchors-only 分支，且整理稿不受散记闸限制', () => {

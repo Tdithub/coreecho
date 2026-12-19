@@ -15,7 +15,7 @@
 //
 // 纯函数零 IO：整理稿正文存在哪（jsonl / md / sqlite）由宿主决定，这里只给结构与判据。
 
-import { stageOf } from './memory-stage.js?rev=20261219-v44';
+import { stageOf } from './memory-stage.js?rev=20261219-v45';
 
 export const REVIEW_ANCHOR_VERSION = 1;
 
@@ -676,7 +676,7 @@ export function sessionCloseReviewCue({
     //   写与不写是这段对话的分岔：写了就留下印象；不写，这段原文才作为普通记忆进去。
     line: '【这段聊完了】如果心里还剩点什么，就随手写两句吧——'
       + '写得乱没关系，写一半也没关系，不用总结，也不用交代清楚。'
-      + '（写进 review_write 就是你的会话印象，这段原文会留在印象下面作参考；不写，它会作为普通记忆慢慢淡下去）',
+      + '（写进 review_write 就是你的记忆锚点，正文另存、原文会留在锚点下面作参考；标题会作为普通记忆进短时记忆；不写，这段原文会作为普通记忆慢慢淡下去）',
   };
 }
 
@@ -849,6 +849,9 @@ export function memoryHooks(records = [], { now = Date.now(), config = {}, perso
   const privacyMode = String(o.privacyMode ?? 'mark');   // 'mark'（默认）| 'filter'（真敏感时）
   for (const rec of Array.isArray(records) ? records : []) {
     if (!rec) continue;
+    // [localpatch:review-anchor-memory] 记忆锚点已是记忆卡里的普通记录，由记忆卡/整理稿专用段
+    //   展示；这里不再把它的标题当成普通原文钩子重复排进【这几件还记得】。
+    if (rec.source === 'review-anchor' || rec.kind === 'review-anchor') continue;
     const w = Math.max(0, Number(rec.weight) || 0);
     if (w < Number(o.minWeight)) continue;
     if (!stages.has(stageOf(rec))) continue;
@@ -917,16 +920,44 @@ export function composeAnchorLines({ pages = [], records = [], config = {}, now 
   const hookCap = Math.max(1, Math.floor(Number(maxHooks) || HOOK_DEFAULTS.maxHooks));
   const reserve = Math.max(0, Math.min(hookCap, Math.floor(Number(privateReserve) || 0)));
   const items = [];
+  // [localpatch:review-anchor-memory] 记忆锚点优先从记忆卡的普通记录里来：它已经按普通权重/阶段
+  //   过日子（W 低于记忆卡可见线就自然不出现），正文和原文仍在 review-pages.json。
+  //   还没被维护同步到的页再按标题兜底，按 id 去重，保证刚写完的锚点当场看得见。
+  const anchorIds = new Set();
+  const anchorStages = new Set(HOOK_DEFAULTS.includeStages);
+  const anchorMinWeight = Number(HOOK_DEFAULTS.minWeight);
+  for (const rec of Array.isArray(records) ? records : []) {
+    if (!rec || (rec.source !== 'review-anchor' && rec.kind !== 'review-anchor')) continue;
+    const pageId = String(rec.sourceId ?? '').trim();
+    // 先登记 pageId：这条锚点即使已经沉下去，也不该让旧页面兜底把它重新捞出来。
+    if (pageId) anchorIds.add(pageId);
+    if (rec.forgetState === 'forgotten') continue;
+    if ((Number(rec.weight) || 0) < anchorMinWeight) continue;
+    if (!anchorStages.has(stageOf(rec))) continue;
+    const at = Number(rec.at) || Date.parse(rec.createdAt ?? '') || 0;
+    const day = stampOf(at);
+    const title = String(rec.title ?? rec.text ?? '').trim().slice(0, 30);
+    if (!title) continue;
+    const affect = recordAffect(rec, { now, config: cfg });
+    const meta = affect?.label ? `·${affect.label}` : '';
+    items.push({
+      source: 'memoryAnchor', id: String(rec.id ?? ''), at,
+      score: Math.min(1, (Number(rec.weight) || 0) / 10),
+      text: `· ${day ? `${day} ` : ''}${title}（记忆锚点${meta}）`,
+    });
+  }
   for (const pg of Array.isArray(pages) ? pages : []) {
     if (!pg || !String(pg.title ?? '').trim()) continue;
+    const pageId = String(pg.id ?? '');
+    if (anchorIds.has(pageId)) continue;
     const st = reviewAnchorScore(pg, { config: cfg, now });
     const at = Number(pg.createdAt ? Date.parse(pg.createdAt) : 0) || Number(pg.at) || 0;
     const day = stampOf(at);
     const affect = pg.affect && typeof pg.affect === 'object' ? pg.affect.label ?? '' : '';
     items.push({
-      source: 'page', id: String(pg.id ?? ''), at,
+      source: 'page', id: pageId, at,
       score: Math.min(1, (Number(st?.score) || 0) / 2.5),
-      text: `· ${day ? `${day} ` : ''}${String(pg.title).trim().slice(0, 30)}（我写的${affect ? `·${affect}` : ''}）`,
+      text: `· ${day ? `${day} ` : ''}${String(pg.title).trim().slice(0, 30)}（记忆锚点${affect ? `·${affect}` : ''}）`,
     });
   }
   const privateItems = [];
@@ -964,7 +995,8 @@ export function composeAnchorLines({ pages = [], records = [], config = {}, now 
   //   【这几件还记得】…（原文）
   // 不分的话，混排在同一列表里，以后读提示词会以为是同一类内容重复了两轮。
   // [2026-12-19 用户改名] 运行时可见的「整理稿」统一叫「会话印象/印象」；内部 store/工具名沿用 review。
-  const PAGES_HEAD = '【我写下的印象】';
+  // [localpatch:review-anchor-memory] 用户 2026-12-19 定名：「会话印象」统一叫「记忆锚点」。
+  const PAGES_HEAD = '【记忆锚点】';
   // [2026-12-12 用户拍板「加」] 抬头下面那一句是写给**她自己**的工具提醒：说「打开」+标题，
   //   review_open 就能按标题翻到那篇。12-11 收编进 core 时被当成说明文字丢了，她也就少了这条线索。
   // 代价：整理稿标题 10~20 字，这句固定 26 字；只在真有整理稿且预算够时出。
@@ -984,22 +1016,23 @@ export function composeAnchorLines({ pages = [], records = [], config = {}, now 
   //   挤进 items 再排序就永远落选——实机 1 篇整理稿 + 39 条 long 时 used.pages 恒为 0，
   //   【我整理过的】整段从没出现过，那句用法自然也没人看得见。
   //   pageSlots 默认 1（她写一篇就占一格，多写不给），budget 不够时与其他行一样让位。
-  const pageSlots = pages.length ? 1 : 0;
+  const hasAnchors = items.some((it) => it.source === 'page' || it.source === 'memoryAnchor');
+  const pageSlots = hasAnchors ? 1 : 0;
   const normalCap = Math.max(1, hookCap - privateSlots - pageSlots);
-  const pageItems = items.filter((it) => it.source === 'page').slice(0, pageSlots);
-  const recordItems = items.filter((it) => it.source !== 'page');
+  const pageItems = items.filter((it) => it.source === 'page' || it.source === 'memoryAnchor').slice(0, pageSlots);
+  const recordItems = items.filter((it) => it.source !== 'page' && it.source !== 'memoryAnchor');
   const renderItems = [...pageItems, ...recordItems.slice(0, normalCap)];
   omitted += items.length - renderItems.length;
   for (const it of renderItems) {
     // 换组时先把抬头当独立一行放进去（不带 · 前缀，和内容行区分）
     if (it.source !== lastSource) {
-      const head = it.source === 'page' ? PAGES_HEAD : RECORDS_HEAD;
+      const head = (it.source === 'page' || it.source === 'memoryAnchor') ? PAGES_HEAD : RECORDS_HEAD;
       if (chars + head.length + 1 > budget) { omitted += 1; break; }
       lines.push(head);
       chars += head.length + 1;
       lastSource = it.source;
       // 第一次摆整理稿抬头时补那句用法；预算不够就先不给正文，抬头+提示一起让位
-      if (it.source === 'page' && chars + PAGES_HINT.length + 1 <= budget) {
+      if ((it.source === 'page' || it.source === 'memoryAnchor') && chars + PAGES_HINT.length + 1 <= budget) {
         lines.push(PAGES_HINT);
         chars += PAGES_HINT.length + 1;
         pagesHinted = true;
@@ -1008,7 +1041,7 @@ export function composeAnchorLines({ pages = [], records = [], config = {}, now 
     if (chars + it.text.length + 1 > budget) { omitted += 1; continue; }
     lines.push(it.text);
     chars += it.text.length + 1;
-    used[it.source === 'page' ? 'pages' : 'records'] += 1;
+    used[(it.source === 'page' || it.source === 'memoryAnchor') ? 'pages' : 'records'] += 1;
   }
   // 私密组：正常内容之后追加（她知道，但规则句说明不主动提）
   let privateCount = 0;

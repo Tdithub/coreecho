@@ -52,7 +52,7 @@ async function promptFor({ key, reason = 'question', config, files }) {
   }
 }
 
-test('群聊：日记摘要 + 记忆索引都给（2026-12-11 全局统一）', async () => {
+test('群聊：日记摘要照给；记忆锚点走记忆卡，notes 不再单独给', async () => {
   const text = await promptFor({
     key: 'group:456',
     config: { ownerQQ: OWNER, review: REVIEW_ON },
@@ -60,31 +60,32 @@ test('群聊：日记摘要 + 记忆索引都给（2026-12-11 全局统一）', 
   });
   assert.equal(count(text, '【最近两天的日记】'), 1, '日记摘要该出现且只出现一次');
   assert.ok(text.includes('夜里听雨声'), '日记正文该带出来');
-  // [2026-12-11] 用户拍板「都分开吧，全局统一」：群里也给，且只给一份
-  assert.equal(count(text, '【我写下的印象】'), 1, '群里也给她看得见自己的稿子（且只一份）');
-  assert.ok(text.includes('修电脑那晚'), '群的注入里也该有标题');
+  // [2026-12-19 v45] 记忆锚点进短时记忆后由记忆卡给（本夹具没有 memory-card prompt，故这里 0）；
+  //   notes 在 QQ 场景不再重复一份，避免两处各给一次。
+  assert.equal(count(text, '【记忆锚点】'), 0, 'QQ 群锚点走记忆卡，notes 不重复');
+  assert.ok(!text.includes('修电脑那晚'), 'notes 不该再把锚点标题塞进 QQ 提示词');
 });
 
-test('主人私聊：日记 + 锚点各一份，不重复', async () => {
+test('主人私聊：日记在；记忆锚点走记忆卡，notes 不重复、不泄正文', async () => {
   const text = await promptFor({
     key: `private:${OWNER}`,
     config: { ownerQQ: OWNER, review: REVIEW_ON },
     files: { ...DIARY, ...PAGES },
   });
   assert.equal(count(text, '【最近两天的日记】'), 1);
-  assert.equal(count(text, '【我写下的印象】'), 1, '锚点只该有一份（reviewPromptBlock 不再拼它）');
-  assert.ok(text.includes('修电脑那晚'), '锚点该给标题');
-  assert.ok(!text.includes('正文不该出现在注入里'), '锚点只给标题，正文一个字都不进');
+  assert.equal(count(text, '【记忆锚点】'), 0, 'QQ 私聊锚点走记忆卡，notes 不重复');
+  assert.ok(!text.includes('修电脑那晚'), 'notes 不该再把锚点标题塞进 QQ 提示词');
+  assert.ok(!text.includes('正文不该出现在注入里'), '锚点正文一个字都不进提示词');
 });
 
-test('review.enabled 关着：日记照给，锚点整段不出现', async () => {
+test('review.enabled 关着：日记照给，记忆锚点整段不出现', async () => {
   const text = await promptFor({
     key: `private:${OWNER}`,
     config: { ownerQQ: OWNER, review: { enabled: false } },
     files: { ...DIARY, ...PAGES },
   });
   assert.equal(count(text, '【最近两天的日记】'), 1);
-  assert.equal(count(text, '【我写下的印象】'), 0);
+  assert.equal(count(text, '【记忆锚点】'), 0);
 });
 
 test('没有日记文件：两段都空，提示词照常出（注入失败不能弄坏唤醒）', async () => {
@@ -94,7 +95,7 @@ test('没有日记文件：两段都空，提示词照常出（注入失败不�
     files: {},
   });
   assert.equal(count(text, '【最近两天的日记】'), 0);
-  assert.equal(count(text, '【我写下的印象】'), 0);
+  assert.equal(count(text, '【记忆锚点】'), 0);
   assert.ok(text.includes('【唤醒】'), '主体结构还在');
 });
 

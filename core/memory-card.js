@@ -31,33 +31,33 @@ import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import path from 'node:path';
-import { sliceHead } from './support/safe-text.js?rev=20261219-v44';
-import { normalizeMemoryRouteConfig } from './memory-route.js?rev=20261219-v44';
-import { classifyKnowledgeSource, sourceConfidence, applyConfidenceBoost, DEFAULT_SOURCE_CONF, KNOWLEDGE_SOURCES } from './metacognition.js?rev=20261219-v44';
+import { sliceHead } from './support/safe-text.js?rev=20261219-v45';
+import { normalizeMemoryRouteConfig } from './memory-route.js?rev=20261219-v45';
+import { classifyKnowledgeSource, sourceConfidence, applyConfidenceBoost, DEFAULT_SOURCE_CONF, KNOWLEDGE_SOURCES } from './metacognition.js?rev=20261219-v45';
 // [localpatch:v19-alignment] reinforceAssoc = §5.2 共检索 Hebbian 强化；textSimilarity = 倒摄干扰/前摄拥挤要的相似度。
-import { DEFAULT_ASSOC_CONFIG, normalizeAssocConfig, normalizeAssocList, buildAssoc, decayAssoc, spreadActivation, reinforceAssoc, textSimilarity } from './associative-network.js?rev=20261219-v44';
-import { DEFAULT_SCHEMA_CONFIG, normalizeSchemaConfig, normalizeSchemaList, refreshSchemas, renderSchemaBlock, filterSchemasByVisible } from './schema.js?rev=20261219-v44';
-import { DEFAULT_SATIATION, DEFAULT_PEAK_END, DEFAULT_SPACING, normalizeSatiation, normalizePeakEnd, normalizeSpacing, satiationFactor, peakEndBoost, spacingBoost, W_MAX, distinctLabelDays, applySatiationScale } from './weight-effects.js?rev=20261219-v44';
+import { DEFAULT_ASSOC_CONFIG, normalizeAssocConfig, normalizeAssocList, buildAssoc, decayAssoc, spreadActivation, reinforceAssoc, textSimilarity } from './associative-network.js?rev=20261219-v45';
+import { DEFAULT_SCHEMA_CONFIG, normalizeSchemaConfig, normalizeSchemaList, refreshSchemas, renderSchemaBlock, filterSchemasByVisible } from './schema.js?rev=20261219-v45';
+import { DEFAULT_SATIATION, DEFAULT_PEAK_END, DEFAULT_SPACING, normalizeSatiation, normalizePeakEnd, normalizeSpacing, satiationFactor, peakEndBoost, spacingBoost, W_MAX, distinctLabelDays, applySatiationScale } from './weight-effects.js?rev=20261219-v45';
 // [localpatch:memory-stage] 分层状态机：感时→长期→归档，W 与时间线驱动升降（纯函数，写回由 refreshMemoryStages 做）。
-import { resolveStage, demotionNotices, normalizeStageConfig, stageOf, DEFAULT_STAGE_CONFIG, MEMORY_STAGES } from './memory-stage.js?rev=20261219-v44';
+import { resolveStage, demotionNotices, normalizeStageConfig, stageOf, DEFAULT_STAGE_CONFIG, MEMORY_STAGES } from './memory-stage.js?rev=20261219-v45';
 // [localpatch:liking-feedback] 好感维度反哺（大纲 §16 v6 通路①④⑤）。
-import { DEFAULT_LIKING_CONFIG, normalizeLikingConfig, likingIndex, netOf, retrievalFactor, suppressionScale, weightDelta, recalledValence } from './liking.js?rev=20261219-v44';
+import { DEFAULT_LIKING_CONFIG, normalizeLikingConfig, likingIndex, netOf, retrievalFactor, suppressionScale, weightDelta, recalledValence } from './liking.js?rev=20261219-v45';
 // [localpatch:forgetting-curve] W 连续值驱动的遗忘（设计文档 §4.5/§6）：2026-12-01 用户拍板接管，默认开；只接管 weight 与淡化状态
 // [localpatch:recharge-hook] 检索回冲（§4.3）也从这个模块取：rechargeWeight 是「状态机回冲」那半边（衰减的反向）。
-import { DEFAULT_FORGETTING_CONFIG, normalizeForgettingConfig, stepForgetting, rechargeWeight, rechargeGateOf, suppressionTerm, retroInterference, proactiveCrowd, intrude, extinction, extinctionStep, extinctionRevival } from './forgetting-curve.js?rev=20261219-v44';
+import { DEFAULT_FORGETTING_CONFIG, normalizeForgettingConfig, stepForgetting, rechargeWeight, rechargeGateOf, suppressionTerm, retroInterference, proactiveCrowd, intrude, extinction, extinctionStep, extinctionRevival } from './forgetting-curve.js?rev=20261219-v45';
 // [localpatch:v19-alignment] §27 睡眠巩固 / 闪光灯打标 / 效价翻转更新：此前是"纯函数零接线"的死代码，现在接到
 // 维护器（maintainMemoryCard）与入库路径上，全部由 consolidation.enabled（默认 false）总控，行为零变化。
-import { DEFAULT_CONSOLIDATION_CONFIG, normalizeConsolidationConfig, applyFlashbulb, shouldSleep, sleepConsolidate, resolveByTarget } from './memory-consolidation.js?rev=20261219-v44';
+import { DEFAULT_CONSOLIDATION_CONFIG, normalizeConsolidationConfig, applyFlashbulb, shouldSleep, sleepConsolidate, resolveByTarget } from './memory-consolidation.js?rev=20261219-v45';
 // [localpatch:v19-alignment] §6.2 主动抑制用「回避动机 Avo」，不再拿强度 I 顶替 Avo。
-import { avoidanceOf, arousalOf } from './predict-affect.js?rev=20261219-v44';
+import { avoidanceOf, arousalOf } from './predict-affect.js?rev=20261219-v45';
 // [localpatch:v19-alignment] §7.4 随机检索（softmax + ε 探索 + 熟悉度闸）与 §22 联想跳跃/决策冲动。
-import { DEFAULT_SAMPLING, normalizeSamplingConfig, sampleRecall, applyRif, RIF_THETA, RIF_DECAY } from './recall-sampling.js?rev=20261219-v44';
-import { normalizeSpontaneityConfig, maybeLeap, spontaneousRecall } from './spontaneity.js?rev=20261219-v44';
+import { DEFAULT_SAMPLING, normalizeSamplingConfig, sampleRecall, applyRif, RIF_THETA, RIF_DECAY } from './recall-sampling.js?rev=20261219-v45';
+import { normalizeSpontaneityConfig, maybeLeap, spontaneousRecall } from './spontaneity.js?rev=20261219-v45';
 // [localpatch:kg-persist] 设计稿 v50 F1：知识图落卡 + 睡眠期模板学习（只进图、绝不进权重）。
-import { kgFromJSON, kgToJSON, learnFromRecords, KG_MAX_TRIPLES } from './mind-model.js?rev=20261219-v44';
-import { inboxLockPath, rotateInboxGenerations, withLock } from './support/inbox-lock.js?rev=20261219-v44';
+import { kgFromJSON, kgToJSON, learnFromRecords, KG_MAX_TRIPLES } from './mind-model.js?rev=20261219-v45';
+import { inboxLockPath, rotateInboxGenerations, withLock } from './support/inbox-lock.js?rev=20261219-v45';
 // [localpatch:mood-single-writer] 全局心境 V_cur 的持久化形状与「要不要写」的判定（纯函数）。
-import { applyMoodValence, cardMoodValence, normalizeMoodValence } from './mood-valence.js?rev=20261219-v44';
+import { applyMoodValence, cardMoodValence, normalizeMoodValence } from './mood-valence.js?rev=20261219-v45';
 
 
 // [localpatch:hit-cooldown-cfg] 命中冷却时长：env > config.json 的 memoryCard.hitCooldownHours > 6 小时
@@ -1789,7 +1789,7 @@ export function computeWeight0(scored, cfg = {}) {
 
 /** [localpatch:novelty-split] 新颖度打折与检索排序分的实现在 core/weight-effects.js（唯一实现），
  *  这里只做再导出，保持 `core/memory-card.js` 的旧导入路径不变。 */
-export { applySatiationScale, retrievalScore } from './weight-effects.js?rev=20261219-v44';
+export { applySatiationScale, retrievalScore } from './weight-effects.js?rev=20261219-v45';
 
 /** [localpatch:effect-layers] 加性效果层：峰终（重历抬权）+ 检索回冲（spacing/recharge 的持久化 boost）。
  *  三个重算点都必须走这里，否则 peakEnd / 检索回冲 会被 computeWeight0 覆盖抹掉（与 satiation 同款坑）。 */
@@ -3011,6 +3011,82 @@ function makeRecord(input, config, now) {
     // [localpatch:extinction] 还没消退过；第一次安全/威胁回想才盖戳
     extinctionAt: '',
   };
+}
+
+/**
+ * [localpatch:review-anchor-memory] 把「记忆锚点」页同步成记忆卡里的普通记录。
+ *
+ * 用户 2026-12-19 拍板：锚点进短时记忆（staging），跟普通记忆一样参与权重与衰减；
+ * 但正文（body）和原文参考（sourceText）仍按原设计留在 review-pages.json，不复制进卡。
+ * 记录只带标题与来源 id，`review_open` 负责按标题/id 回原文页取正文与原文。
+ * 不能设 `anchor:true`：那在记忆卡里是「永久不淘汰」的置顶位，不是「记忆锚点」这个来源。
+ */
+export function syncReviewAnchorRecords(card, pages = [], config = {}, now = Date.now()) {
+  if (!card || !Array.isArray(card.records)) return { added: 0, updated: 0, changed: false };
+  let added = 0;
+  let updated = 0;
+  const seen = new Set();
+  for (const page of Array.isArray(pages) ? pages : []) {
+    const sourceId = String(page?.id ?? '').trim();
+    const rawTitle = String(page?.title ?? '').trim();
+    if (!sourceId || !rawTitle) continue;
+    // 用与 makeRecord 同一套清洗/截断，避免每轮维护因空格/脱敏差异重复 update。
+    const cleanTitle = short(redactForMemory(scrubPastedStructure(rawTitle, { stripTimes: true }), {
+      scope: 'qq', maxChars: 100,
+    }), 80).trim();
+    if (!cleanTitle) continue;
+    seen.add(sourceId);
+    const existing = card.records.find((item) => item && item.source === 'review-anchor' && item.sourceId === sourceId);
+    if (existing) {
+      let touched = false;
+      if (existing.title !== cleanTitle) { existing.title = cleanTitle; touched = true; }
+      if (existing.text !== cleanTitle) { existing.text = cleanTitle; touched = true; }
+      // 旧数据如果误被当成置顶/永久记忆，纠正回普通记录；不重置它已有的 stage / weight。
+      if (existing.pinned === true || existing.anchor === true) {
+        existing.pinned = false;
+        existing.anchor = false;
+        touched = true;
+      }
+      if (touched) { existing.updatedAt = iso(now); updated += 1; }
+      continue;
+    }
+    const at = Number(page?.at) || timeOf(page?.createdAt, now);
+    const record = makeRecord({
+      source: 'review-anchor',
+      sourceId,
+      kind: 'review-anchor',
+      title: cleanTitle,
+      text: cleanTitle,
+      // 只存标题；正文/原文留在 review-pages.json，别复制进记忆卡。
+      platform: 'qq',
+      scope: 'qq',
+      // 锚点是她自己写下的全局记忆，不是某段私聊：群聊/私聊都该看得到，
+      // 所以不能标 private/isPrivate，否则 visibleFor 会在群里把它当私聊筛掉。
+      private: false,
+      isSelf: true,
+      speaker: '我',
+      isOwner: false,
+      isPrivate: false,
+      tags: ['review-anchor'],
+      createdAt: at,
+      lastSeenAt: at,
+      sceneAt: at,
+    }, config, now);
+    if (!record) continue;
+    record.source = 'review-anchor';
+    record.kind = 'review-anchor';
+    record.title = cleanTitle;
+    record.text = cleanTitle;
+    record.pinned = false;
+    record.anchor = false;
+    record.stage = 'staging';
+    record.tags = [...new Set([...(record.tags || []), 'review-anchor'])].slice(0, 12);
+    card.records.push(record);
+    added += 1;
+  }
+  // 源页删掉了，记录不跟着删：它已经是一条普通记忆，继续按自己的生命周期走。
+  if (added || updated) card.updatedAt = iso(now);
+  return { added, updated, changed: added > 0 || updated > 0, seen };
 }
 
 function findDuplicate(card, record) {
@@ -5091,6 +5167,13 @@ export function recordLine(record, { platform = 'qq', full = false, ownerLabel =
   // 否则和 QQ 群的记忆放在一张卡上会分不清谁说的。
   const petFace = record.platform === 'pet' || record.scope === 'pet';
   const source = memorySourceLabel(record);
+  // [localpatch:review-anchor-memory] 记忆锚点在卡里只挂标题；正文与原文仍在 review-pages.json，
+  //   提示她自己用「打开」+标题去翻。不要在这里重复正文。
+  if (record.source === 'review-anchor') {
+    const title = short(record.title || rawText, 30);
+    const line = `- ${dateTimeOf(record.createdAt)}【记忆锚点】${title}`;
+    return full ? `${line}（重要 ${record.importance}）` : line;
+  }
   if (v) {
     // —— 拟人化口吻 ——
     const ageDays = Math.max(0, (now - timeOf(record.createdAt, now)) / 86400000);
@@ -5206,6 +5289,9 @@ function visibleFor(card, platform, cfg, conversationKey = '', runtimeSharing = 
       return cfg.includeQqInBili && record.scope === 'qq';
     }
     if (platform !== 'qq' || !current) return true;
+    // [localpatch:review-anchor-memory] 记忆锚点是她的全局自述，不是某次对话的私聊记录；
+    //   群聊和私聊都应看得到（旧设计里独立注入时也是所有 QQ 场景都有）。
+    if (record.source === 'review-anchor') return true;
     if (currentGroup) {
       // 私聊记忆永不出现在群里；跨群只看同圈。
       if (recordIsPrivate(record) || record.platform === 'pet' || record.scope === 'pet') return false;
@@ -5287,6 +5373,7 @@ function sectionize(card, { platform = 'all', now = Date.now(), config = {}, con
   const rf = typeof runtimeSharing?.recordFilter === 'function' ? runtimeSharing.recordFilter : null;
   const visible = rf ? visible0.filter((r) => rf(r, { platform, conversationKey: current })) : visible0;
   const firstMet = [];
+  const memoryAnchors = [];
   const anchors = [];
   const privateGroup = [];
   const initial = [];
@@ -5314,6 +5401,9 @@ function sectionize(card, { platform = 'all', now = Date.now(), config = {}, con
     }
   }
   for (const record of visible.filter((item) => item.firstMet)) push(firstMet, record);
+  // [localpatch:review-anchor-memory] 记忆锚点是普通短时记忆记录，但保留自己的小标题；
+  //   只挂标题（正文/原文在 review-pages.json），不再走「永远不会忘的」置顶位。
+  for (const record of visible.filter((item) => item.source === 'review-anchor' && !item.firstMet)) push(memoryAnchors, record);
   for (const record of visible.filter((item) => item.pinned && !item.firstMet)) push(anchors, record);
   // 「最近」优先于「最初/和主人」：只要是最近 N 天、非置顶、非初次相遇，
   // 不管它是不是 owner/isInitial，都先归 recent。否则 owner+isInitial 会把
@@ -5344,6 +5434,7 @@ function sectionize(card, { platform = 'all', now = Date.now(), config = {}, con
 
   return {
     firstMet: firstMet.sort(byRecent),
+    memoryAnchors: memoryAnchors.sort((a, b) => timeOf(b.createdAt, 0) - timeOf(a.createdAt, 0)),
     anchors: anchors.sort(byImportance),
     privateGroup: privateGroup.sort(byImportance),
     initial: initial.sort((a, b) => timeOf(a.createdAt, 0) - timeOf(b.createdAt, 0)),
@@ -5395,10 +5486,10 @@ export function renderMemoryCard(card, options = {}) {
     if (Array.isArray(sections[key])) sections[key].sort(depthCompare); // [localpatch:depth-sort]
   }
   const limits = full
-    ? { firstMet: 9999, anchors: 9999, initial: 9999, owner: 9999, recent: 9999, bili: 9999, qq: 9999, pet: 9999, fuzzy: 9999, revival: 9999 }
+    ? { firstMet: 9999, memoryAnchors: 9999, anchors: 9999, initial: 9999, owner: 9999, recent: 9999, bili: 9999, qq: 9999, pet: 9999, fuzzy: 9999, revival: 9999 }
     : (platform === 'bili'
-      ? { firstMet: 0, anchors: 4, initial: 0, owner: 0, recent: 6, bili: 8, qq: 0, pet: 0, fuzzy: 3, revival: 3 }
-      : { firstMet: 1, anchors: 5, initial: 4, owner: 7, recent: 12, bili: 4, qq: 7, pet: 4, fuzzy: 3, revival: 5 });
+      ? { firstMet: 0, memoryAnchors: 4, anchors: 4, initial: 0, owner: 0, recent: 6, bili: 8, qq: 0, pet: 0, fuzzy: 3, revival: 3 }
+      : { firstMet: 1, memoryAnchors: 6, anchors: 5, initial: 4, owner: 7, recent: 12, bili: 4, qq: 7, pet: 4, fuzzy: 3, revival: 5 });
     // [localpatch:revival] 复活位：被命中过 ≥2 次、但这次没有任何分节选到它的旧事
     // surfacedIds 只统计"真正被选进 prompt 的"，否则几乎所有记录都在某个分节数组里 → 复活位永远空
     const surfacedIds = new Set()
@@ -5407,6 +5498,7 @@ export function renderMemoryCard(card, options = {}) {
         for (const rec of (array ?? []).slice(0, limit ?? 0)) surfacedIds.add(rec.id)
       }
       pick(sections.firstMet, limits.firstMet)
+      pick(sections.memoryAnchors, limits.memoryAnchors)
       pick(sections.anchors, limits.anchors)
       pick(sections.initial, limits.initial)
       pick(sections.owner, limits.owner)
@@ -5423,6 +5515,11 @@ export function renderMemoryCard(card, options = {}) {
         || (Date.parse(b.createdAt || 0) || 0) - (Date.parse(a.createdAt || 0) || 0))
   const calls = [
     { key: 'firstMet', title: `## 初次相遇（和${ownerLabel}）`, priority: 120, lines: sections.firstMet.slice(0, limits.firstMet).map((record) => lineOf(record)) },
+    // [localpatch:review-anchor-memory] 记忆锚点作为短时记忆里的普通记录出现；标题进卡，正文/原文回锚点页打开。
+    { key: 'memoryAnchors', title: '## 记忆锚点（我写下来的）', priority: 108,
+      lines: sections.memoryAnchors.length
+        ? ['（想细看哪篇，说「打开」+标题，我按标题就能开）', ...sections.memoryAnchors.slice(0, limits.memoryAnchors).map((record) => lineOf(record))]
+        : [] },
     { key: 'anchors', title: '## 永远不会忘的', priority: 100, lines: sections.anchors.slice(0, limits.anchors).map((record) => lineOf(record)) },
     { key: 'initial', title: `## 最初的日子（和${ownerLabel}）`, priority: 26, lines: sections.initial.slice(0, limits.initial).map((record) => lineOf(record)) },
     { key: 'owner', title: `## 和${ownerLabel}（管理员）的记忆`, priority: 28, lines: sections.owner.slice(0, limits.owner).map((record) => lineOf(record)) },
@@ -6208,6 +6305,9 @@ export function maintainMemoryCard({
   config = {},
   biliEntries = [],
   inboxLines = [],
+  // [localpatch:review-anchor-memory] 记忆锚点页（review-pages.json 的 pages）。只同步标题成普通记录，
+  //   正文/原文仍留在页里由 review_open 打开。
+  reviewPages = [],
   now = Date.now(),
   forceDecay = false,
   fullPaths = null,
@@ -6239,6 +6339,10 @@ export function maintainMemoryCard({
   const qq = ingestInboxLines(card, inboxLines, cfg, now, effectiveMood);
   if (qq.added) changed = true;
   if (qq.processed) changed = true;
+  // [localpatch:review-anchor-memory] 记忆锚点也进入普通短时记忆（只带标题；正文/原文留在锚点页）。
+  //   放在衰减/分层结算之前：新进来的锚点同轮就能按普通记录参与生命周期。
+  const reviewAnchorSync = syncReviewAnchorRecords(card, reviewPages, cfg, now);
+  if (reviewAnchorSync.changed) changed = true;
   // **先归档再衰减**：刚进来的旧记忆/冷门记忆也可能在同一次补跑里被忘掉。
   // 全量卡是 JSONL：这里只 append 新行，不读整个档案、也不重写。
   const fullAdded = fullPaths ? archiveDecayedToFull(fullPaths, card, fullCfg, now) : 0;
@@ -6423,6 +6527,8 @@ export function maintainMemoryCard({
     bili: bili.added,
     qq: Math.max(0, (qq.added || 0) - (qq.addedPet || 0)),
     pet: qq.addedPet || 0,
+    // [localpatch:review-anchor-memory] 本轮从锚点页同步进卡的新增/更新条数（标题级记录）。
+    reviewAnchors: { added: reviewAnchorSync.added, updated: reviewAnchorSync.updated },
     // [localpatch:selective-encoding] 本轮被 salience 闸挡下的条数（QQ + B站）。
     // 不带出来 -> 插件拿不到 -> 卡片统计在涨、日志永远不响（观测口径断在这）。
     skippedLowSalience: (Number(qq.skippedLowSalience) || 0) + (Number(bili.skippedLowSalience) || 0),

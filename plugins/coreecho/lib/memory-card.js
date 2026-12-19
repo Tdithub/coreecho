@@ -16,12 +16,12 @@ import path from 'node:path';
 import { BACKUP_DIR, QQ_CONFIG, QQ_STATE_DIR, STATE_DIR, maskPath } from './paths.js';
 import {
   activeMemoryPaths, activePlatformStateDir,
-} from '../../../src/character-persona.js?rev=20261219-v44';
+} from '../../../src/character-persona.js?rev=20261219-v45';
 // [localpatch:self-model] 伙伴「自我」shadow：tick 里算一份（只算不注入），落观测行看「她对自己的认知」。
-import { buildSelfModel } from '../../../src/self-model.js?rev=20261219-v44';
+import { buildSelfModel } from '../../../src/self-model.js?rev=20261219-v45';
 // [localpatch:review-schema] 她的整理稿并进「稳定认知」再预生成 prompt（交接单 §3，路线 D）
-import { withReviewSchemas } from '../../../src/review-schema.js?rev=20261219-v44';
-import { REVIEW_STORE_FILE } from '../../../src/bridge/review-store.js?rev=20261219-v44';
+import { withReviewSchemas } from '../../../src/review-schema.js?rev=20261219-v45';
+import { REVIEW_STORE_FILE } from '../../../src/bridge/review-store.js?rev=20261219-v45';
 import { backupFile, listBackups, readJson, readUnified, writeJsonAtomic, writeTextAtomic } from './store.js';
 import {
   DEFAULT_MEMORY_CARD_CONFIG, addManualMemory, addMemoryRecord, archiveDecayedToFull, clearFirstMeeting,
@@ -29,23 +29,23 @@ import {
   markOwnerNotified, memoryCardStatus, mergeMemories, normalizeMemoryCardConfig,
   readAllFullRecords, recallFullMemory, refreshInitialState, renderFullMemoryCard, renderMemoryCard,
   saveFullMemoryCard, saveMemoryCardOutputs, shouldNotifyOwner,
-} from '../../../core/index.js?rev=20261219-v44';
-import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.js?rev=20261219-v44';
+} from '../../../core/index.js?rev=20261219-v45';
+import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.js?rev=20261219-v45';
 // [localpatch:low-info-sample] 2026-12-12：低信息闸的「被拦样本」走 core 的模块级 sink。
-import { memoryCard as coreMemoryCard } from '../../../core/index.js?rev=20261219-v44';
-import { readMoodValence } from '../../../core/index.js?rev=20261219-v44';
-import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261219-v44';
-import { mineUserEntries } from '../../../src/user-model-miner.js?rev=20261219-v44';
-import { diaryImpulse, diaryPromptHint } from '../../../src/diary.js?rev=20261219-v44';
-import { emergencyState } from '../../../src/emergency-switch.js?rev=20261219-v44';
-import { recentDegradations } from '../../../src/degradation-log.js?rev=20261219-v44';
-import { orchestrateMemory, securityRecordFilter, tierRecordFilter } from '../../../src/memory-orchestration.js?rev=20261219-v44';
+import { memoryCard as coreMemoryCard } from '../../../core/index.js?rev=20261219-v45';
+import { readMoodValence } from '../../../core/index.js?rev=20261219-v45';
+import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261219-v45';
+import { mineUserEntries } from '../../../src/user-model-miner.js?rev=20261219-v45';
+import { diaryImpulse, diaryPromptHint } from '../../../src/diary.js?rev=20261219-v45';
+import { emergencyState } from '../../../src/emergency-switch.js?rev=20261219-v45';
+import { recentDegradations } from '../../../src/degradation-log.js?rev=20261219-v45';
+import { orchestrateMemory, securityRecordFilter, tierRecordFilter } from '../../../src/memory-orchestration.js?rev=20261219-v45';
 // [localpatch:memory-stage-keep] 记忆自主权（keep / letGo）与分层盘点：一律走 core/index.js 门面
 // （直连 src/memory-*.js 会被 test-core-rev-sync 判为跨层裸 import）。
-import { keepMemoryRecord, letGoMemoryRecord, postponeDemotion } from '../../../core/index.js?rev=20261219-v44';
+import { keepMemoryRecord, letGoMemoryRecord, postponeDemotion } from '../../../core/index.js?rev=20261219-v45';
 // [localpatch:memory-correction] 第四支笔：纠正（保留原文 + 记正确说法 + 降可信度）
-import { correctMemoryRecord, listMemoryCorrections } from '../../../core/index.js?rev=20261219-v44';
-import { stageInventory, stageOf, pendingDemotions, stageDigest, countReadyToRise, silenceAgeDays } from '../../../core/index.js?rev=20261219-v44';
+import { correctMemoryRecord, listMemoryCorrections } from '../../../core/index.js?rev=20261219-v45';
+import { stageInventory, stageOf, pendingDemotions, stageDigest, countReadyToRise, silenceAgeDays } from '../../../core/index.js?rev=20261219-v45';
 import { createCoreRuntime } from '../../../runtime/index.js';
 import { DSH_HOME } from './paths.js';
 
@@ -811,6 +811,25 @@ export function writeDiaryHint(dir, hint, fsMod) {
   }
 }
 
+/**
+ * [localpatch:review-anchor-memory] 读记忆锚点页给 core 同步标题记录。
+ * 读失败只返回错误，不阻断记忆卡维护（锚点页坏了不该把整张卡搞挂）。
+ */
+function readReviewPages() {
+  // review 关掉时不再把旧页同步回来（已经进卡的锚点按普通记忆继续过日子，本身不删）。
+  try {
+    if (readUnified().config?.review?.enabled !== true) return { pages: [], error: '' };
+  } catch {}
+  const file = path.join(pathsNow().dir, REVIEW_STORE_FILE);
+  try {
+    if (!fs.existsSync(file)) return { pages: [], error: '' };
+    const body = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return { pages: Array.isArray(body?.pages) ? body.pages : [], error: '' };
+  } catch (e) {
+    return { pages: [], error: String(e?.message ?? e) };
+  }
+}
+
 /** 真正跑一次维护；并发调用会排队，不会互相覆盖。 */
 export function runMemoryCardMaintenance({ forceDecay = false, config = memoryCardConfig(), now = Date.now(), runtimeSharing = memoryCardRuntimeSharing() } = {}) {
   return serialize(async () => {
@@ -876,7 +895,8 @@ export function runMemoryCardMaintenance({ forceDecay = false, config = memoryCa
       runtimeSharing,
       refineEmotion: true,
     });
-    const tick = await runtime.tick({ forceDecay, mood: currentMoodValence(now) });
+    const reviewPagesRead = readReviewPages();
+    const tick = await runtime.tick({ forceDecay, mood: currentMoodValence(now), reviewPages: reviewPagesRead.pages });
     if (!tick.ok) {
       // 主流程失败：保持旧语义——抛给调用方，带上 code/hint，日志里能直接看到原因。
       const failure = new Error(tick.error || '记忆卡维护失败');
@@ -885,6 +905,7 @@ export function runMemoryCardMaintenance({ forceDecay = false, config = memoryCa
       throw failure;
     }
     const result = tick.raw;
+    if (reviewPagesRead.error) result.reviewAnchorReadError = reviewPagesRead.error;
     result.refinedEmotion = tick.refined;
     result.affectUpdated = tick.affectUpdated;
     result.reconUpdated = tick.reconsolidated;

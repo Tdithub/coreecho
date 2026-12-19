@@ -170,7 +170,7 @@ test('接线：跨天提示进提示词，且按天记 diaryCueDay 防重复', a
 });
 
 // ── 任务 4：记忆钩子并行跑 ──
-test('composeAnchorLines：记忆与整理稿各出一行，来源可分辨', async () => {
+test('composeAnchorLines：记忆与记忆锚点各出一行，来源可分辨', async () => {
   const m = await import('../src/review-anchor.js');
   const now = Date.now();
   const out = m.composeAnchorLines({
@@ -183,7 +183,9 @@ test('composeAnchorLines：记忆与整理稿各出一行，来源可分辨', as
   });
   assert.ok(out.lines.length >= 1, '钩子行不该为空');
   const joined = out.lines.join('\n');
-  assert.match(joined, /我写的/, '整理稿来源标「我写的」');
+  assert.match(joined, /【记忆锚点】/, '锚点页兜底走「记忆锚点」分组');
+  assert.match(joined, /（记忆锚点）/, '锚点页来源标「记忆锚点」');
+  assert.ok(!joined.includes('【我写下的印象】'), '旧分组名不该再出现');
   assert.ok(!joined.includes('原文'), '不再贴「原文」标签——锚点直接给原话本身');
   assert.match(joined, /撑不住了/, '记忆行是原文开头，不是系统编的标题');
   assert.ok(out.chars > 0 && out.chars <= 1200, '受 maxChars 预算约束');
@@ -215,10 +217,10 @@ test('anchorDensityDigest：密度行可读，太多太少都报', async () => {
 
 test('接线：记忆索引只有一个出生地（notes），桥接不再自己拼', async () => {
   // [2026-12-11 全局统一] 用户原话「都分开吧，全局统一，要不每个都得改」：
-  //   两个块（【我写下的印象】/【这几件还记得】）此前各写一份（桥接一份 + notes 一份），
-  //   真机后果就是「群里没有【我写下的印象】」——那份只在 notes 里生成，而 QQ 群不走全局段。
-  //   现在只有 notes 出生；桥接侧旧候选清单（reviewPromptBlock）已删，
-  //   改成每次收尾把整段会话原文存进 reviewCueTranscript，唤醒时和提示一起摆出来。
+  //   两个块（记忆锚点/【这几件还记得】）此前各写一份（桥接一份 + notes 一份），
+  //   真机后果就是「群里没有记忆锚点」——那份只在 notes 里生成，而 QQ 群不走全局段。
+  //   [2026-12-19 v45] 记忆锚点改成短时记忆里的普通记录、由记忆卡注入；notes 只在 DSH 全局段
+  //   给未同步的锚点页兜底，QQ 场景不再重复。桥接侧旧候选清单（reviewPromptBlock）已删。
   assert.ok(!BRIDGE.includes('function reviewPromptBlock('), '桥接不该再有「今天还可以留的」候选块');
   assert.doesNotMatch(BRIDGE, /reviewPromptBlock\(\{/, '桥接不该再调候选块');
   assert.match(BRIDGE, /renderNotes\(\{/, 'notes 在唤醒提示词里必须被调用（QQ 场景靠它，不是靠全局段）');
@@ -227,7 +229,7 @@ test('接线：记忆索引只有一个出生地（notes），桥接不再自己
   assert.match(NOTES, /composeAnchorLines\(/, '两块由 notes 一处生成');
   assert.match(NOTES, /anchorDensityDigest\(/, '密度行跟着出生地打');
 
-  // 行为断言：pages + records 同时给，两块都在且各一份
+  // 行为断言：QQ 场景锚点归记忆卡、notes 不再重复；DSH 全局段仍保留未同步锚点页的兜底。
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'notes-idx-'));
   try {
     fs.writeFileSync(path.join(dir, 'review-pages.json'), JSON.stringify({
@@ -240,10 +242,13 @@ test('接线：记忆索引只有一个出生地（notes），桥接不再自己
       }],
     }), 'utf8');
     const out = renderNotes({ memoryDir: dir, reviewConfig: { enabled: true }, scene: 'qq-group', now: Date.now() });
-    assert.equal(out.split('【我写下的印象】').length - 1, 1, '会话印象块只一份');
+    assert.equal(out.split('【记忆锚点】').length - 1, 0, 'QQ 场景锚点走记忆卡，notes 不重复');
     assert.equal(out.split('【这几件还记得】').length - 1, 1, '钩子块只一份（群里也给）');
-    assert.ok(out.includes('修电脑那晚'));
     assert.ok(out.includes('他说桥接是他自己的事'));
-    assert.ok(!out.includes('正文不该出现'), '整理稿正文一个字都不进');
+    assert.ok(!out.includes('正文不该出现'), '提醒：这里验证的是 notes；记忆卡同样只拿标题');
+    const dsh = renderNotes({ memoryDir: dir, reviewConfig: { enabled: true }, scene: 'dsh', now: Date.now() });
+    assert.equal(dsh.split('【记忆锚点】').length - 1, 1, 'DSH 全局段保留未同步锚点页兜底且只一份');
+    assert.ok(dsh.includes('修电脑那晚'));
+    assert.ok(!dsh.includes('正文不该出现'), '进提示词的只有标题，锚点正文一个字都不进');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

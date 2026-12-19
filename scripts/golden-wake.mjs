@@ -52,7 +52,8 @@ const DIARY_PRIVATE_FIXTURE = {
 
 const BASE_FIXTURES = { ...DIGEST_FIXTURE, ...DIARY_PUBLIC_FIXTURE };
 
-/** 会话印象夹具（只在主人私聊：【我写下的印象】只给标题）。
+/** 记忆锚点夹具（v45 起锚点是短时记忆里的普通记录，由记忆卡注入；只在主人私聊）。
+ *  原始锚点页仍在 review-pages.json（正文/原文留那边），QQ 提示词里只出现记忆卡给的标题。
  *  activeMin 压到 -1 是**为了锁住冷热档**：档位按真实 now 算分，不锁的话这页会随时间
  *  翻成 archived，黄金样本天天漂（2026-12-10 加这段时踩过的同一个坑）。 */
 const REVIEW_OWNER_FIXTURE = {
@@ -64,6 +65,21 @@ const REVIEW_OWNER_FIXTURE = {
       memberIds: [], tags: [], scene: '', persons: [], relation: '', openCount: 1,
       lastOpenedAt: Date.parse('2026-11-19T21:00:00'), affect: null,
     }],
+  },
+  // reserved2 下记忆卡按会话读 group map，所以主人私聊的锚点要落在 blocks['private:10001']。
+  'dsh/coreecho/memory/memory-card-prompt-qq-groups.json': {
+    version: 1,
+    updatedAt: '2026-11-19T22:00:00+08:00',
+    blocks: {
+      'private:10001': [
+        '【记忆卡 · 你自己的记忆】',
+        '',
+        '## 记忆锚点（我写下来的）',
+        '（想细看哪篇，说「打开」+标题，我按标题就能开）',
+        '- 2026-11-19 20:00【记忆锚点】修电脑那晚',
+        '',
+      ].join('\n'),
+    },
   },
 };
 

@@ -207,7 +207,7 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
     if (!pages.length) return { text: '', chars: 0, used: [], archived: 0, block: '' };
     const out = selectReviewAnchors({ pages, records, config, now: Number(now) > 0 ? Number(now) : Date.now() });
     if (!out.lines?.length) return { text: '', chars: 0, used: [], archived: out.archived ?? 0, block: out.block ?? '' };
-    const text = `【我写下的印象】想细看就说要打开哪一篇（review_open 按标题即可）\n${out.lines.join('\n')}`;
+    const text = `【记忆锚点】想细看就说要打开哪一篇（review_open 按标题即可）\n${out.lines.join('\n')}`;
     return { text, chars: text.length, used: out.used, archived: out.archived ?? 0, block: out.block ?? '' };
   }
 
