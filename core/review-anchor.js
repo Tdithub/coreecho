@@ -15,7 +15,7 @@
 //
 // 纯函数零 IO：整理稿正文存在哪（jsonl / md / sqlite）由宿主决定，这里只给结构与判据。
 
-import { stageOf } from './memory-stage.js?rev=20261218-v39';
+import { stageOf } from './memory-stage.js?rev=20261219-v40';
 
 export const REVIEW_ANCHOR_VERSION = 1;
 
@@ -591,28 +591,57 @@ export function reviewPagesToDocs(pages = [], { kind = 'review', config = {} } =
 // 于是「中午潜水」也会提示她整理，而真正的会话结束反而可能什么都没发生。
 // ══════════════════════════════════════════════════════════════════════════
 
-export const REVIEW_CUE = Object.freeze({
-  minGapMinutes: 30,   // 两次提示至少隔 30 分钟（同一个会话反复收尾不唠叨）
-  maxPerDay: 6,        // 一天最多提示 6 次（会话多也不刷屏）
-});
+// [2026-12-19 用户纠正] 每次会话收尾都要提示；不再有 30 分钟冷却、每日 6 次上限，
+// 也没有「六小时没等到唤醒就作废」的闸门。REVIEW_CUE 保留导出只为兼容旧调用方，
+// 现在没有任何时间配额字段。
+export const REVIEW_CUE = Object.freeze({});
+
+/**
+ * 把「上一回收尾到这一回收尾」的会话对话原样排成文字，交给收尾提示一起摆出。
+ * 不是挑出来的条目，也不经过候选权重：这段会话说过的话按时间顺序全都在。
+ * 判据只认消息时间；没有说话、全是空文本的消息跳过。
+ * @param {Array<{text?:string,plain?:string,time?:number,at?:number,sender?:string,
+ *   ownerLabel?:string,isSelf?:boolean}>} messages
+ * @param {{since?:number}} [opts] since = 上一回收尾的时刻；更早的消息归上一段
+ * @returns {string}
+ */
+export function formatReviewTranscript(messages = [], { since = 0 } = {}) {
+  const floor = Number(since) || 0;
+  const rows = [];
+  for (const m of Array.isArray(messages) ? messages : []) {
+    if (!m || typeof m !== 'object') continue;
+    const rawTime = m.time ?? m.at;
+    const t = typeof rawTime === 'number' ? rawTime : Date.parse(String(rawTime ?? ''));
+    if (!Number.isFinite(t) || t <= 0) continue;
+    if (floor && t <= floor) continue;
+    const body = String(m.plain ?? m.text ?? '').trim();
+    if (!body) continue;
+    const ownerLabel = String(m.ownerLabel ?? '').trim();
+    const ownerName = ownerLabel && ownerLabel !== '我' ? ownerLabel.replace(/[（(].*$/, '').trim() : '';
+    const speaker = m.isSelf
+      ? '我'
+      : (ownerName || String(m.sender ?? '').trim() || '对方');
+    const d = new Date(t);
+    const p = (n) => String(n).padStart(2, '0');
+    rows.push(`[${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}] ${speaker}：${body}`);
+  }
+  return rows.join('\n');
+}
 
 /**
  * 会话结束 → 该不该提示她写一条整理。
- * @param {{closedAt,lastReviewAt,lastCueAt,cuesToday,now,config}} t
+ * 每次收尾都提示（还没有这一篇整理时）；是否真的有新对话可配由桥接在 arm 时判。
+ * @param {{closedAt,lastReviewAt,now}} t
  * @returns {{cue:boolean, reason:string, line:string}}
  */
 export function sessionCloseReviewCue({
-  closedAt = 0, lastReviewAt = 0, lastCueAt = 0, cuesToday = 0, now = Date.now(), config = {},
+  closedAt = 0, lastReviewAt = 0, now = Date.now(),
 } = {}) {
-  const cfg = { ...REVIEW_CUE, ...(config && typeof config === 'object' ? config : {}) };
   const closed = Number(closedAt) || 0;
   const at = Number(now) || Date.now();
   if (!closed) return { cue: false, reason: 'no-close', line: '' };
   if (closed > at) return { cue: false, reason: 'future', line: '' };
   if (Number(lastReviewAt) >= closed) return { cue: false, reason: 'already-reviewed', line: '' };
-  if (Number(cuesToday) >= Number(cfg.maxPerDay)) return { cue: false, reason: 'daily-cap', line: '' };
-  const gapMs = Math.max(0, Number(cfg.minGapMinutes) || 0) * 60_000;
-  if (gapMs && at - Number(lastCueAt || 0) < gapMs) return { cue: false, reason: 'too-soon', line: '' };
   return {
     cue: true,
     reason: 'session-closed',

@@ -24,10 +24,10 @@ const BRIDGE = fs.readFileSync(path.join(ROOT, 'src/bridge.js'), 'utf8');
 const NOTES = fs.readFileSync(path.join(ROOT, 'plugins/coreecho-plus/host/notes.js'), 'utf8');
 
 // ── 任务 2：会话收尾提示 ──
-test('sessionCloseReviewCue：收尾且没写过才提；写过了/刚提过/到上限都不提', async () => {
+test('sessionCloseReviewCue：每次收尾都提；只有写过/没收尾才不提（不限频）', async () => {
   const m = await import('../src/review-anchor.js');
   const now = Date.now();
-  const base = { closedAt: now, lastReviewAt: now - 2 * HOUR, lastCueAt: 0, cuesToday: 0, now };
+  const base = { closedAt: now, lastReviewAt: now - 2 * HOUR, now };
   const yes = m.sessionCloseReviewCue(base);
   assert.equal(yes.cue, true);
   assert.equal(yes.reason, 'session-closed');
@@ -36,8 +36,8 @@ test('sessionCloseReviewCue：收尾且没写过才提；写过了/刚提过/到
   assert.doesNotMatch(yes.line, /今天聊了|明白了什么|没说出口/);
 
   assert.equal(m.sessionCloseReviewCue({ ...base, lastReviewAt: now }).reason, 'already-reviewed');
-  assert.equal(m.sessionCloseReviewCue({ ...base, lastCueAt: now - 60_000 }).reason, 'too-soon');
-  assert.equal(m.sessionCloseReviewCue({ ...base, cuesToday: 6 }).reason, 'daily-cap');
+  // 旧字段不再拦人：两次收尾挨得很近、今天已提示很多次，下一次照样提
+  assert.equal(m.sessionCloseReviewCue({ ...base, lastCueAt: now - 60_000, cuesToday: 99 }).reason, 'session-closed');
   assert.equal(m.sessionCloseReviewCue({ ...base, closedAt: 0 }).reason, 'no-close');
 });
 
@@ -45,7 +45,7 @@ test('接线：收尾那一刻 arm，且提示只摆一次', async () => {
   const at = BRIDGE.indexOf('function closeConversationV2(');
   assert.ok(at > 0, '找不到 closeConversationV2');
   const body = BRIDGE.slice(at, BRIDGE.indexOf('\n  }\n', at));
-  assert.match(body, /armReviewCueV2\(key, st, record\.at\)/, '收尾必须 arm 提示（任务 2 挂在这里，不是 preSleep）');
+  assert.match(body, /armReviewCueV2\(key, st, record\.at, prevClosedAt\)/, '收尾必须 arm 提示（任务 2 挂在这里，不是 preSleep）；并带上上一回收尾时间');
   // 必须在落盘之前：它写 st.reviewCue*，要跟着同一次 saveSocialV2State 走
   assert.ok(body.indexOf('armReviewCueV2') < body.indexOf('saveSocialV2State()'), 'arm 要在 saveSocialV2State 之前');
 
@@ -69,6 +69,15 @@ test('接线：收尾那一刻 arm，且提示只摆一次', async () => {
   // 但读页函数还在 main() 里（:12449），够不着——和 diary-cue 同一个坑。
   // 钉两条：① arm 调的是模块级那份；② 全文件只有一处定义，模块作用域在 arm 之前。
   assert.match(armBody, /readReviewPagesForHooks\(\)/, 'arm 必须读整理稿页算 lastReviewAt');
+  // [2026-12-19 用户纠正] 不再挑候选：本次收尾带的是上一回收尾之后、这一回收尾之前的全部对话。
+  // 主来源是 reviewDialogue 整段缓冲（不随 recentMessages 的 100 条窗口截断），
+  // recentMessages 只做部署前已开始那一段的兜底；两者按时间/发送人/文字去重后切。
+  assert.match(armBody, /formatReviewTranscript\(dialogue, \{ since: prevClosedAt \}\)/, '必须按上一回收尾时间切出整段对话');
+  assert.match(armBody, /st\.reviewCueTranscript = transcript/, '整段对话要随提示一起存下');
+  assert.match(armBody, /st\.reviewDialogue = \[\]/, '收尾读完清空本段缓冲');
+  assert.equal((BRIDGE.match(/(?<!function )rememberReviewDialogueV2\(st, (msg|entry)\)/g) || []).length, 4,
+    '入站、拍一拍、文字回复、语音四个写入口都要记进整段缓冲');
+  assert.doesNotMatch(armBody, /cuesToday|reviewCueDay|lastCueAt/, '旧的时间配额字段不能再影响提示');
   const defs = [...BRIDGE.matchAll(/function readReviewPagesForHooks\s*\(/g)].map((m) => m.index);
   assert.equal(defs.length, 1, 'readReviewPagesForHooks 只能有一处定义（别再在 main() 里留同名版本）');
   assert.ok(defs[0] < arm, '定义必须在 armReviewCueV2 之前（模块作用域，main 之外）');
@@ -166,12 +175,10 @@ test('接线：记忆索引只有一个出生地（notes），桥接不再自己
   // [2026-12-11 全局统一] 用户原话「都分开吧，全局统一，要不每个都得改」：
   //   两个块（【我整理过的】/【这几件还记得】）此前各写一份（桥接一份 + notes 一份），
   //   真机后果就是「群里没有【我整理过的】」——那份只在 notes 里生成，而 QQ 群不走全局段。
-  //   现在只有 notes 出生，桥接只留睡前候选。
-  const fn = BRIDGE.indexOf('function reviewPromptBlock(');
-  assert.ok(fn > 0);
-  const body = BRIDGE.slice(fn, BRIDGE.indexOf('\n}\n', fn));
-  assert.doesNotMatch(body, /composeAnchorLines\(/, '桥接不该再拼记忆索引（会与 notes 重复）');
-  assert.match(body, /candidates\(/, '桥接这侧留下的只有睡前候选清单');
+  //   现在只有 notes 出生；桥接侧旧候选清单（reviewPromptBlock）已删，
+  //   改成每次收尾把整段会话原文存进 reviewCueTranscript，唤醒时和提示一起摆出来。
+  assert.ok(!BRIDGE.includes('function reviewPromptBlock('), '桥接不该再有「今天还可以留的」候选块');
+  assert.doesNotMatch(BRIDGE, /reviewPromptBlock\(\{/, '桥接不该再调候选块');
   assert.match(BRIDGE, /renderNotes\(\{/, 'notes 在唤醒提示词里必须被调用（QQ 场景靠它，不是靠全局段）');
 
   // 出生地断言：notes 里既算两块又打密度行

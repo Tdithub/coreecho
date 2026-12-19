@@ -16,12 +16,12 @@ import path from 'node:path';
 import { BACKUP_DIR, QQ_CONFIG, QQ_STATE_DIR, STATE_DIR, maskPath } from './paths.js';
 import {
   activeMemoryPaths, activePlatformStateDir,
-} from '../../../src/character-persona.js?rev=20261218-v39';
+} from '../../../src/character-persona.js?rev=20261219-v40';
 // [localpatch:self-model] 伙伴「自我」shadow：tick 里算一份（只算不注入），落观测行看「她对自己的认知」。
-import { buildSelfModel } from '../../../src/self-model.js?rev=20261218-v39';
+import { buildSelfModel } from '../../../src/self-model.js?rev=20261219-v40';
 // [localpatch:review-schema] 她的整理稿并进「稳定认知」再预生成 prompt（交接单 §3，路线 D）
-import { withReviewSchemas } from '../../../src/review-schema.js?rev=20261218-v39';
-import { REVIEW_STORE_FILE } from '../../../src/bridge/review-store.js?rev=20261218-v39';
+import { withReviewSchemas } from '../../../src/review-schema.js?rev=20261219-v40';
+import { REVIEW_STORE_FILE } from '../../../src/bridge/review-store.js?rev=20261219-v40';
 import { backupFile, listBackups, readJson, readUnified, writeJsonAtomic, writeTextAtomic } from './store.js';
 import {
   DEFAULT_MEMORY_CARD_CONFIG, addManualMemory, addMemoryRecord, archiveDecayedToFull, clearFirstMeeting,
@@ -29,23 +29,23 @@ import {
   markOwnerNotified, memoryCardStatus, mergeMemories, normalizeMemoryCardConfig,
   readAllFullRecords, recallFullMemory, refreshInitialState, renderFullMemoryCard, renderMemoryCard,
   saveFullMemoryCard, saveMemoryCardOutputs, shouldNotifyOwner,
-} from '../../../core/index.js?rev=20261218-v39';
-import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.js?rev=20261218-v39';
+} from '../../../core/index.js?rev=20261219-v40';
+import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.js?rev=20261219-v40';
 // [localpatch:low-info-sample] 2026-12-12：低信息闸的「被拦样本」走 core 的模块级 sink。
-import { memoryCard as coreMemoryCard } from '../../../core/index.js?rev=20261218-v39';
-import { readMoodValence } from '../../../core/index.js?rev=20261218-v39';
-import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261218-v39';
-import { mineUserEntries } from '../../../src/user-model-miner.js?rev=20261218-v39';
-import { diaryImpulse, diaryPromptHint } from '../../../src/diary.js?rev=20261218-v39';
-import { emergencyState } from '../../../src/emergency-switch.js?rev=20261218-v39';
-import { recentDegradations } from '../../../src/degradation-log.js?rev=20261218-v39';
-import { orchestrateMemory, securityRecordFilter, tierRecordFilter } from '../../../src/memory-orchestration.js?rev=20261218-v39';
+import { memoryCard as coreMemoryCard } from '../../../core/index.js?rev=20261219-v40';
+import { readMoodValence } from '../../../core/index.js?rev=20261219-v40';
+import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261219-v40';
+import { mineUserEntries } from '../../../src/user-model-miner.js?rev=20261219-v40';
+import { diaryImpulse, diaryPromptHint } from '../../../src/diary.js?rev=20261219-v40';
+import { emergencyState } from '../../../src/emergency-switch.js?rev=20261219-v40';
+import { recentDegradations } from '../../../src/degradation-log.js?rev=20261219-v40';
+import { orchestrateMemory, securityRecordFilter, tierRecordFilter } from '../../../src/memory-orchestration.js?rev=20261219-v40';
 // [localpatch:memory-stage-keep] 记忆自主权（keep / letGo）与分层盘点：一律走 core/index.js 门面
 // （直连 src/memory-*.js 会被 test-core-rev-sync 判为跨层裸 import）。
-import { keepMemoryRecord, letGoMemoryRecord, postponeDemotion } from '../../../core/index.js?rev=20261218-v39';
+import { keepMemoryRecord, letGoMemoryRecord, postponeDemotion } from '../../../core/index.js?rev=20261219-v40';
 // [localpatch:memory-correction] 第四支笔：纠正（保留原文 + 记正确说法 + 降可信度）
-import { correctMemoryRecord, listMemoryCorrections } from '../../../core/index.js?rev=20261218-v39';
-import { stageInventory, stageOf, pendingDemotions, stageDigest, countReadyToRise, silenceAgeDays } from '../../../core/index.js?rev=20261218-v39';
+import { correctMemoryRecord, listMemoryCorrections } from '../../../core/index.js?rev=20261219-v40';
+import { stageInventory, stageOf, pendingDemotions, stageDigest, countReadyToRise, silenceAgeDays } from '../../../core/index.js?rev=20261219-v40';
 import { createCoreRuntime } from '../../../runtime/index.js';
 import { DSH_HOME } from './paths.js';
 

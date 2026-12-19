@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_REVIEW_CONFIG, normalizeReviewConfig, normalizeReviewPage,
   selectReviewAnchors, expandReviewAnchor, planReviewRetention,
+  formatReviewTranscript, sessionCloseReviewCue,
 } from '../src/review-anchor.js';
 
 const DAY = 86_400_000;
@@ -479,7 +480,7 @@ test('候选配置：越界的值被夹住，不会摆出一百条', async () =>
 });
 
 // ── [localpatch:review-cue] 会话整理 = 会话结束后（不是潜水前、不是钟点）──
-test('会话结束提示：没整理过才提示；已整理/太频繁/没收尾都不提示', async () => {
+test('会话结束提示：每次收尾都提示；写过/没收尾才不提示', async () => {
   const m = await import('../src/review-anchor.js');
   const now = T0;
   // 刚收尾、这次会话还没整理 → 提示
@@ -491,12 +492,31 @@ test('会话结束提示：没整理过才提示；已整理/太频繁/没收尾
   assert.doesNotMatch(cue.line, /聊了什么|明白了什么|没说出口/, '不许列成任务清单');
   // 收尾之后已经整理过 → 不提示（避免同一段反复唠叨）
   assert.equal(m.sessionCloseReviewCue({ closedAt: now - 60_000, lastReviewAt: now - 30_000, now }).reason, 'already-reviewed');
-  // 30 分钟内刚提示过 → 不提示
-  assert.equal(m.sessionCloseReviewCue({ closedAt: now - 60_000, lastCueAt: now - 5 * 60_000, now }).reason, 'too-soon');
-  // 一天提示够 6 次 → 停
-  assert.equal(m.sessionCloseReviewCue({ closedAt: now - 60_000, cuesToday: 6, now }).reason, 'daily-cap');
+  // [2026-12-19 用户纠正] 不再限频：刚提示过、今天已提示很多次，照样提示下一次收尾
+  assert.equal(m.sessionCloseReviewCue({ closedAt: now - 60_000, lastCueAt: now - 60_000, cuesToday: 99, now }).reason, 'session-closed');
   // 没有收尾事件 → 不提示（这是与旧逻辑最大的区别：不再看「潜水前」）
   assert.equal(m.sessionCloseReviewCue({ closedAt: 0, now }).reason, 'no-close');
+});
+
+test('整段会话原文：按上一回收尾切、两个人都带上、不挑条目', () => {
+  const p = (n) => String(n).padStart(2, '0');
+  const at = new Date(2026, 11, 19, 10, 5, 30).getTime();
+  const rows = [
+    { time: at - 10_000, isSelf: false, ownerLabel: '土豆（ownerQQ 1）', sender: '私聊', text: '上一段的话' },
+    { time: at - 5_000, isSelf: false, ownerLabel: '土豆（ownerQQ 1）', sender: '私聊', text: '土豆今天说的话' },
+    { time: at - 4_000, isSelf: true, ownerLabel: '我', sender: '我', text: '我回的话' },
+    { time: at - 3_000, isSelf: false, ownerLabel: '群友', sender: '阿甲', text: '群里也说话了' },
+    { time: at - 2_000, isSelf: false, ownerLabel: '', sender: '阿乙', text: '   ' },
+    { isSelf: false, ownerLabel: '', sender: '私聊', text: '没时间的不要' },
+  ];
+  const text = formatReviewTranscript(rows, { since: at - 6_000 });
+  assert.ok(!text.includes('上一段的话'), '上一回收尾之前的不算这一段');
+  assert.ok(!text.includes('没时间的不要'), '没有时间戳的消息分不清是哪一段');
+  assert.ok(!text.includes('阿乙'), '空文本不占一行');
+  assert.match(text, new RegExp(`\\[12-19 10:${p(5)}\\] 土豆：土豆今天说的话`), '主人名字去掉括号里的号');
+  assert.match(text, /\[12-19 10:05\] 我：我回的话/, '她自己说的话也在');
+  assert.match(text, /\[12-19 10:05\] 群友：群里也说话了/, '别人的话也原样在，不按候选挑');
+  assert.equal(text.split('\n').length, 3, '这一段的 3 句全在');
 });
 
 // ── [localpatch:memory-hooks] 记忆钩子：原文截取 + 场景层 + 滋味，密度提升 ──

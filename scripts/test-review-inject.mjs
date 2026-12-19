@@ -1,12 +1,8 @@
-// [localpatch:review-wake] 会话整理（锚点 + 候选）到底有没有进提示词。
+// [localpatch:review-inject] 会话整理的锚点与收尾提示到底有没有进提示词。
 //
-// 为什么单开一个测试：reviewPromptBlock() 把异常 catch 成一行日志就返回空串，
-// 「配置写了但读不到」「harness 漏注入」两种坏法都表现成**静默少一段**，
-// 只看 unit test（store/core 都绿）永远发现不了。这里从提示词那一端反查。
-//
-// [localpatch:pre-sleep-moment] 2026-12-10 改口径：候选只在「睡前那一刻」摆。
-//   「睡前」= 每次休眠（这一轮聊完要收尾/潜水），不是 20:00–05:00 的钟点。
-//   所以这里的用例分两半：锚点任何时刻都在；候选只在那一个时刻在。
+// [localpatch:review-cue 2026-12-19 用户纠正] 「今天还可以留的」候选清单已删：
+//   每次收尾后，下一次唤醒该带上这一段完整对话（reviewCueTranscript），而且只摆一次；
+//   debug 现造的提示词只读不消费。锚点（【我整理过的】）仍由全局段给，桥接不重复。
 import assert from 'node:assert/strict';
 import { bridgeHarness } from './audit-bridge-harness.mjs';
 
@@ -99,26 +95,48 @@ test('review 开：锚点已收归全局段，唤醒提示词不再重复注入'
   } finally { await h.close(); }
 });
 
-// ④ 睡前那一刻：唤醒提示词里既有锚点也有候选（这才是她夜里要挑的原料）。
-test('睡前那一刻：唤醒提示词摆候选清单', async () => {
+// ④ 收尾后挂着的提示：下一次唤醒要带上整段对话，且只摆一次；debug 只读不消费。
+const cueAt = Date.now() - 60_000;
+const CUE_LINE = '【这段聊完了】如果心里还剩点什么，就随手写两句吧（写进 review_write 就好）';
+const CUE_TRANSCRIPT = '[12-19 10:00] 土豆：今天说了很多\n[12-19 10:01] 我：嗯，都在这里';
+const cueState = (extra = {}) => ({
+  paused: false,
+  conversations: {
+    'group:456': {
+      wakeConfig: {},
+      reviewCueAt: cueAt,
+      reviewCueShownAt: 0,
+      reviewCueLine: CUE_LINE,
+      reviewCueTranscript: CUE_TRANSCRIPT,
+      ...extra,
+    },
+  },
+});
+test('收尾提示：下一次唤醒带整段对话，只摆一次；debug 不消费', async () => {
   const h = await bridgeHarness({
     config: { ownerQQ: '10001', review: { enabled: true } },
-    files: {
-      [`${MEM}/review-pages.json`]: PAGE,
-      [`${MEM}/memory-card.json`]: CARD,
-      [SOCIAL]: sleepState(),
-    },
+    files: { [SOCIAL]: cueState() },
   });
   try {
     h.setMode('reserved2');
+    const debugPrompt = String(h.buildWakePromptV2('group:456', 'debug') || '');
+    assert.ok(debugPrompt.includes('这段聊完了'), 'debug 也该看得到待摆的提示');
+    assert.ok(debugPrompt.includes(CUE_TRANSCRIPT), 'debug 提示里应带整段对话');
+    const st = h.getSocialV2State('group:456');
+    assert.equal(st.reviewCueShownAt, 0, 'debug 不能消费真唤醒该看的提示');
     const prompt = String(h.buildWakePromptV2('group:456', 'message') || '');
-    assert.ok(!prompt.includes('【我整理过的】'), '锚点该由全局段给，桥接别再注入');
-    assert.ok(prompt.includes('今天还可以留的'), '睡前那一刻应摆出候选清单（用清单抬头判，别用某条记忆的内容判——钩子行也会带出同一句）');
+    assert.ok(prompt.includes('这段聊完了'), '收尾提示要在下一次唤醒摆出来');
+    assert.ok(prompt.includes('【刚才那段对话】'), '整段对话要跟着提示一起摆出来');
+    assert.ok(prompt.includes('土豆：今天说了很多') && prompt.includes('我：嗯，都在这里'), '两个人的话都要在，不能只剩候选条目');
+    assert.ok(!prompt.includes('今天还可以留的'), '旧候选清单不该再出现');
+    const second = String(h.buildWakePromptV2('group:456', 'message') || '');
+    assert.ok(!second.includes('这段聊完了'), '摆过一次后不该每轮再念');
+    assert.ok(!second.includes(CUE_TRANSCRIPT), '整段对话也只随提示摆一次');
   } finally { await h.close(); }
 });
 
-// ⑤ 正在聊（刚收到消息）：同一个提示词里不摆候选——不催她写字数。
-test('正聊着：唤醒提示词不摆候选', async () => {
+// ⑤ 正在聊（没有收尾提示）：不摆候选，也不凭空带对话。
+test('正聊着：没有收尾提示，也没有候选清单', async () => {
   const h = await bridgeHarness({
     config: { ownerQQ: '10001', review: { enabled: true } },
     files: {
@@ -131,13 +149,13 @@ test('正聊着：唤醒提示词不摆候选', async () => {
     h.setMode('reserved2');
     const prompt = String(h.buildWakePromptV2('group:456', 'message') || '');
     assert.ok(!prompt.includes('【我整理过的】'), '锚点该由全局段给，桥接别再注入');
-    assert.ok(!prompt.includes('今天还可以留的'), '正聊着不该摆候选清单（钩子行【这几件还记得】照常出现，那是记忆索引不是候选）');
+    assert.ok(!prompt.includes('今天还可以留的'), '候选清单已删');
+    assert.ok(!prompt.includes('【刚才那段对话】'), '没收尾就没有这一段');
   } finally { await h.close(); }
 });
 
-// ⑥ 收尾提醒（buildWakeReminderPromptV2）就是睡前那一刻：锚点 + 候选都该在。
-//    那条提醒是「你还没收尾」时发的，正是她要决定潜水/整理的那一刻。
-test('收尾提醒：带候选清单（这才是真正的睡前那一刻）', async () => {
+// ⑥ 收尾提醒（buildWakeReminderPromptV2）：候选清单已删；还没收尾就不该有收尾后的提示。
+test('收尾提醒：不再带候选清单', async () => {
   const h = await bridgeHarness({
     config: { ownerQQ: '10001', review: { enabled: true } },
     files: { [`${MEM}/review-pages.json`]: PAGE, [`${MEM}/memory-card.json`]: CARD },
@@ -146,7 +164,7 @@ test('收尾提醒：带候选清单（这才是真正的睡前那一刻）', as
     h.setMode('reserved2');
     const prompt = String(h.buildWakeReminderPromptV2('group:456') || '');
     assert.ok(!prompt.includes('【我整理过的】'), '锚点该由全局段给，桥接别再注入');
-    assert.ok(prompt.includes('今天还可以留的'), '收尾提醒缺候选清单（睡前那一刻必须摆）');
+    assert.ok(!prompt.includes('今天还可以留的'), '候选清单已删，提醒里不该再有');
   } finally { await h.close(); }
 });
 

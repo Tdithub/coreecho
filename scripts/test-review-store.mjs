@@ -104,19 +104,14 @@ test('坏文件不弄坏唤醒：落盘内容坏掉时当空册子读', () => {
   assert.equal(out.text, '');
 });
 
-test('接线：锚点已收归全局段（桥接不再算）、默认关时不读盘', () => {
-﻿// [localpatch:anchor-meta] 接线断言：桥接真的会算锚点块、且默认关时不读盘。
-// 这条不测「块里有几行」，只测「线接上了没有」——否则 store 再好也永远不被调用。
-const bridgeSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'bridge.js'), 'utf8');
-assert.match(bridgeSrc, /function reviewPromptBlock\(opts = \{\}\)/, '缺少 reviewPromptBlock（签名带 preSleep）');
-assert.match(bridgeSrc, /const reviewText = reviewPromptBlock\(\{ preSleep: preSleepMoment \}\);/, 'texts 里没接 review 档');
-assert.doesNotMatch(bridgeSrc, /const reviewText = reviewPromptBlock\(\);/, 'roleHint 那条路不该再调 reviewPromptBlock（不传 preSleep 恒空，2026-12-10 已删）');
-assert.doesNotMatch(bridgeSrc, /review: reviewText/, 'texts 里不该再有 review 键——候选只在唤醒侧出现');
-// [localpatch:notes-global] 2026-12-10 收编：锚点搬去 DSH 全局段（host/notes.js），
-//   桥接这里若还在算 store.anchors 就是双份注入。
-assert.doesNotMatch(bridgeSrc, /reviewStoreSingleton\.anchors\(/, '桥接不该再算锚点块（已收归全局段）');
-assert.match(bridgeSrc, /if \(reviewCfg\.enabled === true\)/, '没有 review.enabled 开关（灰度纪律）');
-assert.match(bridgeSrc, /\[b\.persona, b\.misc, b\.skills, b\.review, b\.tools, b\.memory\]/, 'joinBlocks 没带上 review 档');
+test('接线：桥接不再有候选清单；收尾提示带整段对话', () => {
+  const bridgeSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'bridge.js'), 'utf8');
+  assert.doesNotMatch(bridgeSrc, /function reviewPromptBlock\(opts = \{\}\)/, '旧候选块应已删除（不再只挑几条）');
+  assert.doesNotMatch(bridgeSrc, /reviewPromptBlock\(\{/, '不能再调旧候选块');
+  assert.doesNotMatch(bridgeSrc, /reviewStoreSingleton/, '桥接不该再为候选建 store');
+  assert.match(bridgeSrc, /formatReviewTranscript\(dialogue, \{ since: prevClosedAt \}\)/, '收尾时必须切出整段对话');
+  assert.match(bridgeSrc, /st\.reviewCueTranscript = transcript/, '整段对话必须随提示存下');
+  assert.match(bridgeSrc, /if \(notesBlock\) notesLine = `\\n\\n\$\{notesBlock\}\\n`/, 'notes 仍是在全局段出生的');
 });
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -218,18 +213,15 @@ test('候选：昨天的记录不进今天的清单（since = 当天 0 点）', 
   assert.equal(out.reason, 'nothing');
 });
 
-test('接线：桥接夜里真的会算候选块', () => {
+test('接线：收尾提示进唤醒提示词，debug 只读不消费', () => {
   const bridgeSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'bridge.js'), 'utf8');
-  assert.match(bridgeSrc, /reviewStoreSingleton\.candidates\(\{/, '没走 store.candidates');
-  assert.match(bridgeSrc, /readMemoryCardForRecall\(\)\?\.records/, '候选必须来自真记忆卡，不能是空数组');
-  assert.match(bridgeSrc, /block = cand\.text \|\| '';/, '候选块没并进 review 档（锚点已搬走，这里只留候选）');
-  // [localpatch:pre-sleep-moment] 睡前那一刻的事实必须由宿主传进去（core 不猜钟点）
-  assert.match(bridgeSrc, /function reviewPromptBlock\(opts = \{\}\)/, 'reviewPromptBlock 得能收到 preSleep');
-  assert.match(bridgeSrc, /config: reviewCfg, now, preSleep,/, 'preSleep 没传进 store.candidates');
-  assert.match(bridgeSrc, /const preSleepMoment = \(\(\) => \{/, '唤醒提示词没算「此刻是不是睡前」');
-  assert.match(bridgeSrc, /reviewPromptBlock\(\{ preSleep: preSleepMoment \}\)/, '唤醒提示词没把睡前事实传下去');
-  // 缓存要按 preSleep 分开存，否则白天算过的空块会喂给睡前那一轮
-  assert.match(bridgeSrc, /reviewAnchorCache\.preSleep === preSleep/, '缓存没按 preSleep 分键');
+  assert.match(bridgeSrc, /const reviewCueLine = reviewCuePromptLine\(st, \{ consume: reason !== 'debug' \}\)/, '唤醒提示词没挂收尾提示，或 debug 会消费它');
+  const fn = bridgeSrc.indexOf('function reviewCuePromptLine(');
+  assert.ok(fn > 0, '找不到 reviewCuePromptLine');
+  const fnBody = bridgeSrc.slice(fn, bridgeSrc.indexOf('\n}\n', fn));
+  assert.match(fnBody, /reviewCueTranscript/, '提示要带上整段对话');
+  assert.match(fnBody, /【刚才那段对话】/, '要明确标出这是刚才那段对话');
+  assert.match(fnBody, /if \(consume\)/, '要有 consume 开关（debug 不消费）');
 });
 
 test('候选：碎句不摆，同分量时长句优先（真档案里「好」「晚安」会挤掉正事）', () => {

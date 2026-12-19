@@ -133,5 +133,63 @@ await test('收尾记录进状态接口所需的持久化字段', async (h) => {
   assert.ok(saved.at > 0);
 });
 
+await test('收尾后下一次唤醒带上整段对话，只摆一次（不再只挑候选）', async (h) => {
+  seedChat(h);
+  const r = h.closeConversationV2('private:123', { summary: '聊到扯平' });
+  assert.equal(r.ok, true);
+  const st = h.getSocialV2State('private:123');
+  assert.ok(st.reviewCueLine.includes('这段聊完了'), '收尾要挂上提示');
+  assert.ok(st.reviewCueTranscript.includes('诶～原来弥叭也会脸红的呀'), '第一条也要在');
+  assert.ok(st.reviewCueTranscript.includes('那咱们扯平啦，谁都不许先低头'), '第二条也要在');
+  assert.ok(st.reviewCueTranscript.includes('嗯嗯'), '她自己的回话也要在');
+  assert.equal(st.reviewCueShownAt, 0, '还没摆过');
+  const prompt = String(h.buildWakePromptV2('private:123', 'replyCheck') || '');
+  assert.ok(prompt.includes('【刚才那段对话】'), '唤醒要带整段对话块');
+  assert.ok(prompt.includes('那咱们扯平啦') && prompt.includes('嗯嗯'), '整段会话原文都要在，而不是候选条目');
+  assert.ok(st.reviewCueShownAt > 0, '摆过要记 shownAt');
+  const again = String(h.buildWakePromptV2('private:123', 'replyCheck') || '');
+  assert.ok(!again.includes('【刚才那段对话】'), '同一段会话只摆一次，不能每轮重念');
+}, { config: { review: { enabled: true } } });
+
+await test('每次收尾都提示：很快再收尾也不受 6 小时/每天次数限制', async (h) => {
+  seedChat(h);
+  h.closeConversationV2('private:123', {});
+  h.buildWakePromptV2('private:123', 'replyCheck');
+  const st = h.getSocialV2State('private:123');
+  // 第二段：对方又开口，聊一句再收尾；时间离上一回收尾只差几毫秒（远小于旧的 6 小时/30 分钟门槛）
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  h.appendSocialV2Message('private:123', '主人', '还有一件小事', '还有一件小事', false, true, 'm3');
+  h.noteClosureReopenV2('private:123', st, { plain: '还有一件小事', text: '还有一件小事' });
+  st.recentMessages.push({
+    seq: 0, messageId: null, sender: '我', userId: null, text: '嗯你说', plain: '嗯你说', tail: '嗯你说',
+    isSelf: true, isOwner: false, media: [], hasMedia: false, time: Date.now(),
+  });
+  st.lastAiReplyAt = Date.now();
+  st.modelSeenSeqs = new Set(st.unread.map((m) => m.seq));
+  const r2 = h.closeConversationV2('private:123', {});
+  assert.equal(r2.ok, true);
+  assert.ok(st.reviewCueLine.includes('这段聊完了'), '第一段刚摆过，第二回收尾照样要有提示');
+  assert.ok(st.reviewCueTranscript.includes('还有一件小事'), '第二段的新对话要进来');
+  assert.ok(!st.reviewCueTranscript.includes('那咱们扯平啦'), '上一段已经整理/摆过的不重复带');
+  assert.equal(st.reviewCueShownAt, 0, '新一轮要重新等下一次唤醒');
+}, { config: { review: { enabled: true } } });
+
+await test('长会话：消息超过 recentMessages 窗口，整段对话也不丢开头', async (h) => {
+  seedChat(h);
+  for (let i = 1; i <= 130; i += 1) {
+    h.appendSocialV2Message('private:123', '主人', `长会话第${i}句`, `长会话第${i}句`, false, true, `long-${i}`);
+  }
+  h.recordSentMessagesV2('private:123', ['最后收个尾']);
+  const st = h.getSocialV2State('private:123');
+  assert.ok(st.recentMessages.length <= 100, '前提：滚动窗口确实只留 100 条');
+  const r = h.closeConversationV2('private:123', {});
+  assert.equal(r.ok, true);
+  assert.ok(st.reviewCueTranscript.includes('诶～原来弥叭也会脸红的呀'), '窗口外的开头第一句也要在整段对话里');
+  assert.ok(st.reviewCueTranscript.includes('长会话第1句'), '超出窗口的第一句不能在整理里丢掉');
+  assert.ok(st.reviewCueTranscript.includes('长会话第130句'), '最后一句也在');
+  assert.ok(st.reviewCueTranscript.includes('最后收个尾'), '她自己最后那句也要在');
+  assert.equal(st.reviewDialogue.length, 0, '收尾读完清空本段缓冲，下一段重新累积');
+}, { config: { review: { enabled: true } } });
+
 console.log(`\n${failures ? 'FAILED' : 'OK'}（closure wiring）`);
 process.exitCode = failures ? 1 : 0;

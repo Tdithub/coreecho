@@ -48,10 +48,10 @@ assert.match(
   // 2026-12-09 [localpatch:self-first]：认知卡（self）提到 persona 前面（交接单 §1.4）；
   // [localpatch:skill-catalog]：技能层（叶）插在 misc 之后、tools 之前
   // （「怎么做」贴着操作性说明，且永远排在 memory 前面——记忆该被截时先截它）。
-  // [localpatch:anchor-meta]：会话整理的锚点（只标题）放在技能之后、工具之前——
-  // 它和技能一样是「可能用得上」的一档，不该挤在记忆卡前面冒充「眼前这个人」。
-  /const joinBlocks = \(b\) => \[b\.persona, b\.misc, b\.skills, b\.review, b\.tools, b\.memory\]\.filter\(Boolean\)\.join\('\\n\\n'\)/,
-  'roleHintForMode 的块次序不对（persona→misc→skills→review→tools→memory；人物卡+记忆卡同归 memory）',
+  // [localpatch:anchor-meta] 2026-12-19：会话整理的锚点由 notes 全局段给，旧 review 候选档已删；
+  //   roleHint 这里只剩 persona→misc→skills→tools→memory（人物卡+记忆卡同归 memory）。
+  /const joinBlocks = \(b\) => \[b\.persona, b\.misc, b\.skills, b\.tools, b\.memory\]\.filter\(Boolean\)\.join\('\\n\\n'\)/,
+  'roleHintForMode 的块次序不对（persona→misc→skills→tools→memory；人物卡+记忆卡同归 memory）',
 );
 
 // 4) 眼前这个人怎么认：私聊取对方，群聊取最近一条非自己的消息；没 QQ 号就放弃（不猜）。
