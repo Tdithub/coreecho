@@ -37,6 +37,19 @@ const PAGES = {
   },
 };
 
+/** 已同步进记忆卡的锚点：QQ 提示词由记忆卡列，notes 不再重复；夹具只验证 notes 不重复给。 */
+const CARD = {
+  [`${CHAR_ROOT}/memory/memory-card.json`]: {
+    version: 1,
+    records: [{
+      id: 'mem-rv-fixture-1', source: 'review-anchor', kind: 'review-anchor', sourceId: 'rv-fixture-1',
+      title: '修电脑那晚', text: '修电脑那晚', createdAt: Date.parse('2026-11-19T20:00:00'),
+      lastSeenAt: Date.parse('2026-11-19T20:00:00'), stage: 'staging', weight: 2.2,
+      private: false, isPrivate: false,
+    }],
+  },
+};
+
 /** 冷热档按 now 算分，真实时间会让夹具在不同日子翻档 → 测试里把 activeMin 压到 -1 锁住。 */
 const REVIEW_ON = { enabled: true, activeMin: -1 };
 
@@ -56,7 +69,7 @@ test('群聊：日记摘要照给；记忆锚点走记忆卡，notes 不再单�
   const text = await promptFor({
     key: 'group:456',
     config: { ownerQQ: OWNER, review: REVIEW_ON },
-    files: { ...DIARY, ...PAGES },
+    files: { ...DIARY, ...PAGES, ...CARD },
   });
   assert.equal(count(text, '【最近两天的日记】'), 1, '日记摘要该出现且只出现一次');
   assert.ok(text.includes('夜里听雨声'), '日记正文该带出来');
@@ -70,7 +83,7 @@ test('主人私聊：日记在；记忆锚点走记忆卡，notes 不重复、�
   const text = await promptFor({
     key: `private:${OWNER}`,
     config: { ownerQQ: OWNER, review: REVIEW_ON },
-    files: { ...DIARY, ...PAGES },
+    files: { ...DIARY, ...PAGES, ...CARD },
   });
   assert.equal(count(text, '【最近两天的日记】'), 1);
   assert.equal(count(text, '【记忆锚点】'), 0, 'QQ 私聊锚点走记忆卡，notes 不重复');

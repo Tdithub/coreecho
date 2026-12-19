@@ -182,11 +182,19 @@ export function renderNotes({ memoryDir, reviewConfig = {}, scene = SCENES.DSH, 
       //   DSH 场景没有另注记忆卡 prompt，仍由 notes 从记忆卡记录里把锚点标题带上。
       //   还没同步成记录的新页在 DSH 侧仍可由 composeAnchorLines 兜底。
       const qqScene = String(scene).startsWith('qq-');
+      const anchorRecords = records.filter((r) => r && (r.source === 'review-anchor' || r.kind === 'review-anchor'));
+      const anchorIds = new Set(anchorRecords.map((r) => String(r.sourceId ?? '').trim()).filter(Boolean));
+      // QQ 的记忆卡 prompt 已经列了锚点，notes 不重复；还没被插件同步成记录的新页用标题兜底，
+      // 免得宿主插件没重载或刚写完那一小段时间里，锚点从提示里消失。已同步过的页不兜底——
+      // 即使它沉下去/归档了，也要按记忆卡的生命周期来，不能被旧页捞回来。
+      const unsyncedPages = pages.filter((pg) => !anchorIds.has(String(pg?.id ?? '')));
       const noteRecords = reviewConfig?.hooks === false
         ? []
-        : (qqScene ? records.filter((r) => r?.source !== 'review-anchor' && r?.kind !== 'review-anchor') : records);
+        : (qqScene
+          ? records.filter((r) => r?.source !== 'review-anchor' && r?.kind !== 'review-anchor')
+          : records);
       const out = composeAnchorLines({
-        pages: qqScene ? [] : pages,
+        pages: qqScene ? unsyncedPages : pages,
         records: noteRecords,
         config: reviewConfig, now, maxChars: NOTES_ANCHOR_CHARS,
         person, privacy, ownerId,

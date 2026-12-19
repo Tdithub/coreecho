@@ -239,6 +239,11 @@ test('接线：记忆索引只有一个出生地（notes），桥接不再自己
       records: [{
         id: 'mem_1', text: '他说桥接是他自己的事，叫我别管', stage: 'staging', weight: 2.5,
         at: Date.now() - 3600_000, platform: 'qq', conversationKey: 'private:1',
+      }, {
+        id: 'mem_anchor_1', source: 'review-anchor', kind: 'review-anchor', sourceId: 'rv-1',
+        title: '修电脑那晚', text: '修电脑那晚', stage: 'staging', weight: 2.2,
+        createdAt: new Date().toISOString(), lastSeenAt: new Date().toISOString(),
+        private: false, isPrivate: false,
       }],
     }), 'utf8');
     const out = renderNotes({ memoryDir: dir, reviewConfig: { enabled: true }, scene: 'qq-group', now: Date.now() });

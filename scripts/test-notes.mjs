@@ -33,6 +33,17 @@ const writePages = (mem, pages) => {
   fs.writeFileSync(path.join(mem, 'review-pages.json'), JSON.stringify({ version: 1, pages }), 'utf8');
 };
 
+const writeAnchorCard = (mem, id, title) => {
+  fs.writeFileSync(path.join(mem, 'memory-card.json'), JSON.stringify({
+    version: 1,
+    records: [{
+      id: `mem-${id}`, source: 'review-anchor', kind: 'review-anchor', sourceId: id,
+      title, text: title, createdAt: NOW - 3600_000, lastSeenAt: NOW - 3600_000,
+      stage: 'staging', weight: 2.2, private: false, isPrivate: false,
+    }],
+  }), 'utf8');
+};
+
 const day = (offset) => {
   const d = new Date(2026, 11, 10, 12, 0, 0);
   d.setDate(d.getDate() - offset);
@@ -129,6 +140,7 @@ test('分场景：QQ 群聊 → 日记照给；记忆锚点改由记忆卡注入
   writePages(mem, [{
     id: 'rv-1', title: '修电脑那晚', period: day(1), createdAt: NOW - 3600_000, body: '正文', persons: [],
   }]);
+  writeAnchorCard(mem, 'rv-1', '修电脑那晚');
   const text = renderNotes({ memoryDir: mem, reviewConfig: { enabled: true }, scene: 'qq-group', now: NOW });
   assert.ok(text.includes('【最近两天的日记】'), '群里也该记得日记');
   // [2026-12-19 v45] 记忆锚点已经是短时记忆里的普通记录，由记忆卡统一注入；
@@ -142,6 +154,7 @@ test('分场景：QQ 主人私聊 → 日记在；锚点走记忆卡，notes 不
   writePages(mem, [{
     id: 'rv-1', title: '修电脑那晚', period: day(1), createdAt: NOW - 3600_000, body: '正文', persons: [],
   }]);
+  writeAnchorCard(mem, 'rv-1', '修电脑那晚');
   const text = renderNotes({ memoryDir: mem, reviewConfig: { enabled: true }, scene: 'qq-owner', now: NOW });
   assert.ok(text.includes('【最近两天的日记】'));
   assert.ok(!text.includes('【记忆锚点】'));
@@ -240,6 +253,15 @@ test('注册后的 text(context) 真按会话 id 认场景', () => {
   writePages(mem, [{
     id: 'rv-1', title: '修电脑那晚', period: day(1), createdAt: NOW - 3600_000, body: '正文', persons: [],
   }]);
+  // 已进记忆卡的锚点：QQ 群由记忆卡列出，notes 不再重复；只有还没同步的新页才兜底。
+  fs.writeFileSync(path.join(mem, 'memory-card.json'), JSON.stringify({
+    version: 1,
+    records: [{
+      id: 'mem-anchor-1', source: 'review-anchor', kind: 'review-anchor', sourceId: 'rv-1',
+      title: '修电脑那晚', text: '修电脑那晚', createdAt: NOW - 3600_000, lastSeenAt: NOW - 3600_000,
+      stage: 'staging', weight: 2.2, private: false, isPrivate: false,
+    }],
+  }), 'utf8');
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'scenes-')), 'prompt-scenes.json');
   scenes.recordPromptScene('sess-group', 'qq-group', { file });
   scenes.recordPromptScene('sess-disp', 'dispatch', { file });
