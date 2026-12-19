@@ -22,7 +22,7 @@
 | 系统 | Windows / DSH NEXT |
 | 仓库 | `C:\Users\Muxi\coreecho`，分支 `main`，基线 `630ae7f`（v39 文档收尾） |
 | 版本 | rev `20261219-v40`（未发布，待发布会话定版本号） |
-| 桥接 | 控制台 `127.0.0.1:3100`；重启前 pid `58632`（v39） |
+| 桥接 | 控制台 `127.0.0.1:3100`；重启前 pid `58632`（v39），v40 于 10:51:54 拉起 pid `65916` |
 
 ## 根因
 
@@ -92,12 +92,15 @@
   - `already-reviewed`（这一收尾后写过整理）→ 不重复提示。
 - 实机：
   - v39 修正后的真实日志（`state/bridge.log`，12-19）：`08:31:04 [review-cue] private… 提示（session-closed）`、`09:09:15 提示`、`09:24:22 不提示（too-soon）`、`09:38:46 不提示（too-soon）`、`09:41:13 提示`——证明收尾钩子确实能跑、旧 30 分钟冷却确实在拦。
-  - 新逻辑重启后待实机验证（见遗留）。
-- 没验证到的部分：真实唤醒里整段对话的 token 量级、长时间不收尾导致 `reviewDialogue` 达到 4000 条安全上限时开头被截（理论上存在，正常一天多轮收尾不会触发）、群聊场景的完整收尾（目前真实样本是私聊）。
+  - v40 重启：10:50:13 控制台 `POST /api/restart`，10:51:54 宿主 `autoStartBridge` 拉起新 pid `65916`（`state/bridge.lock`），启动日志正常。
+  - v40 真实收尾：10:52:20 私聊 `private:2021116102` 收尾（topic-done）日志 `[review-cue] private:2021116102 提示（session-closed，transcript=31字）`。`state/social-v2.json` 该会话：`closure.at=1797648740990`、`reviewCueAt=1797648740993`、`reviewCueShownAt=0`、`reviewCueLine` 74 字、`reviewCueTranscript` 31 字、`dialogue=0`、`recent=100`；transcript 为 `[12-19 09:41] 土豆：等下班了，现在这边没啥吃的了`。上一回收尾 09:41:13、这句 09:41:42 到；从 09:41:13 到 10:52 这段只有这一句，整段内容对得上。该次 transcript 来自旧数据 + `recentMessages` 兜底（这句在 v40 10:51:54 上线前到达，`reviewDialogue` 尚空）。
+  - v40 debug 只读校验：`GET /api/debug/prompt?key=private:2021116102&full=1&token=…` 返回 `full.length=16736`，含 `【这段聊完了】……（写进 review_write 就好）` 与 `【刚才那段对话】从上一回收尾到刚才收尾，你们说的话按时间顺序都在这里：\n[12-19 09:41] 土豆：等下班了，现在这边没啥吃的了`；调用后 `reviewCueShownAt` 仍 0（debug 不消费真提示）。
+- 没验证到的部分：下一次真实唤醒是否消费提示（`reviewCueShownAt` 变成 `reviewCueAt`）且只摆一次；`reviewDialogue` 实时累积路径在真实收尾中的表现（单测已覆盖，本次实机走的是兜底）；她看到整段对话后是否写整理样本；真实唤醒里整段对话的 token 量级；长时间不收尾导致 `reviewDialogue` 达到 4000 条安全上限时开头被截（理论上存在，正常一天多轮收尾不会触发）；群聊场景的完整收尾（目前真实样本是私聊）。
 
 ## 遗留 / 后续
 
-- 桥接重启后：串一次真实收尾，`/api/debug/prompt` 看 `【刚才那段对话】` 是否含本轮完整对话；看 `state/social-v2.json` 的 `reviewCueTranscript` 与日志 `transcript=…字`；等她下一次真实唤醒后看是否只摆一次、`reviewCueShownAt` 被记上。
-- 若发现真实收尾没有 `提示（…）`：先看 `[review-cue]` 是 `no-messages` 还是 `already-reviewed`，再查 `reviewDialogue` 是否被清空。
+- 等下一次真实唤醒：看 `/api/debug/prompt` 之后的真实消费是否把 `state/social-v2.json` 的 `reviewCueShownAt` 从 0 记为 `reviewCueAt`、同一段只摆一次；看下一次真实收尾的 `transcript` 是否由 `reviewDialogue` 实时累积而来（本次 10:52:20 的那段是旧数据 + `recentMessages` 兜底）。
+- 等她写一篇真实整理稿（#12 样本）：`state/review-pages.json` 现在仍只有旧稿，`[review] chars=0`；不能提前判 #12 通过。
+- 若发现真实收尾后没有 `提示（…）`：先看 `[review-cue]` 是 `no-messages` 还是 `already-reviewed`，再查 `reviewDialogue` 是否被清空。
 - 大群/超长会话的提示词体积后续可以观测（本轮明确要求不截断，先不设字数上限）。
-- 看板 #12：v39 实机已出现真实提示（`提示（session-closed）`），从「等实机收尾与样本」可以改为「提示已实机出现、等她的整理样本」；本次 v40 后再补一次实机确认。
+- 看板 #12：v39 实机已提示；v40 10:52:20 真实收尾已提示并挂整段、debug prompt 已见 `【刚才那段对话】` 且 debug 不消费；状态改为「v40 已实机验证收尾与整段注入；等真实唤醒消费与她的样本」。

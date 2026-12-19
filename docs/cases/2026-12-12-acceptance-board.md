@@ -49,7 +49,7 @@
 | 9 | 两类锚点分组 | 待肉眼 | 17:10 现造：【我整理过的】1 篇、【这几件还记得】15 条 | ✅ **形态过** |
 | 10 | 钩子时间格式 | 待肉眼 | 17:10 现造：`YYYY-MM-DD HH:mm` | ✅ **形态过** |
 | 11 | correct_memory 入口 | 待重启后确认 | `已注册 correct_memory / recall_correction（第四支笔）`，plugin.log `01:46:57Z` | ✅ 已注册；她还没真调过 |
-| 12 | 会话整理提示 | 待观察 | `review_write` 已注册。`[review] chars=0 items=0` 是她没写。**12-18 复核：`[review-cue] 跳过：readReviewPagesForHooks is not defined` 从 12-17 08:31 起每次收尾都报**（`src/bridge.js:587` 模块级 `armReviewCueV2` 调了 main() 里的 :12449；和 PITFALLS #177 同一个坑，2ae1907 只修了 cfg）。**12-18 12:08 已修（rev `20261218-v39`，`51606f8`）**：读页函数挪到模块作用域（`:541`）、删 `main()` 旧定义、`test-memory-cues` 补三条源码断言（7/7） | ⏳ **bug 已修、等实机收尾与样本**。收尾提醒从 12-17 08:31 到修前从没挂上；桥接 12:07:07 已拉起 v39（pid 58632），下一次真实收尾看 `[review-cue]` 日志，再等她的动作。见 §六 12:10 补记 |
+| 12 | 会话整理提示 | 待观察 | `review_write` 已注册；`[review] chars=0 items=0` 是她没写。12-18 12:08（v39 `51606f8`）修掉读页函数作用域后，**12-19 实机已出现提示**：`08:31:04 提示（session-closed）`、`09:09:15 提示`、`09:24:22 / 09:38:46 不提示（too-soon）`、`09:41:13 提示`。**12-19 10:05 用户改口径**：六小时/30 分钟冷却/每日上限与候选清单都不对，应当每次收尾都提示，整理材料是整段对话（原话见 §六 10:50 补记）。**rev `20261219-v40`（`e2eb491`）**：core 去掉冷却/日上限/6h TTL，桥接新增 `reviewDialogue` 累积两次收尾间全部实时消息（不受 100 条窗口截断）、收尾存提示+整段对话、下一次唤醒摆一次并删候选块；`test-closure-wiring` 补每次收尾/130 条长会话用例，`test-audit` 215/215 **12-19 10:51:54 重启后 pid 65916（v40）**：10:52:20 真实收尾日志 `[review-cue] … 提示（session-closed，transcript=31字）`，`social-v2.json` 有 `reviewCueTranscript=31字`、`shownAt=0`；`/api/debug/prompt` 里已有 `【刚才那段对话】`整段且 debug 不消费 | ⏳ **v40 已实机验证收尾与整段注入；等下一次真实唤醒消费提示（shownAt）与她的样本**。见 §六 12:10 补记、10:50 与 10:55 补记 |
 | 13 | 日记跨天提示 | 待观察 | 22:59：`diary-nudge.log` 最后一行 `[2026-12-12T14:40:02.007Z] 叫醒结果 ok=true status=200`。17:14 那行「还没到点」还在，不再是最后一行 | ✅ **到点叫醒了**。她有没有看见那句，这轮没看 |
 | 14 | working memory 注入 | PC 已接 | 22:59：唯一一行 `[working]` 是 22:32:21 `no-pending（pending=0）` | ⏳ **原因有了，不是没接线**。没有待处理项，所以这轮看不出注入长什么样 |
 | 15 | anchor-retire 退后/复活 | 待观察 | 没有掉层事件，日志只有行数 | ⏳ 无样本。不交给开发 |
@@ -58,7 +58,7 @@
 | 18 | 情绪五件「谁算谁的」表 | 未做 | `1f29fe3` 已提交：架构表 + `docs/cases/2026-12-12-emotion-ownership.md`。五个模块和注入没动 | ✅ **表已落**。只画表，不改行为 |
 | 19 | 统一 `InjectionContext` | 未做 | 三把钥匙仍各自解场景 | ⬜ 新增工作，不进本轮 |
 
-**一句话**（对齐到 12-18 12:10，12-13 的窗不并进；#7 按 12-18 复核改判、#12 按 12-18 12:08 修复与 12:10 补记改判）：**10 张有结论**（#1 通电、#2 闸在拦、#5 预算过、#6 收尾过、#7 认人第一梯队过、#9/#10 形态过、#11 已注册、#13 到点叫醒、#18 表已落）、**1 张形态过但等她的回复**（#8）、**1 张 bug 已修、等实机收尾与样本**（#12：`[review-cue]` ReferenceError 从 12-17 起挡住收尾提醒，12-18 12:08 rev `20261218-v39` 已修）、**2 张仍等样本**（#14 只有过期项、#15 无掉层）、**2 张只观察不拍板**（#3 不降 `longMinW`、#4 content 仍顶 16）、**3 张新增工作不进本轮**（#16/#17/#19）。13:15 那版「#3 可拍板」作废。
+**一句话**（对齐到 12-19 10:50，12-13 的窗不并进；#7 按 12-18 复核改判、#12 按 12-18 修复、12-19 实机提示与用户 10:05 改口径改判）：**10 张有结论**（#1 通电、#2 闸在拦、#5 预算过、#6 收尾过、#7 认人第一梯队过、#9/#10 形态过、#11 已注册、#13 到点叫醒、#18 表已落）、**1 张形态过但等她的回复**（#8）、**1 张已实机验证新逻辑、等真实唤醒消费与她的样本**（#12：v39 修作用域后 12-19 实机已有 `[review-cue] 提示`；用户 10:05 改要求，v40 改为每次收尾都提+整段对话；10:51:54 重启 pid 65916 后 10:52:20 真实收尾 `提示（…transcript=31字）`、debug prompt 已有整段且 shownAt=0，等下一次真实唤醒消费与样本）、**2 张仍等样本**（#14 只有过期项、#15 无掉层）、**2 张只观察不拍板**（#3 不降 `longMinW`、#4 content 仍顶 16）、**3 张新增工作不进本轮**（#16/#17/#19）。13:15 那版「#3 可拍板」作废。
 
 ## 二 证据原文
 
@@ -327,10 +327,28 @@ state/bridge.log.1（12-11 21:25 起那一段，字数更短——说明它在�
   #12 的真正样本（她看到提醒后写一篇新整理稿）还要等她的动作，不能提前判通过。
 - **没做**：第 11 张快照里的【昨天】行滞后一天、正文残留 `[表情176]`、private 行冷却/无权限时长（toolbox）仍未动，另记一单。
 
+### 10:50 用户改口径：#12 每次收尾都提示、整段对话不挑候选（rev `20261219-v40`）
+
+- **谁看的 / 为什么**：编辑侧。v39 修好作用域后，12-19 实机日志已出现真实提示（`08:31:04 提示（session-closed）`、`09:09:15 提示`、`09:41:13 提示`），但也出现 `09:24:22 / 09:38:46 不提示（too-soon）`；用户 10:05 看到 prompt 后问「六小时出现一次是怎么回事？应该是每一次会话结束后都会提示吧？还有今天可以留的也很奇怪，每一次会话整理应该是全部的对话吧，只挑几个会不会失去原意？」。
+- **旧行为（`630ae7f`）**：core `sessionCloseReviewCue` 有 30 分钟冷却 + 每日 6 次；桥接 `reviewCuePromptLine` 有 6 小时过期；桥接 `reviewPromptBlock` 的「今天还可以留的」只摆 `reviewStoreSingleton.candidates` 挑的 3~5 条候选记忆，不是对话原文。三者都与用户新口径相反。
+- **改了什么（`e2eb491`，rev `20261219-v40`）**：
+  1. `core/review-anchor.js`：`sessionCloseReviewCue` 去掉 `too-soon` / `daily-cap` / `cuesToday`，只在没收尾、时间在未来、这一收尾后已整理时报不提示；`REVIEW_CUE` 清空；新增 `formatReviewTranscript(messages,{since})` 把上一回收尾到本回收尾的对话排成「[MM-DD HH:mm] 说话人：正文」，两人的话都在。
+  2. `src/bridge.js`：新增 `rememberReviewDialogueV2`，把两次收尾之间的实时消息（入站/拍一拍/文字/语音，`history` 补拉不算）另存进 `st.reviewDialogue`，不受 `recentMessages` 100 条滚动窗口截断；`closeConversationV2` 传上次收尾时间进 `armReviewCueV2`，收尾时生成整段对话并存在 `reviewCueTranscript`，下一次 `buildWakePromptV2` 用 `reviewCuePromptLine` 把提示 + `【刚才那段对话】` 整段摆一次（debug 只读不消费），没有 6 小时 ttl；删掉 `reviewPromptBlock` 候选清单与 `reviewStoreSingleton` 接线。状态字段只增不删，旧状态无新字段按空处理。
+  3. 测试：`test-closure-wiring` 加「毫秒级再次收尾也提示」和「130 条长会话（超过 100 条窗口）后整段仍含第一句、最后一句，收尾后缓冲清空」；`test-memory-cues` / `test-review-anchor` / `test-review-inject` / `test-review-store` 同步断言；`test-audit` 215/215、`test-core-rev-sync` 通过。
+- **实机**：v39 的 12-19 日志已证明收尾钩子会挂提示（见上）；v40 重启与实机结果见下方 10:55 补记。`review-pages.json` 仍只有旧稿、`[review] chars=0`，她的真实整理样本还要等她的动作。
+- **判（10:50 当时）**：§一 #12 从「bug 已修、等实机收尾与样本」改为「**v39 实机已提示；v40 已测，待重启后实机与她的样本**」；其余 18 项不动。重启与实机结果随后见 10:55 补记。本次不是修 bug 而是按用户 12-19 口径改需求，case 见 `docs/cases/2026-12-19-review-cue-full-session.md`。
+
+### 10:55 v40 实机验证补记：重启后真实收尾已提示，整段对话进得了 debug prompt
+
+- **重启**：10:50:13 控制台 `POST /api/restart` 退出旧进程 58632；10:51:54 宿主 `autoStartBridge` 拉起新 pid `65916`（`state/bridge.lock`），rev `20261219-v40`。
+- **真实收尾**：10:52:20 私聊 `private:2021116102` 真实收尾（topic-done）日志 `[review-cue] private:2021116102 提示（session-closed，transcript=31字）`，不再出现 `too-soon/daily-cap`；`state/social-v2.json` 该会话 `reviewCueAt=1797648740993`、`reviewCueShownAt=0`、`reviewCueLine` 74 字、`reviewCueTranscript` 31 字（`[12-19 09:41] 土豆：等下班了，现在这边没啥吃的了`）。上一回收尾 09:41:13，这一句 09:41:42 到；这一段从 09:41:13 后到 10:52 前只有这一句，内容对得上。
+- **debug prompt 只读校验**：`GET /api/debug/prompt?key=private:2021116102&full=1&token=…` 返回 `full.length=16736`，含 `【这段聊完了】……（写进 review_write 就好）` 与 `【刚才那段对话】从上一回收尾到刚才收尾，你们说的话按时间顺序都在这里：\n[12-19 09:41] 土豆：等下班了，现在这边没啥吃的了`；调用后 `reviewCueShownAt` 仍为 0（debug 不吃掉真提示）。
+- **尚未验证**：`reviewDialogue` 实时累积路径（本次 transcript 来自旧数据 + `recentMessages` 兜底，该句在 v40 上线前到达）；等下一次真实唤醒看提示只摆一次、`shownAt` 是否记为 `reviewCueAt`，以及她看到整段对话后是否写整理样本。见 §一 #12 与 §六 10:55 补记。
+
 ## 遗留
 
 - #16 / #17 / #19 仍是新增工作（agent-loop 侧认知注入、`reviseReviewPage`、统一 `InjectionContext`），不进本轮验收；要做另立任务单。#18 的表已在 `1f29fe3` 落库，见 §一。
-- ~~**`[review-cue]` ReferenceError**（本段新发现）：`src/bridge.js:587` 调 `readReviewPagesForHooks`（main 内 :12449）→ 每次收尾 `[review-cue] 跳过`；修好后 #12 才有样本，顺带 `st.reviewCueLine` 才可能进唤醒提醒。~~ **12-18 12:08 已修（rev `20261218-v39`，`51606f8`）**：读页函数挪到模块作用域（`:541`），删 `main()` 旧定义，`test-memory-cues` 补三条源码断言（7/7）；桥接 12:07:07 拉起新 pid 58632。等下一次真实收尾日志（不再 `is not defined`）与她的样本。
+- ~~**`[review-cue]` ReferenceError**（本段新发现）：`src/bridge.js:587` 调 `readReviewPagesForHooks`（main 内 :12449）→ 每次收尾 `[review-cue] 跳过`；修好后 #12 才有样本，顺带 `st.reviewCueLine` 才可能进唤醒提醒。~~ **12-18 12:08 已修（rev `20261218-v39`，`51606f8`）**：读页函数挪到模块作用域（`:541`），删 `main()` 旧定义，`test-memory-cues` 补三条源码断言（7/7）；桥接 12:07:07 拉起新 pid 58632。v39 实机 12-19 已出现 `提示（session-closed）`；v40 于 10:51:54 重启 pid 65916，10:52:20 真实收尾日志 `提示（session-closed，transcript=31字）`、debug prompt 已有 `【刚才那段对话】` 整段且 `shownAt=0`；等下一次真实唤醒消费提示与她的样本，见 §六 10:55 补记。
 - **【昨天】行滞后一天**：`digests/<D>-daily.json` 于 D+1 23:50 写（内容 cover D，但到 D+2 才被看到）；12-18 读到的「昨天」是 12-16。另 `[表情176]` 标签残留在正文。
 - 注入流水里没有认知块字段：想知道「这次醒来的提示词里认知块到底写了什么」，目前只能从 `bridge.log` 的 chars 推断字数，拿不到正文。若要把 #7/#9/#10 这类「肉眼确认」变成可复核的，得给注入流水补一段认知块原文（或落一份采样）。
 - `release/install-manifest.json` 里登记着 `docs/ARCHITECTURE-DELTA-TOKEN.md` 的 sha256，本轮改了这份文档，所以清单那一条**现在就是过期的**。别手工改 hash —— 发版时 `node scripts/release-manifest.mjs` 会按 HEAD 统一重生成（`docs/cases/README.md` 里 2026-11-27 P4 那条已有同样先例）。

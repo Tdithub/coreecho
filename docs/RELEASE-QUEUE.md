@@ -17,6 +17,26 @@
 
 ## 待发布
 
+## 待办 2026-12-19 · 会话整理提示：每次收尾都提、带整段对话（rev 20261219-v40）
+
+- 来源：用户 12-19 10:05 看到提示后问「六小时出现一次是怎么回事？应该是每一次会话结束后都会提示吧？还有今天可以留的也很奇怪，每一次会话整理应该是全部的对话吧，只挑几个会不会失去原意？」。旧实现有三处与新要求相反：core 30 分钟冷却 + 每日 6 次、桥接 6 小时过期、桥接「今天还可以留的」只摆 `reviewStoreSingleton.candidates` 挑的 3~5 条候选记忆。
+- 改了什么：
+  1. `core/review-anchor.js`：`REVIEW_CUE` 清空为 `Object.freeze({})`；`sessionCloseReviewCue({closedAt,lastReviewAt,now})` 去掉 `too-soon` / `daily-cap` / `cuesToday`，只在没收尾 / 时间在未来 / 这一收尾后已整理时拒绝；新增 `formatReviewTranscript(messages,{since})`，把上一回收尾到本回收尾的对话按时间排成 `[MM-DD HH:mm] 说话人：正文`（两人都带，空文本/无时间/上一段之前的不算）。
+  2. `src/bridge.js`：新增 `rememberReviewDialogueV2(st,msg)` 并接进入站、拍一拍、文字、语音四个写入口，把两次收尾间全部实时消息另存 `st.reviewDialogue`（`history` 补拉不进；不受 `recentMessages` 100 条窗口截断；安全上限 4000 条）。`armReviewCueV2(key,st,closedAt,prevClosedAt)` 合并去重 `reviewDialogue` + 兜底 `recentMessages`，切出这一段整段对话；空对话不提示；收尾时存 `reviewCueAt/Line/Transcript`、`ShownAt=0`，不通过时清空旧 cue。`closeConversationV2` 传上次收尾时间 `prevClosedAt`。`reviewCuePromptLine(st,{consume})` 去掉 6 小时 ttl，拼 `【刚才那段对话】…`，真实唤醒消费一次，debug 只读不消费。`buildWakePromptV2` / `buildWakeReminderPromptV2` 不再摆候选清单，删 `reviewPromptBlock`、`reviewStoreSingleton`、`reviewAnchorCache`、`reviewSampleDay`/`preSleepMoment` 等接线。状态默认/加载/保存补 `reviewDialogue` 与 `reviewCue*` 字段。
+  3. 测试：`scripts/test-closure-wiring.mjs` 新增「每次收尾都提示（毫秒级二次收尾也不受 6 小时/每日次数限制）」与「长会话 130 条（超过 100 条窗口）整段仍保留开头第一句和最后一句、收尾后缓冲清空」；`test-memory-cues` / `test-review-anchor` / `test-review-inject` / `test-review-store` 更新旧断言并覆盖新逻辑。
+- 测试：`node --check src/bridge.js`、`node --check core/review-anchor.js` 过；`test-review-anchor` 42/42、`test-memory-cues` 7/7、`test-review-inject` 7/7、`test-review-store` 17/17、`test-closure-wiring` 10/10；全量 `node scripts/test-audit.mjs` 215/215 exit 0（`cases-index-check.mjs` 已补）；`test-core-rev-sync` 通过（rev `20261219-v40`）。
+- 注：v39 修好作用域后的实机日志 12-19 已出现 `08:31:04 / 09:09:15 / 09:41:13 提示（session-closed）`，也出现 `09:24:22 / 09:38:46 不提示（too-soon）`，证明收尾钩子在跑、旧冷却确实在拦。v40 代码提交 `e2eb491`；**10:50:13 控制台重启、10:51:54 宿主 `autoStartBridge` 拉起新 pid 65916**；**10:52:20 真实收尾日志 `[review-cue] private:2021116102 提示（session-closed，transcript=31字）`**，`state/social-v2.json` 该会话 `reviewCueTranscript=31字`、`reviewCueShownAt=0`；`/api/debug/prompt?key=private:2021116102&full=1` `full.length=16736`，已含 `【刚才那段对话】…` 整段且调用后 `shownAt` 仍 0（debug 不消费）。该段 transcript 为 `[12-19 09:41] 土豆：等下班了，现在这边没啥吃的了`，来自旧数据 + `recentMessages` 兜底（该句 09:41:42 到，v40 10:51:54 才上线；`reviewDialogue` 实时累积实机路径还等下一段），所以「下一次真实唤醒消费提示、下一段完整对话、她写整理样本」仍待验。
+- case：`docs/cases/2026-12-19-review-cue-full-session.md`；看板 #12 与 §六 10:50 补记已同步。
+- 交接块：
+  - 改了哪些文件：`core/review-anchor.js`、`src/bridge.js`、`scripts/test-closure-wiring.mjs`、`scripts/test-memory-cues.mjs`、`scripts/test-review-anchor.mjs`、`scripts/test-review-inject.mjs`、`scripts/test-review-store.mjs`；rev `20261219-v40`（122 文件 rev 引用 + `CORE_REV` + 指纹 40 文件）；文档 `docs/cases/2026-12-19-review-cue-full-session.md`（新）、`docs/cases/README.md`、`docs/cases/2026-12-12-acceptance-board.md`（#12 + 一句话 + §六 10:50 补记）、`docs/RELEASE-QUEUE.md`、`docs/HANDOFF.md`、`docs/guides/SESSION-HANDOFF-PROMPT.md`。
+  - 测过什么、结果如何：`test-audit` 215/215 exit 0、`test-core-rev-sync` 通过（`20261219-v40`），上述 5 个相关脚本全过；实机 10:51:54 新 pid 65916 启动正常，10:52:20 真实收尾 `提示（session-closed，transcript=31字）`，debug prompt 含 `【刚才那段对话】` 整段且 `shownAt` 仍 0（debug 不消费）。
+  - 建议 patch 还是 minor：**minor**（用户改了行为口径：每次收尾都提示 + 整段对话，提示内容/判据变化，非纯 bug 修复；接口只增不删，旧状态多字段按空处理；无配置/数据删除）。
+  - case 文档路径：`docs/cases/2026-12-19-review-cue-full-session.md`（含完整交接块与完整逻辑/爆炸半径/失败路径）。
+  - 改动层级：实现层（core 纯函数 + 桥接状态读写 + 两处 prompt 接线）+ 测试；接口只增：`formatReviewTranscript` 新导出、`sessionCloseReviewCue` 去掉 `lastCueAt/cuesToday` 入参（忽略多余字段）；`social-v2.json` 会话对象加 `reviewDialogue`/`reviewCue*` 字段。
+  - 完整逻辑与爆炸半径：见 case「完整逻辑」段——只动 QQ 会话收尾提示与 `social-v2.json` 新增字段；不删数据、不碰密钥、不花钱；提示词会随整段对话变长（有意不截断，安全上限 4000 条），长会话 token 体积是本轮取舍，需实机观察。
+  - 失败路径：没说话就收尾 → 空 transcript 不提示并清 `reviewDialogue`；旧状态无 `reviewDialogue` → 用 `recentMessages` 兜底；`review-pages.json` 缺失/坏 → `lastReviewAt=0` 首次收尾仍提示；这次收尾后已整理（`already-reviewed`）→ 不提示并清旧 cue；整段对话为 nil/无内容 → `reviewCuePromptLine` 返回空；`debug` 读取不消费真提示。
+  - 还有什么没验证：① 下一次真实唤醒是否消费提示（`reviewCueShownAt` 从 0 记为 `reviewCueAt`）、只摆一次；② `reviewDialogue` 实时累积在真实收尾中的表现（本次 transcript 走 recentMessages 兜底，单测覆盖过 130 条长会话）；③ 她看到整段对话后是否写整理稿（#12 真实样本，`review-pages.json` 仍只有旧稿、`[review] chars=0`）；④ 真实唤醒整段对话的 token 体积/长会话 4000 条安全上限。
+
 ## 待办 2026-12-18 · 会话整理提示：读页函数挪到模块作用域，收尾提醒不再抛 ReferenceError（rev 20261218-v39）
 
 - 来源：验收看板第 11 张快照复核发现 #12「会话整理提示」不是等样本，而是被 bug 挡住：`state/bridge.log`
