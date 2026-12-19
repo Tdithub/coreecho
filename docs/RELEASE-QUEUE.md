@@ -17,6 +17,28 @@
 
 ## 待发布
 
+## 待办 2026-12-19 · 会话印象：原文留在印象下面作参考，不进感时（rev 20261219-v44）
+
+- 来源：用户 18:02 看完 v43 说明后纠正——「丢弃这段原文」不对，「我记得原来的是整理文+原文吧，原文留在整理稿下面给以后当做参考吧」。口径：原文仍**不进感时/普通记忆**，但要在印象页下面留作参考；只有主动 `review_open` 才看得到。
+- 改了什么：
+  1. `core/review-anchor.js`：`normalizeReviewPage` 保留 `sourceText`（trim 后最多 200000 字）；`expandReviewAnchor` 里正文后接 `\n\n【原文参考】\n<sourceText>` 再统一切片，返回 `sourceChars` / `hasSource`；`sessionCloseReviewCue` 提示加上「这段原文会留在印象下面作参考」。
+  2. `src/bridge/review-store.js`：`write()` 支持 `sourceText`（更新时保留旧来源、再传则按整段追加去重）；新增 `attachSource()`（按 id 或标题兜底找页，标题不唯一 `ambiguous-title`，找不到 `not-found`，重复原文不重挂）；`open()` 返回 `sourceChars` / `hasSource`。
+  3. `src/bridge.js`：新增 `parseReviewWriteArgs` / `reviewWriteCallArgs`（`tool/call` 捕获 `review_write` 的 id/title，`tool/result` 优先用返回 JSON）；新增 `attachReviewSourceV2` 与 `completeReviewWriteV2`；`review_write` 成功的 `tool/result` 先挂原文、再 `resolveMemoryChoiceV2({written:true})`（必须在 `reviewCueTranscript` 被清空前挂）；挂原文失败只记日志，印象仍写成、原文仍不进感时。
+  4. `src/agent-toolbox.js`、`plugins/coreecho-plus/host/review.js` 工具说明补「原文留在页下，打开时一起返回」；`scripts/audit-bridge-harness.mjs` 暴露 `completeReviewWriteV2` / `attachReviewSourceV2` / `parseReviewWriteArgs`。
+  5. 测试：`scripts/test-review-anchor.mjs` 加原文参考用例（44/44）；`test-review-store.mjs` 加写时附原文/改口保留/再传追加/attachSource 按 id、标题兜底、重复不重挂；`test-closure-wiring.mjs` 加「写了印象：整段原文挂在印象页下面作参考、仍不进普通记忆」；`test-agent-toolbox`。rev `20261219-v44`（122 文件 419 处 + `CORE_REV` + 指纹 40 文件）。
+- 测试：`node --check` 9 个改动文件过；`test-review-anchor` **44/44**、`test-review-store` / `test-closure-wiring` / `test-agent-toolbox` 全过、`test-memory-cues` 7/7；`node scripts/test-audit.mjs` → **215/215 scripts passed，exit 0**（18:12）；`test-core-rev-sync` 过（rev `20261219-v44`）。
+- 实机：18:13:11 控制台 `POST /api/restart`，18:14:03 桥接拉起新 pid **68028**（`state/bridge.lock`，旧 68452；rev v44）；18:14 `GET /api/debug/prompt?key=private:2021116102&full=1` `full.length=17302`，含 `【我写下的印象】` 与抬头提示、不含旧 `【我整理过的】`；旧 17:43:13 cue 已被真实唤醒消费（`shownAt=1797673393591`），故新 cue 文案尚无 pending 样本可看（单测断言）。**v44 真实 QQ 写印象→原文挂页样本待下一段静默**；DSH 宿主未重启，宿主侧工具说明可能仍是旧文案。
+- case：`docs/cases/2026-12-19-impression-source-reference.md`（新）；`docs/cases/README.md` 顶部新增一行；`docs/cases/2026-12-19-session-impression-memory-branch.md` 末尾补 v44 更正说明；看板 §一 #12 行 / 一句话 / §六 18:13 补记同步；`docs/HANDOFF.md`、`docs/guides/SESSION-HANDOFF-PROMPT.md` 同步。
+- 交接块：
+  - 改了哪些文件：`core/review-anchor.js`、`src/bridge.js`、`src/bridge/review-store.js`、`src/agent-toolbox.js`、`plugins/coreecho-plus/host/review.js`、`scripts/audit-bridge-harness.mjs`、`scripts/test-review-anchor.mjs`、`scripts/test-review-store.mjs`、`scripts/test-closure-wiring.mjs`；rev `20261219-v44`（122 文件 419 处 + `CORE_REV` + 指纹 40 文件）；文档 `docs/cases/2026-12-19-impression-source-reference.md`（新）、`docs/cases/README.md`、`docs/cases/2026-12-19-session-impression-memory-branch.md`、`docs/RELEASE-QUEUE.md`、`docs/HANDOFF.md`、`docs/guides/SESSION-HANDOFF-PROMPT.md`、`docs/cases/2026-12-12-acceptance-board.md`。
+  - 测过什么、结果如何：见上「测试」；全量 215/215 exit 0。
+  - 建议 patch 还是 minor：**patch**（v43 的补充修正：原文不再丢弃，改留在印象页 `sourceText` 作参考；不改变「写了不进感时 / 不写进感时」的去路，字段只增不删，旧页兼容 `hasSource:false`）。
+  - case 文档路径：`docs/cases/2026-12-19-impression-source-reference.md`。
+  - 改动层级：实现层（review_write 成功先挂原文到印象页 + review_open 返回正文/原文参考 + 提示文案）+ 测试；`review-pages.json` 页面新增 `sourceText`（只增），不动 `memory-inbox.jsonl`、`memory-card`、权重算法、配置和密钥。
+  - 完整逻辑与爆炸半径：见 case「完整逻辑」——写印象成功→印象页保留 `sourceText`，`review_open` 返回正文 + `【原文参考】` + 原文一起分页并附 `sourceChars/hasSource`；原文不进 inbox/感时、不进锚点注入/内容预算/权重；改口不传保留旧来源、再传追加去重；挂原文失败只记日志，印象仍写成且原文仍不进感时；旧 v43 印象无原文不回填。
+  - 失败路径：`review_write` 失败/未成功不挂原文也不落 `written:true`，回合结束仍按没写进 inbox；`attachSource` 标题不唯一/找不到/写盘失败只记 `[memory-hold] … 原文参考…失败`，印象仍写成、原文不进感时；分岔期间新消息不混进上一段；旧页 `sourceText` 缺失按空处理；原文最多 200000 字。
+  - 还有什么没验证：① **v44 之后真实静默样本里的原文参考**（`memory-idle` 唤醒 → `review_write` 成功 → `review-pages.json` 有 `sourceText`、`review_open` 返回 `【原文参考】`、inbox 仍为空）；② DSH 宿主未重启时工具说明可能仍显示旧「会话整理」文案；③ 旧 v43 已写过的印象没有原文参考；④ 若挂原文失败只写日志不影响印象落定。
+
 ## 待办 2026-12-19 · 会话印象：静默 10 分钟后由她决定写不写，写了原文不进感时（rev 20261219-v43）
 
 - 来源：用户 17:28 看流程后提出「说是一段整理稿，用印象更为贴切一些……会话整理改为会话印象吧，记忆由她自己筛选」，并按她确认的口径改：「对话先留在静默缓冲里，不提前进感时。静默 10 分钟后叫醒她，由她决定要不要写。写了：这段对话成为锚点或整理稿，走高密度、高权重那套；这段原文不再作为普通记忆再进一遍。没写：这段原文才进感时层，作为普通记忆，初始权重低，按原来的规则往下掉」。旧 v42 是静默到点先把原文写进 `memory-inbox.jsonl` 并 `maintain` 进感时，再挂提示叫醒她——写不写都已经进过普通记忆。
