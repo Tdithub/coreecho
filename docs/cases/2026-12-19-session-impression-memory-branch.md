@@ -44,7 +44,7 @@
 - `src/bridge.js`：
   - `rememberReviewDialogueV2`（`:591`）持续记入站/拍一拍/自己的话（受 4000 条上限），作为静默段的全量原文，不依赖 `recentMessages` 的 100 条窗口；
   - `armReviewCueV2`（`:616`）从 `reviewDialogue` + `recentMessages` 合并后由 `formatReviewTranscript` 按时间排序，生成 `reviewCueLine/Transcript`；
-  - `flushMemoryHoldV2`（`:9935`）不再先写 inbox；改为在挂出提示时把 `pending` 存进 `memoryChoiceRaw` 并设置 `memoryChoiceAt`，只有 `already-reviewed`/无提示时才直接走普通记忆；
+  - `flushMemoryHoldV2`（`:9935`）不再先写 inbox；改为在挂出提示时把 `pending` 存进 `memoryChoiceRaw` 并设置 `memoryChoiceAt`；`already-reviewed` 的段丢弃原文，其它没挂出提示的段才直接走普通记忆；
   - 新增 `writeOrdinaryMemoryV2` / `resolveMemoryChoiceV2` / `maybeResolveMemoryChoiceAtTurnEndV2` / `isMemoryChoicePendingV2` / `isReviewCuePendingV2`；
   - 消息源：`recordMemoryInboxEvent` 与 `recordSelfMemoryEvent` 都改为 `queueMemoryInboxEventV2`；`history` 补读不进 pending；`memory-idle` 优先级 21 加入定时唤醒；
   - `reviewCuePromptLine`（`:688`）不再有过期时间；收尾只记 `closure`，静默到点才挂提示；提示注入后记 `reviewCueShownAt`，`debug` 不消费提示；
