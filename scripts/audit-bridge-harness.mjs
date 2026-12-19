@@ -316,6 +316,8 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
     runPurpose, purposeState, notePurposeTurnEnded, notePurposeOutbound, startPurposeLoop, warmPurposeState,
     // 对话收尾判断：测试可直接调内部函数（不连真 QQ）。
     closeConversationV2, assessClosureV2, closureConfigV2, closureSuppressesWake, noteClosureReopenV2,
+    // [localpatch:memory-hold] 10 分钟静默缓冲：测试直接改 memoryLastActivityAt 到过期再 flush，不真等 10 分钟。
+    flushMemoryHoldV2, scheduleMemoryHoldTimerV2, memoryHoldMsV2, isReviewCuePendingV2,
     voiceCfg, voiceLibrary, resolveVoicePathForV2, resolveVoicePathForOperator, synthesizeVoiceText,
     voiceBudgetCheck, sendVoiceV2, sendVoiceForV2, assertOutboundAuditOk,
     setMode(value) { currentMode = value; },

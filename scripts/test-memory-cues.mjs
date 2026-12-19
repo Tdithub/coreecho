@@ -41,13 +41,30 @@ test('sessionCloseReviewCue：每次收尾都提；只有写过/没收尾才不�
   assert.equal(m.sessionCloseReviewCue({ ...base, closedAt: 0 }).reason, 'no-close');
 });
 
-test('接线：收尾那一刻 arm，且提示只摆一次', async () => {
+test('接线：静默满 10 分钟入库那一刻 arm，且提示只摆一次', async () => {
   const at = BRIDGE.indexOf('function closeConversationV2(');
   assert.ok(at > 0, '找不到 closeConversationV2');
   const body = BRIDGE.slice(at, BRIDGE.indexOf('\n  }\n', at));
-  assert.match(body, /armReviewCueV2\(key, st, record\.at, prevClosedAt\)/, '收尾必须 arm 提示（任务 2 挂在这里，不是 preSleep）；并带上上一回收尾时间');
-  // 必须在落盘之前：它写 st.reviewCue*，要跟着同一次 saveSocialV2State 走
-  assert.ok(body.indexOf('armReviewCueV2') < body.indexOf('saveSocialV2State()'), 'arm 要在 saveSocialV2State 之前');
+  // [localpatch:memory-hold] 2026-12-19 用户改：收尾不再立刻 arm；先静默缓冲 10 分钟，
+  // 没人说话、原文写进 memory-inbox 时由 flushMemoryHoldV2 统一 arm 并唤醒（memory-idle）。
+  assert.doesNotMatch(body, /armReviewCueV2\(/, '收尾接口不能立刻 arm 整理提示（要先过 10 分钟静默缓冲）');
+
+  const flush = BRIDGE.indexOf('function flushMemoryHoldV2(');
+  assert.ok(flush > 0, '找不到 flushMemoryHoldV2');
+  const flushBody = BRIDGE.slice(flush, BRIDGE.indexOf('function saveSocialV2State(', flush));
+  assert.match(flushBody, /armReviewCueV2\(key, st, last, prevCursor\)/, '静默入库完后必须 arm 整理提示（带上一回游标）');
+  const okBody = flushBody.slice(flushBody.indexOf('st.pendingMemory = [];'));
+  assert.ok(okBody.indexOf('armReviewCueV2') > 0 && okBody.indexOf('armReviewCueV2') < okBody.indexOf('saveSocialV2State()'), 'arm 要在存盘之前（把 reviewCue 一起落盘；失败重试分支另有自己的 save）');
+  assert.match(flushBody, /scheduleWakeV2\(key, 'memory-idle'\)/, '整理提示挂上后必须用 memory-idle 唤醒一次');
+  assert.match(flushBody, /appendMemoryInboxEvent\(MEMORY_CARD_PATHS, payload\)/, '缓冲的原文要在静默后才写进记忆 inbox');
+  assert.match(flushBody, /st\.pendingMemory = failed/, '写盘失败要把原文留在缓冲里，不能丢');
+  assert.match(flushBody, /scheduleMemoryHoldTimerV2\(key\)/, '写盘失败要重排定时器');
+  assert.match(flushBody, /callPluginMemoryAction\('maintain'\)/, '落进 inbox 后要立刻请插件摄取一次，不等下一个 10 分钟 tick');
+  assert.match(BRIDGE, /const MEMORY_HOLD_DEFAULT_MS = 10 \* 60 \* 1000/, '静默阈值默认 10 分钟');
+  assert.match(BRIDGE, /pendingMemory: \(Array\.isArray\(val\.pendingMemory\)/, '没入库的缓冲要跨重启读回');
+  assert.match(BRIDGE, /pendingMemory: Array\.isArray\(st\.pendingMemory\)/, '没入库的缓冲要落盘');
+  assert.match(BRIDGE, /scheduleMemoryHoldTimerV2\(key\);\s*\n\s*\/\/ 重启后从已持久化的消息/, '加载会话后要重新挂上静默定时器');
+  assert.match(BRIDGE, /clearSocialV2Timers\(key, \{ keepMemoryHold: true \}\)/, '退役会话不能把未入库的静默缓冲定时器一起清掉');
 
   const fn = BRIDGE.indexOf('function reviewCuePromptLine(');
   assert.ok(fn > 0, '找不到 reviewCuePromptLine');
@@ -77,6 +94,11 @@ test('接线：收尾那一刻 arm，且提示只摆一次', async () => {
   assert.match(armBody, /st\.reviewDialogue = \[\]/, '收尾读完清空本段缓冲');
   assert.equal((BRIDGE.match(/(?<!function )rememberReviewDialogueV2\(st, (msg|entry)\)/g) || []).length, 4,
     '入站、拍一拍、文字回复、语音四个写入口都要记进整段缓冲');
+  assert.equal((BRIDGE.match(/noteMemoryActivityV2\(key, st\)/g) || []).length, 5,
+    '入站、拍一拍、文字回复（recordSent）、语音、队列五处活动都要把静默计时归零');
+  assert.match(BRIDGE, /'memory-idle'/g, 'WAKE_PRIORITY / TIMER_WAKE_REASONS / replay / 唤醒调度要接 memory-idle');
+  assert.match(BRIDGE, /queueMemoryInboxEventV2\(conversationKey, \{/, 'recordMemoryInboxEvent 必须先入静默缓冲，不能直接写 inbox');
+  assert.match(BRIDGE, /queueMemoryInboxEventV2\(key, \{/, 'recordSelfMemoryEvent 必须先入静默缓冲，不能直接写 inbox');
   assert.doesNotMatch(armBody, /cuesToday|reviewCueDay|lastCueAt/, '旧的时间配额字段不能再影响提示');
   const defs = [...BRIDGE.matchAll(/function readReviewPagesForHooks\s*\(/g)].map((m) => m.index);
   assert.equal(defs.length, 1, 'readReviewPagesForHooks 只能有一处定义（别再在 main() 里留同名版本）');

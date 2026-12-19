@@ -1,4 +1,4 @@
-﻿// 记忆卡「接线」静态回归：核心模块单测通过，不代表桥接/调度器/控制台真的用上了它。
+// 记忆卡「接线」静态回归：核心模块单测通过，不代表桥接/调度器/控制台真的用上了它。
 // 这里只读源码断言关键接线，不启动服务、不写真实数据。
 import assert from 'node:assert/strict';
 import { readBridgeSource } from './lib/bridge-source.mjs'; // [core-extraction:P7b-2] 桥接 + 搬出的路由模块
@@ -121,6 +121,7 @@ try {
   fs.writeFileSync(path.join(memoryDir, 'memory-card-prompt-qq.md'), '【测试记忆卡】主人第一次对角色说话，要永远记得。');
   assert.match(harness.memoryCardPromptBlock(), /测试记忆卡/, '桥接没有读到记忆卡注入块');
   assert.match(harness.currentRoleHint(), /测试记忆卡/, 'v1/chat 角色提示没有拼上记忆卡');
+  // [localpatch:memory-hold] 2026-12-19：消息先静默缓冲 10 分钟，没人再说话才写 inbox（进入感时记忆）。
   harness.recordMemoryInboxEvent({
     key: 'private:123',
     kind: 'private',
@@ -131,12 +132,22 @@ try {
     quoteTargetIsSelf: false,
   });
   harness.recordSelfMemoryEvent('private:123', '测试她的回复');
-  const inboxLines = fs.readFileSync(path.join(memoryDir, 'memory-inbox.jsonl'), 'utf8').trim().split('\n');
-  assert.equal(inboxLines.length, 2, '主人消息 + 她自己的发言没有都写进 fixture inbox');
+  const inboxFile = path.join(memoryDir, 'memory-inbox.jsonl');
+  assert.ok(!fs.existsSync(inboxFile) || fs.readFileSync(inboxFile, 'utf8').trim() === '', '静默没满 10 分钟前不能写进 memory-inbox');
+  const held = harness.getSocialV2State('private:123');
+  assert.equal(held.pendingMemory?.length, 2, '主人消息 + 她自己的话都先放静默缓冲');
+  assert.match(held.pendingMemory[0]?.text ?? '', /今天想你了/);
+  assert.match(held.pendingMemory[1]?.text ?? '', /测试她的回复/);
+  // 把静默起点拨回 10 分钟前：flush 才写 inbox。
+  held.memoryLastActivityAt = Date.now() - harness.memoryHoldMsV2() - 1;
+  harness.flushMemoryHoldV2('private:123');
+  const inboxLines = fs.readFileSync(inboxFile, 'utf8').trim().split('\n');
+  assert.equal(inboxLines.length, 2, '静默满 10 分钟后主人消息 + 她自己的发言应一起写进 fixture inbox');
   assert.match(inboxLines[0], /今天想你了/);
   assert.match(inboxLines[1], /测试她的回复/);
   assert.match(inboxLines[1], /"isSelf":true/);
   assert.equal(inboxLines[0].includes('sk-'), false);
+  assert.equal(held.pendingMemory.length, 0, '写进 inbox 后清空静默缓冲');
 } finally {
   await harness.close();
 }
