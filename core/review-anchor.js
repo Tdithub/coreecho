@@ -15,7 +15,7 @@
 //
 // 纯函数零 IO：整理稿正文存在哪（jsonl / md / sqlite）由宿主决定，这里只给结构与判据。
 
-import { stageOf } from './memory-stage.js?rev=20261219-v41';
+import { stageOf } from './memory-stage.js?rev=20261219-v42';
 
 export const REVIEW_ANCHOR_VERSION = 1;
 
@@ -623,9 +623,17 @@ export function formatReviewTranscript(messages = [], { since = 0 } = {}) {
       : (ownerName || String(m.sender ?? '').trim() || '对方');
     const d = new Date(t);
     const p = (n) => String(n).padStart(2, '0');
-    rows.push(`[${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}] ${speaker}：${body}`);
+    rows.push({
+      time: t,
+      line: `[${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}] ${speaker}：${body}`,
+    });
   }
-  return rows.join('\n');
+  // 两个来源（本段实时缓冲 + recentMessages 兜底）在合并时并不是同一条时间线，
+  // 必须在输出前按时间排一次；同一毫秒的消息保留原顺序。
+  return rows
+    .sort((a, b) => a.time - b.time)
+    .map((row) => row.line)
+    .join('\n');
 }
 
 /**

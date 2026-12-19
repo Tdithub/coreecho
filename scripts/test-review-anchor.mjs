@@ -519,6 +519,22 @@ test('整段会话原文：按上一回收尾切、两个人都带上、不挑�
   assert.equal(text.split('\n').length, 3, '这一段的 3 句全在');
 });
 
+test('整段会话原文：乱序来源合并后必须按时间排，不能一段新话后面又接昨天', () => {
+  const at = new Date(2026, 11, 19, 10, 5, 30).getTime();
+  const rows = [
+    { time: at, isSelf: true, ownerLabel: '我', sender: '我', text: '这一段最新的话' },
+    { time: at - 60_000, isSelf: false, ownerLabel: '', sender: '阿甲', text: '中间的话' },
+    { time: at - 2 * 60 * 60_000, isSelf: false, ownerLabel: '', sender: '阿乙', text: '再早一点的话' },
+    { time: at - 24 * 60 * 60_000, isSelf: false, ownerLabel: '', sender: '阿乙', text: '昨天的话' },
+  ];
+  const lines = formatReviewTranscript(rows).split('\n');
+  assert.deepEqual(
+    lines.map((line) => line.split('：')[1]),
+    ['昨天的话', '再早一点的话', '中间的话', '这一段最新的话'],
+    '输出必须从旧到新，不能按两个来源的拼接顺序',
+  );
+});
+
 // ── [localpatch:memory-hooks] 记忆钩子：原文截取 + 场景层 + 滋味，密度提升 ──
 test('场景标签：私聊/群/B站/桌宠/共用 各自认得', async () => {
   const m = await import('../src/review-anchor.js');

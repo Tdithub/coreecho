@@ -186,6 +186,28 @@ await test('每次静默 flush 都提示：连轴转的短会话也不受 6 小�
   assert.equal(st.reviewCueShownAt, 0, '新一轮要重新等下一次唤醒');
 }, { config: { review: { enabled: true } } });
 
+await test('整段对话按时间排序：实时缓冲与 recentMessages 兜底合并不是按拼接顺序', async (h) => {
+  const st = seedChat(h);
+  st.reviewDialogue = [
+    {
+      time: now - 60 * 1000, sender: '我', ownerLabel: '我', isSelf: true,
+      text: '缓冲里后一句', plain: '缓冲里后一句',
+    },
+    {
+      time: now - 180 * 1000, sender: '主人', ownerLabel: '主人', isSelf: false,
+      text: '缓冲里最早一句', plain: '缓冲里最早一句',
+    },
+  ];
+  h.closeConversationV2('private:123', {});
+  expireMemoryHold(h);
+  const transcript = String(st.reviewCueTranscript || '');
+  const indexEarly = transcript.indexOf('缓冲里最早一句');
+  const indexLate = transcript.indexOf('缓冲里后一句');
+  const indexLast = transcript.indexOf('嗯嗯');
+  assert.ok(indexEarly >= 0 && indexLate >= 0 && indexLast >= 0, '三句都在整理材料里');
+  assert.ok(indexEarly < indexLate && indexLate < indexLast, '输出按时间从旧到新，不按两个来源的拼接顺序');
+}, { config: { review: { enabled: true } } });
+
 await test('长会话：消息超过 recentMessages 窗口，静默 flush 的整段对话也不丢开头', async (h) => {
   seedChat(h);
   for (let i = 1; i <= 130; i += 1) {
