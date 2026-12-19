@@ -58,7 +58,7 @@
 | 18 | 情绪五件「谁算谁的」表 | 未做 | `1f29fe3` 已提交：架构表 + `docs/cases/2026-12-12-emotion-ownership.md`。五个模块和注入没动 | ✅ **表已落**。只画表，不改行为 |
 | 19 | 统一 `InjectionContext` | 未做 | 三把钥匙仍各自解场景 | ⬜ 新增工作，不进本轮 |
 
-**一句话**（对齐到 12-19 20:20，12-13 的窗不并进；#7 按 12-18 复核改判、#12 按 12-18 修复、12-19 实机提示与用户 10:05/11:56/17:28/18:02 四次改口径及 m05137/m05147 改名改判）：**10 张有结论**（#1 通电、#2 闸在拦、#5 预算过、#6 收尾过、#7 认人第一梯队过、#9/#10 形态过、#11 已注册、#13 到点叫醒、#18 表已落）、**1 张形态过但等她的回复**（#8）、**1 张已改名记忆锚点并让锚点进短时记忆、等重启与真实样本验证**（#12：v39 修作用域、v40 每次收尾整段对话、v41 静默 10 分钟缓冲后 13:05/13:13 全链已见且她 13:13:38 写了印象、v42 修排序、v43 写/不写分岔、v44 原文留页下 `sourceText`、v45 锚点作为普通 `review-anchor` 记录进记忆卡短时层、正文/原文仍留 `review-pages.json`，`review_write` 成功立即 maintain；单测 216/216、regressions 16 PASS）、**2 张仍等样本**（#14 只有过期项、#15 无掉层）、**2 张只观察不拍板**（#3 不降 `longMinW`、#4 content 仍顶 16）、**3 张新增工作不进本轮**（#16/#17/#19）。13:15 那版「#3 可拍板」作废。
+**一句话**（对齐到 12-19 20:20，12-13 的窗不并进；#7 按 12-18 复核改判、#12 按 12-18 修复、12-19 实机提示与用户 10:05/11:56/17:28/18:02 四次改口径及 m05137/m05147 改名改判）：**10 张有结论**（#1 通电、#2 闸在拦、#5 预算过、#6 收尾过、#7 认人第一梯队过、#9/#10 形态过、#11 已注册、#13 到点叫醒、#18 表已落）、**1 张形态过但等她的回复**（#8）、**1 张已改名记忆锚点并让锚点进短时记忆、桥接已重启，等 DSH 宿主重载与真实样本验证**（#12：v39 修作用域、v40 每次收尾整段对话、v41 静默 10 分钟缓冲后 13:05/13:13 全链已见且她 13:13:38 写了印象、v42 修排序、v43 写/不写分岔、v44 原文留页下 `sourceText`、v45 锚点作为普通 `review-anchor` 记录进记忆卡短时层、正文/原文仍留 `review-pages.json`，`review_write` 成功立即 maintain；单测 216/216、regressions 16 PASS）、**2 张仍等样本**（#14 只有过期项、#15 无掉层）、**2 张只观察不拍板**（#3 不降 `longMinW`、#4 content 仍顶 16）、**3 张新增工作不进本轮**（#16/#17/#19）。13:15 那版「#3 可拍板」作废。
 
 ## 二 证据原文
 
@@ -401,8 +401,15 @@ state/bridge.log.1（12-11 21:25 起那一段，字数更短——说明它在�
   5. 文案与工具说明：`plugins/coreecho-plus/host/review.js`、`notes.js`、`memory-find.js`、`src/agent-toolbox.js`、`src/bridge/review-store.js`；`notes.js` 在记忆卡已注入时不再重复列锚点，DSH 无记忆卡 prompt 时按记录/未同步页兜底。
   6. 测试：新增 `scripts/test-review-anchor-memory.mjs`；`test-notes`、`test-notes-qq`、`test-memory-cues`、`test-review-anchor`、`test-anchor-retire`、`golden-wake` 夹具跟进；rev `20261219-v45`（122 文件 419 处 + `CORE_REV` + 指纹 40 文件）。
 - **测试**：定向 6 个脚本 **77 pass**；`golden-wake` **6 场景逐字一致**（重录后两次自检一致）；`node scripts/test-audit.mjs` → **216/216 scripts passed，exit 0**（20:18）；`npm run test:regressions` → **16 项 PASS**；`node scripts/test-core-rev-sync.mjs` 过（rev v45）。
-- **实机**：**尚未重启**。桥接仍 18:14:03 的 pid `68028`（rev v44）；待推送后重启核对：`review-pages.json` 现有页被补成 `memory-card.json` 里的 `review-anchor` 记录（`reviewAnchors.added`）；QQ `debug/prompt` 出现 `## 记忆锚点（我写下来的）` 与 `【记忆锚点】标题`、旧 `【我写下的印象】` 消失；真实 `review_write` 成功后立即 maintain、`review-pages.json` 正文/`sourceText` 未被搬进卡；真实衰减/掉层后标题从提示消失但 `review_open` 仍可开页。DSH 宿主未重启，宿主侧工具说明仍是旧文案。
-- **判**：§一 #12 保持「等真实样本」，但状态更新为 **v45 已测并提交，待重启核对旧页同步、提示词分节与真实写锚点/掉层样本**；其他 18 项不动。case 见 `docs/cases/2026-12-19-anchor-memory-short-term.md`。
+- **实机**：20:24 首次重启 pid `74608`（rev v45）。DSH 宿主未重启，插件仍跑旧 `memory-card.js`：`review-pages.json` 12 页、`memory-card.json` 687 条记录里 `review-anchor` 仍为 0，`plugin.log` 停在 12:23；旧页同步与记忆卡 `## 记忆锚点（我写下来的）` 分节要等宿主重载。20:30–20:32 加 QQ 未同步页兜底（`f43c736`）后再次重启，`state/bridge.lock`=`41016`；`GET /api/debug/prompt?key=private:2021116102&full=1` `length=17166`，含 `【记忆锚点】`、用法提示、`· 2026-12-19 20:03 有人冒充土豆来套话（记忆锚点）`，不含旧 `【我写下的印象】`。真实 `review_write` 成功后立即 maintain、`review-pages.json` 正文/`sourceText` 未被搬进卡、真实衰减/掉层后标题从提示消失但 `review_open` 仍可开页，仍待样本。DSH 宿主未重启，宿主侧工具说明仍是旧文案。
+- **判**：§一 #12 保持「等真实样本」，但状态更新为 **v45 已测、代码已推、桥接已重启；QQ 旧页兜底已实机可见，待 DSH 宿主重载核对旧页同步/记忆卡分节，并等真实写锚点/掉层样本**；其他 18 项不动。case 见 `docs/cases/2026-12-19-anchor-memory-short-term.md`。
+
+### 20:35 桥接重启与 QQ 兜底实机（rev `20261219-v45`，代码 `f43c736`）
+
+- **为什么又补一刀**：20:24 重启桥接后，DSH 宿主没重载，旧的 `memory-card.js` 不会把 `review-pages.json` 的 12 页同步进记忆卡；而 v45 的 `notes.js` 在 QQ 场景直接丢页，导致 QQ 提示词里 `【记忆锚点】` 整段消失（`[notes] … pages=0 records=16`）。这是宿主未重载窗口的兼容问题，不是锚点记录逻辑失败。
+- **改了什么**：`plugins/coreecho-plus/host/notes.js` 在 QQ 场景按 `review-anchor` 记录的 `sourceId` 查已同步 id，只把「还没同步成记录」的页交给 `composeAnchorLines` 兜底；已同步的页仍由记忆卡列、notes 不重复，沉下去也不会被旧页捞回。夹具补 `memory-card.json` 锚点记录，`golden-wake` 重录后 6 场景一致。提交 `f43c736`（5 文件 +55/−7）。
+- **实机**：20:32 控制台重启，`state/bridge.lock`=`41016`；`private:2021116102` 提示词 `length=17166`，含 `【记忆锚点】`、`（想细看哪篇，说「打开」+标题，我按标题就能开）`、`· 2026-12-19 20:03 有人冒充土豆来套话（记忆锚点）`，不含旧 `【我写下的印象】`。
+- **判**：QQ 兜底已实机过；#12 继续等 **DSH 宿主重载**（旧页同步成 `review-anchor` 记录、记忆卡分节、notes 不重复）与真实写锚点/掉层样本。
 
 ## 遗留
 

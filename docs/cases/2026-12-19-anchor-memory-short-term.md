@@ -49,14 +49,18 @@
   - `npm run test:regressions` → **16 项 PASS 全过**；
   - `node scripts/bump-rev.mjs 20261219-v45` → 122 文件 419 处；`node scripts/test-core-rev-sync.mjs` 通过（`CORE_REV=20261219-v45`，指纹 40 文件）；
   - 代码提交 `2b22dea`（134 文件，+853/−529）。
-- 失败路径：锚点页损坏/读失败不阻断卡维护（记 `reviewAnchorReadError`）；立即 maintain 失败下一轮补；`review.enabled` 关闭后旧页不再同步回来（已在卡里的锚点按普通记忆继续走）；页面未同步时 DSH 由页兜底但已有记录的 id 不会被兜底重捞；锚点记录永不设 `anchor:true`。
+  - QQ 未同步页兜底补丁（20:27–20:32）：`plugins/coreecho-plus/host/notes.js` 把 QQ 场景改为只隐藏已同步 id 的页、未同步新页仍用标题兜底；`test-notes` / `test-notes-qq` / `test-memory-cues` 夹具补 `review-anchor` 记录，`golden-wake` 重录 6 场景。复跑定向 **77 pass**、`golden-wake` **6 场景一致**、`test-audit` **216/216**、`test:regressions` **16 PASS**；提交 `f43c736` 并推送。
+- 失败路径：锚点页损坏/读失败不阻断卡维护（记 `reviewAnchorReadError`）；立即 maintain 失败下一轮补；`review.enabled` 关闭后旧页不再同步回来（已在卡里的锚点按普通记忆继续走）；页面未同步时 QQ/DSH 由页兜底但已有记录的 id 不会被兜底重捞；锚点记录永不设 `anchor:true`。
 - 手工/集成：见「实机补记」。
 
 ## 实机补记
 
-- 待提交推送后重启桥接，核对：`review-pages.json` 现有页面被补成 `memory-card` 里的 `review-anchor` 记录；QQ 提示词（`/api/debug/prompt`）出现 `## 记忆锚点（我写下来的）` 和 `【记忆锚点】标题`，旧 `【我写下的印象】` 消失；日志/维护结果出现 `reviewAnchors.added`；再等一次真实写锚点确认立即 maintain 不需要等 60 秒。
+- **20:24 重启（代码 `2b22dea`，pid `74608`）**：桥接启动正常；`review-pages.json` 已有 12 页，但 `memory-card.json` 687 条记录里 `review-anchor` 为 0，`plugin.log` 停在 12:23 后无新行——DSH 宿主未重启，插件仍跑旧 `memory-card.js`，60 秒维护不跑新同步逻辑。此时 QQ 提示词没有锚点（旧 notes 的 QQ 分支直接丢页）。
+- **20:30–20:32 QQ 兜底补丁后（提交 `f43c736`）**：`notes.js` 在 QQ 场景改为按 `anchorIds` 查已同步记录，未同步页仍由 `composeAnchorLines` 给标题兜底；已同步页由记忆卡负责、notes 不重复。重启桥接，`state/bridge.lock` = **`41016`**（20:33 前后启动）。`GET /api/debug/prompt?key=private:2021116102&full=1`：`length=17166`，含 `【记忆锚点】`、`（想细看哪篇，说「打开」+标题，我按标题就能开）`、`· 2026-12-19 20:03 有人冒充土豆来套话（记忆锚点）`；不含旧 `【我写下的印象】`。说明旧页在插件未重载窗口也不再从 QQ 提示里消失。
+- **仍卡在宿主**：DSH 宿主没重启，旧 `memory-card.js` 不会把 12 页补成 `review-anchor` 记录；因此 `## 记忆锚点（我写下来的）` 记忆卡分节、`reviewAnchors.added`、已有记录后 QQ 不再重复，都要等宿主重载 / 下个 DSH 会话再核对。宿主一旦运行新版，60 秒维护会自动补记录，无须手动迁移。
 
 ## 遗留 / 后续
 
+- 宿主重载后核对：`review-pages.json` 12 页被补成 `memory-card.json` 的 `review-anchor` 记录（`reviewAnchors.added`）；QQ 提示词出现 `## 记忆锚点（我写下来的）` 且【记忆锚点】不再由 notes 重复给。
 - 真实写锚点后的即时维护、权重衰减/掉层后锚点标题从提示里消失但页面仍可 `review_open`，待下一段真实 QQ 静默样本核对。
 - DSH 宿主未重启时，宿主侧工具说明仍是旧文案；桥接侧已切换。
