@@ -13,12 +13,12 @@
 | 项 | 现状 |
 | --- | --- |
 | 仓库 | `C:\Users\Muxi\coreecho`，分支 `main`，HEAD = `402b6b4`（v42 排序修复；文档提交紧随其后，以 `git log -1` 为准）。两侧都直推 main，开工先 `git fetch && git rebase origin/main` |
-| 运行态 | DSH 宿主（DSH NEXT.exe）10:18:38 重启；桥接 12-19 13:17:12 控制台重启，13:17:54 由 `autoStartBridge` 拉起（`state/bridge.lock` = `66576`，控制台 `127.0.0.1:3100`，rev `20261219-v42`） |
+| 运行态 | DSH 宿主（DSH NEXT.exe）10:18:38 重启；桥接 12-19 13:25:53 控制台重启、13:25:54 启动（`state/bridge.lock` = `42988`，控制台 `127.0.0.1:3100`，rev `20261219-v42`；此前 13:17:54 为 pid 66576） |
 | 代码版本 | rev **`20261219-v42`**（v42 修复：`formatReviewTranscript` 合并 `st.reviewDialogue` 与 `recentMessages` 后按时间稳定排序；v41：记忆进感时前先缓在 `pendingMemory` 10 分钟，任何活动重置，静默满 10 分钟才写 inbox、立刻 maintain 进感时、挂整段对话提示并 `memory-idle` 唤醒；收尾不再立刻提示；不改权重算法。上批 v40 每次收尾整段对话、v39 作用域修复、v38 摘要/群名仍在） |
 | 配置 | 认知块**已开**：unified `memoryCard.cognition` = `{enabled:true, shadow:false}`（12-12 起通电）；`cognition-shadow.jsonl` 停在 12-07 是切 fire 后不写 shadow，不是关。桥接读仓库根 `config.json`（`consoleToken` 在里面）；`~/.dsh/coreecho/config.json` 是 unified 那份。本周 `socialV2.memoryHoldMs` 未写，走默认 10 分钟 |
 | 测试 | `node scripts/test-audit.mjs` → **215/215 exit 0**；`test-memory-cues` 7/7、`test-closure-wiring` 11/11、`test-review-anchor` 43/43、`test-memory-card-wiring` OK、`test-core-rev-sync` 过（v42） |
 | 待发布 | `docs/RELEASE-QUEUE.md` 待发布区 8 节：**12-19 v42**（排序修复，patch，交接块已补）、**12-19 v41**（记忆静默缓冲 10 分钟再落 inbox + 唤醒整理，建议 minor，交接块已补、真机 13:05/13:13 全链已见）、**12-19 v40**（每次收尾提示 + 整段对话，minor，交接块已补）、**12-18 v39**（review-cue 作用域修复，patch）、**12-18 day-digest**（日记水满 + 当天消息 + 群名落盘）、**12-18 v38**（摘要句末收 + 群名落盘）、**12-15**（掉层攒批推）、**12-14**（sinkW 再校，纯笔记）。版本号只在发布会话定、发版前问用户 |
-| 最该顺手看的一件事 | v41 全链已实机走通：13:05:31 群 `group:616202223` 静默 603s 入 inbox 27 条 + 挂整段提示，13:05:37 `memory-idle` 唤醒；13:13:18 私聊 `private:2021116102` 静默 603s 入 inbox 1 条 + 挂提示，13:13:22 `memory-idle` 唤醒；她 **13:13:38 写了整理稿《一点零三分那两声，没等到回音》**（`review-pages.json` 第 5 篇、182 字）。同时发现 v41 真机 `reviewCueTranscript` 两个来源拼接未排序（先 13:03 后 12-18 13:09），已由 v42 修掉并 13:17:54 重启 pid 66576；下一条真实 cue 核对排序即可。详见 §2.1 与 case「实机补记」。 |
+| 最该顺手看的一件事 | v41 全链已实机走通：13:05:31 群 `group:616202223` 静默 603s 入 inbox 27 条 + 挂整段提示，13:05:37 `memory-idle` 唤醒；13:13:18 私聊 `private:2021116102` 静默 603s 入 inbox 1 条 + 挂提示，13:13:22 `memory-idle` 唤醒；她 **13:13:38 写了整理稿《一点零三分那两声，没等到回音》**（`review-pages.json` 第 5 篇、182 字）。同时发现 v41 真机 `reviewCueTranscript` 两个来源拼接未排序（先 13:03 后 12-18 13:09），已由 v42 修掉并 13:17:54 重启 pid 66576（13:25:53 文档收尾后再次重启，当前 pid 42988，同一 v42 代码）；下一条真实 cue 核对排序即可。详见 §2.1 与 case「实机补记」。 |
 
 ---
 

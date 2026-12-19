@@ -22,11 +22,11 @@
 - 来源：13:15 实机复核 v41 的 `reviewCueTranscript` 时发现顺序错乱——群 `group:616202223` 的 121 行以 `12:35–12:39` 开头、末尾却接 `08:53 / 09:03 / 12:39`；私聊 `private:2021116102` 的 103 行以 `12-19 13:03` 开头、紧接着掉回 `12-18 13:09 / 13:10 / 13:11`。根因：`armReviewCueV2` 把本段实时缓冲 `st.reviewDialogue` 与滚动窗口 `recentMessages` 去重合并后直接交给 `formatReviewTranscript`，该函数按入参顺序拼行、没按时间排；`recentMessages` 还混有上一段旧话，故出现「先 13:03、再 12-18 13:09」。
 - 改了什么：`core/review-anchor.js` 的 `formatReviewTranscript` 改为先收集 `{time, line}`，用 `sort((a,b)=>a.time-b.time)` 稳定排序（同毫秒保留原顺序）再拼行；`scripts/test-review-anchor.mjs` 加「乱序来源合并后必须按时间排，不能一段新话后面又接昨天」，`scripts/test-closure-wiring.mjs` 加「实时缓冲 + recentMessages 兜底合并不是按拼接顺序（`indexEarly < indexLate < indexLast`）」；rev `20261219-v42`（125 文件）。
 - 测试：`node scripts/test-review-anchor.mjs` **43/43**、`node scripts/test-closure-wiring.mjs` **11/11**、`node scripts/test-memory-cues.mjs` **7/7**、`node scripts/test-audit.mjs` **215/215 exit 0**、`node scripts/test-core-rev-sync.mjs` 通过（rev `20261219-v42`）。
-- 实机：13:17:12 控制台 `POST /api/restart` 发重启，13:17:54 宿主 `autoStartBridge` 拉起新 pid **66576**（`state/bridge.lock`，rev `20261219-v42`），启动日志正常。下一条真实 `[review-cue]` 的 transcrip 顺序待核对（单测已覆盖排序）。
+- 实机：13:17:12 控制台 `POST /api/restart` 发重启，13:17:54 宿主 `autoStartBridge` 拉起新 pid **66576**（`state/bridge.lock`，rev `20261219-v42`），启动日志正常；13:25:53 文档收尾后再发一次重启，13:25:54 启动 pid **42988**（同一 v42 代码）。下一条真实 `[review-cue]` 的 transcrip 顺序待核对（单测已覆盖排序）。
 - case：`docs/cases/2026-12-19-memory-hold-before-staging.md`（「修法」+「实机补记」）；看板 #12 行 / 一句话 / §六 13:20 补记同步。
 - 交接块：
   - 改了哪些文件：`core/review-anchor.js`、`scripts/test-review-anchor.mjs`、`scripts/test-closure-wiring.mjs`；rev `20261219-v42`（125 文件 483 处 + `CORE_REV` + 指纹 40 文件）；文档 `docs/cases/2026-12-19-memory-hold-before-staging.md`、`docs/cases/README.md`、`docs/RELEASE-QUEUE.md`、`docs/HANDOFF.md`、`docs/guides/SESSION-HANDOFF-PROMPT.md`、`docs/cases/2026-12-12-acceptance-board.md`。
-  - 测过什么、结果如何：`test-review-anchor` 43/43、`test-closure-wiring` 11/11、`test-memory-cues` 7/7、`test-audit` 215/215 exit 0、`test-core-rev-sync` 通过（v42）；桥接 13:17:54 拉起 pid 66576；真实 cue 顺序待下一条验证（乱序单测已覆盖）。
+  - 测过什么、结果如何：`test-review-anchor` 43/43、`test-closure-wiring` 11/11、`test-memory-cues` 7/7、`test-audit` 215/215 exit 0、`test-core-rev-sync` 通过（v42）；桥接 13:17:54 / 13:25:53 两次重启（当前 pid 42988，v42）；真实 cue 顺序待下一条验证（乱序单测已覆盖）。
   - 建议 patch 还是 minor：**patch**（只修 `formatReviewTranscript` 排序，行为从错序改回按时间顺序；接口、状态结构、配置都没变，旧状态兼容）。
   - case 文档路径：`docs/cases/2026-12-19-memory-hold-before-staging.md`。
   - 改动层级：`core/review-anchor.js` 纯函数排序；无新接口；无新状态字段。
