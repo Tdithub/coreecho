@@ -770,3 +770,34 @@ test('锚点行：带她说的话（→ 我：…）；没有就不带；不再�
   // 预算：她那句算进 chars（否则会悄悄超 1200）
   assert.ok(r.chars >= lineA.length + lineB.length, '两行都计进字数');
 });
+
+test('原文参考：保留在页下；打开时正文在前、原文在后，一起分页', () => {
+  const sourceText = '[12-19 09:41] 土豆：等下班了，现在这边没啥吃的了';
+  const norm = normalizeReviewPage({ id: 'p-src', title: '扯平那晚', body: '写完心里轻一点。', sourceText });
+  assert.equal(norm.ok, true);
+  assert.equal(norm.page.sourceText, sourceText);
+  const pages = [norm.page];
+  const all = expandReviewAnchor({ pages, id: 'p-src', config: { enabled: true } });
+  assert.equal(all.ok, true);
+  assert.equal(all.hasSource, true);
+  assert.equal(all.sourceChars, sourceText.length);
+  assert.ok(all.text.startsWith('写完心里轻一点。'), '正文在前');
+  assert.ok(all.text.endsWith(`【原文参考】\n${sourceText}`), '原文跟在正文下面');
+  assert.equal(all.totalChars, all.text.length);
+  // 分页跨过正文和原文的拼接处：一段段续读能读回完整内容
+  const p1 = expandReviewAnchor({ pages, id: 'p-src', limit: 20, config: { enabled: true } });
+  assert.equal(p1.text.length, 20);
+  let cursor = p1.nextOffset;
+  let acc = p1.text;
+  while (cursor > 0) {
+    const nx = expandReviewAnchor({ pages, id: 'p-src', offset: cursor, limit: 20, config: { enabled: true } });
+    acc += nx.text;
+    cursor = nx.nextOffset;
+  }
+  assert.equal(acc, all.text);
+  // 没有原文参考的旧页：行为不变
+  const old = expandReviewAnchor({ pages: [{ id: 'p-old', title: '旧页', body: '只有正文' }], id: 'p-old', config: { enabled: true } });
+  assert.equal(old.text, '只有正文');
+  assert.equal(old.hasSource, false);
+  assert.equal(old.sourceChars, 0);
+});

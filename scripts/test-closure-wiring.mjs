@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { bridgeHarness } from './audit-bridge-harness.mjs';
+import { createReviewStore } from '../src/bridge/review-store.js';
+import * as reviewAnchor from '../core/review-anchor.js';
 
 let failures = 0;
 async function test(name, run, options) {
@@ -217,6 +219,34 @@ await test('写了会话印象：分岔按「写」落定 → 原文不再作为
   h.flushMemoryHoldV2('private:123');
   assert.equal(inboxRaw(h), '', '写过印象的原文不会在后续 flush 里漏进普通记忆');
 }, { config: { review: { enabled: true } } });
+
+await test('写了会话印象：整段原文挂在印象页下面作参考，仍不进普通记忆', async (h) => {
+  seedChat(h);
+  h.closeConversationV2('private:123', { summary: '聊到扯平' });
+  const st = h.getSocialV2State('private:123');
+  expireMemoryHold(h);
+  h.buildWakePromptV2('private:123', 'memory-idle');
+  assert.equal(h.isMemoryChoicePendingV2(st), true);
+  const transcript = String(st.reviewCueTranscript);
+  const dir = path.join(h.temp, 'dsh', 'coreecho', 'memory');
+  const store = createReviewStore({ fs, path, memoryDir: dir, core: reviewAnchor });
+  const wrote = store.write({ id: 'rv-source-test', title: '扯平那晚', body: '写完心里轻一点。' }, { now: Date.now() });
+  assert.equal(wrote.ok, true);
+  // 模拟 review_write 成功的 tool/result：bridge 先挂原文，再落定分岔。
+  const done = h.completeReviewWriteV2('private:123', 'sess-x', 'call-x', { text: JSON.stringify({ id: 'rv-source-test', title: '扯平那晚' }) });
+  assert.equal(done, true);
+  assert.equal(h.isMemoryChoicePendingV2(st), false);
+  assert.equal(st.reviewCueAt, 0);
+  const page = store.load(dir).find((p) => p.id === 'rv-source-test');
+  assert.ok(page && page.sourceText.includes('诶～原来弥叭也会脸红的呀'));
+  assert.ok(page.sourceText.includes('那咱们扯平啦') && page.sourceText.includes('嗯嗯'));
+  assert.equal(page.sourceText, transcript, '原文参考就是冻结的整段原文');
+  const opened = store.open({ id: 'rv-source-test' }, { now: Date.now() + 1000 });
+  assert.equal(opened.hasSource, true);
+  assert.ok(opened.text.indexOf('写完心里轻一点。') < opened.text.indexOf('【原文参考】'));
+  assert.ok(opened.text.includes('诶～原来弥叭也会脸红的呀'));
+  assert.equal(inboxRaw(h), '', '写了印象：原文仍不能作为普通记忆进 inbox');
+});
 
 await test('分岔期间新消息不丢：先留在缓冲，落定后另起下一段', async (h) => {
   seedChat(h);

@@ -15,7 +15,7 @@
 //
 // 纯函数零 IO：整理稿正文存在哪（jsonl / md / sqlite）由宿主决定，这里只给结构与判据。
 
-import { stageOf } from './memory-stage.js?rev=20261219-v43';
+import { stageOf } from './memory-stage.js?rev=20261219-v44';
 
 export const REVIEW_ANCHOR_VERSION = 1;
 
@@ -194,6 +194,9 @@ export function normalizeReviewPage(page, config = {}) {
   if (!id) return { ok: false, page: null, reason: 'missing-id' };
   const body = String(src.body ?? src.text ?? '').trim();
   if (!body) return { ok: false, page: null, reason: 'empty-body' };
+  // [localpatch:review-source] 原文参考：写会话印象时这段对话的原文，附在印象下面供日后回看。
+  // 原文不参与印象的注入/权重，只在 review_open 展开时跟在正文后面；只留文字，不塞图片/转发大字段。
+  const sourceText = String(src.sourceText ?? '').trim().slice(0, 200000);
   let title = String(src.title ?? '').replace(/\s+/g, ' ').trim();
   if (!title) return { ok: false, page: null, reason: 'missing-title' };
   const truncatedTitle = title.length > cfg.titleMaxChars;
@@ -209,6 +212,7 @@ export function normalizeReviewPage(page, config = {}) {
       at,
       chars: body.length,
       body,
+      sourceText,
       memberIds: (Array.isArray(src.memberIds) ? src.memberIds : []).map(String).filter(Boolean).slice(0, 200),
       tags: (Array.isArray(src.tags) ? src.tags : []).map(String).filter(Boolean).slice(0, 8),
       // [localpatch:anchor-meta] 可选索引字段：她写才有，系统不推断（推断错了没处说理）。
@@ -515,12 +519,22 @@ export function expandReviewAnchor({ pages = [], id = '', offset = 0, limit, con
     .filter((r) => r.ok)
     .map((r) => r.page)
     .find((p) => p.id === want);
-  if (!page) return { ok: false, title: '', text: '', offset: 0, nextOffset: 0, totalChars: 0, reason: 'not-found' };
+  if (!page) {
+    return {
+      ok: false, title: '', text: '', offset: 0, nextOffset: 0, totalChars: 0,
+      sourceChars: 0, hasSource: false, reason: 'not-found',
+    };
+  }
   const start = Math.max(0, Math.floor(Number(offset) || 0));
   const ask = clampInt(limit, cfg.expandLimit, 20, cfg.expandHardLimit);
-  const body = page.body;
+  const sourceText = String(page.sourceText ?? '').trim();
+  // [localpatch:review-source] 打开印象：正文在前，原文参考跟在下面，一起按字数分段展开。
+  const body = sourceText ? `${page.body}\n\n【原文参考】\n${sourceText}` : page.body;
   if (start >= body.length) {
-    return { ok: true, title: page.title, text: '', offset: start, nextOffset: 0, totalChars: body.length, reason: 'past-end' };
+    return {
+      ok: true, title: page.title, text: '', offset: start, nextOffset: 0, totalChars: body.length,
+      sourceChars: sourceText.length, hasSource: !!sourceText, reason: 'past-end',
+    };
   }
   const text = body.slice(start, start + ask);
   const next = start + text.length;
@@ -531,6 +545,8 @@ export function expandReviewAnchor({ pages = [], id = '', offset = 0, limit, con
     offset: start,
     nextOffset: next < body.length ? next : 0,
     totalChars: body.length,
+    sourceChars: sourceText.length,
+    hasSource: !!sourceText,
     reason: '',
     period: page.period,
   };
@@ -660,7 +676,7 @@ export function sessionCloseReviewCue({
     //   写与不写是这段对话的分岔：写了就留下印象；不写，这段原文才作为普通记忆进去。
     line: '【这段聊完了】如果心里还剩点什么，就随手写两句吧——'
       + '写得乱没关系，写一半也没关系，不用总结，也不用交代清楚。'
-      + '（写进 review_write 就是你的会话印象；不写，它会作为普通记忆慢慢淡下去）',
+      + '（写进 review_write 就是你的会话印象，这段原文会留在印象下面作参考；不写，它会作为普通记忆慢慢淡下去）',
   };
 }
 

@@ -1,8 +1,8 @@
-// [localpatch:review-store] 会话整理 / 锚点的「宿主这一侧」：存在哪、怎么读回、怎么记「打开过一次」。
+// [localpatch:review-store] 会话印象 / 锚点的「宿主这一侧」：存在哪、怎么读回、怎么记「打开过一次」。
 //
 // 设计稿 docs/cases/2026-12-09-review-anchor.md 的三层：
 //   原文层（机器）  不动 —— W/分层/衰减要细粒度，也是唯一能回溯的底稿
-//   整理层（她的）  按她想法改，落 <memory>/review-pages.json
+//   印象层（她的）  按她想法改，落 <memory>/review-pages.json；她写印象时原文参考留在页下
 //   锚点层          只进注入一行标题，正文按需 review_open 打开
 //
 // 判据全部住 core（core/review-anchor.js）：这里只做三件事——文件、落盘、把「打开」记下来。
@@ -78,25 +78,36 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
     return `rv-${stamp}-${Math.random().toString(36).slice(2, 6)}`;
   };
 
+  const mergeSource = (a, b) => {
+    const x = String(a ?? '').trim();
+    const y = String(b ?? '').trim();
+    if (!y) return x;
+    if (!x) return y;
+    if (x === y || x.includes(y)) return x;
+    return `${x}\n\n${y}`;
+  };
+
   /**
-   * 写/改写一篇整理稿（她可以改口：同 id 覆盖，不同 id 新增）。
+   * 写/改写一篇会话印象（她可以改口：同 id 覆盖，不同 id 新增）。
+   * sourceText：写印象时那段对话的原文参考，留在页下；改写时不传则保留旧原文，传了则追在后面。
    * @returns {{ok:boolean, id?:string, title?:string, chars?:number, pages?:number, reason?:string}}
    */
-  function write({ dir, id, title, body, period, at, memberIds, scene, persons, relation, tags } = {}, { now } = {}) {
+  function write({ dir, id, title, body, period, at, memberIds, scene, persons, relation, tags, sourceText } = {}, { now } = {}) {
     const ts = Number(now) > 0 ? Number(now) : Date.now();
     const pageId = String(id ?? '').trim() || newId(ts);
+    const pages = load(dir);
+    const idx = pages.findIndex((p) => String(p?.id ?? '') === pageId);
+    const old = idx >= 0 ? pages[idx] : null;
     const draft = {
       id: pageId,
       title, body, period: period || '', at: Number(at) > 0 ? Number(at) : ts,
       memberIds, scene, persons, relation, tags,
+      sourceText: mergeSource(old?.sourceText, sourceText),
     };
     const norm = normalizeReviewPage(draft, {});
     if (!norm.ok) return { ok: false, reason: norm.reason };
-    const pages = load(dir);
-    const idx = pages.findIndex((p) => String(p?.id ?? '') === norm.page.id);
     if (idx >= 0) {
       // 改写保留打开记录（改口不该抹掉「她确实看过这篇」）
-      const old = pages[idx];
       norm.page.openCount = Number(old?.openCount) || 0;
       norm.page.lastOpenedAt = Number(old?.lastOpenedAt) || 0;
       pages[idx] = norm.page;
@@ -107,6 +118,47 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
     return {
       ok: saved.ok, id: norm.page.id, title: norm.page.title, chars: norm.page.chars,
       pages: pages.length, updated: idx >= 0, reason: saved.ok ? '' : saved.error,
+    };
+  }
+
+  /**
+   * 把一段原文参考附在刚写好的印象下面（她写 impression 后由宿主调用）。
+   * 按 id 找；id 缺失就按标题找最近的匹配；已有同一段则不重复。
+   */
+  function attachSource({ dir, id, title, sourceText } = {}) {
+    const source = String(sourceText ?? '').trim();
+    if (!source) return { ok: false, reason: 'empty-source' };
+    const pages = load(dir);
+    const wantId = String(id ?? '').trim();
+    let idx = wantId ? pages.findIndex((p) => String(p?.id ?? '') === wantId) : -1;
+    if (idx < 0) {
+      const kw = String(title ?? '').trim();
+      if (kw) {
+        const hits = [];
+        for (let i = pages.length - 1; i >= 0; i--) {
+          const t = String(pages[i]?.title ?? '');
+          if (t && (t === kw || t.includes(kw) || kw.includes(t))) hits.push(i);
+        }
+        if (hits.length === 1) idx = hits[0];
+        else if (hits.length > 1) return { ok: false, reason: 'ambiguous-title' };
+      }
+    }
+    if (idx < 0) return { ok: false, reason: 'not-found' };
+    const old = pages[idx];
+    const merged = mergeSource(old?.sourceText, source);
+    if (merged === String(old?.sourceText ?? '').trim()) {
+      return { ok: true, id: old.id, title: old.title, attached: false, sourceChars: merged.length, pages: pages.length };
+    }
+    const norm = normalizeReviewPage({ ...old, sourceText: merged }, {});
+    if (!norm.ok) return { ok: false, reason: norm.reason };
+    norm.page.openCount = Number(old?.openCount) || 0;
+    norm.page.lastOpenedAt = Number(old?.lastOpenedAt) || 0;
+    pages[idx] = norm.page;
+    const saved = save(dir, pages);
+    return {
+      ok: saved.ok, id: norm.page.id, title: norm.page.title, attached: saved.ok,
+      sourceChars: String(norm.page.sourceText ?? '').length, pages: pages.length,
+      reason: saved.ok ? '' : saved.error,
     };
   }
 
@@ -144,6 +196,7 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
     return {
       ok: true, id: want, title: out.title, text: out.text,
       offset: out.offset, nextOffset: out.nextOffset, totalChars: out.totalChars,
+      sourceChars: out.sourceChars ?? 0, hasSource: out.hasSource === true,
       openCount, revived,
     };
   }
@@ -216,5 +269,5 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
     return { text, items: out.items, chars: text.length, empty: false, reason: '' };
   }
 
-  return { load, save, write, open, anchors, candidates, docs, file: fileOf, dirOf };
+  return { load, save, write, attachSource, open, anchors, candidates, docs, file: fileOf, dirOf };
 }

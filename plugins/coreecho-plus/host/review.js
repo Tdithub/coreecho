@@ -12,19 +12,19 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { runTool } from '../../../src/agent-toolbox.js?rev=20261219-v43';
-import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261219-v43';
-import { createReviewStore } from '../../../src/bridge/review-store.js?rev=20261219-v43';
-import { reviewAnchor } from '../../../core/index.js?rev=20261219-v43';
+import { runTool } from '../../../src/agent-toolbox.js?rev=20261219-v44';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261219-v44';
+import { createReviewStore } from '../../../src/bridge/review-store.js?rev=20261219-v44';
+import { reviewAnchor } from '../../../core/index.js?rev=20261219-v44';
 
 const WRITE_DESCRIPTION =
   '写一段会话印象：把刚才那段对话里你真正留下的理解，写成一篇你自己的叙述，只用一个标题挂进记忆，'
-  + '正文随时能打开看。挑你真心觉得值得留的写；写了，这段对话就以印象留下；不写也没关系，'
-  + '它才会作为普通记忆慢慢淡下去。不必总结，也不必交代清楚。';
+  + '正文随时能打开看。写的时候这段对话的原话会留在印象下面作参考；写了，这段对话就以印象留下，'
+  + '不再作为普通记忆进感时；不写也没关系，它才会作为普通记忆慢慢淡下去。不必总结，也不必交代清楚。';
 
 const READ_DESCRIPTION =
   '打开你自己写过的一篇会话印象看正文。只记得标题里的几个字也行；'
-  + '一次只取一段，不会一次倒出整本。';
+  + '正文后面如果附了当时那段对话的原文参考，也会一起给出来。一次只取一段，不会一次倒出整本。';
 
 const WRITE_PARAMETERS = {
   type: 'object',

@@ -40,6 +40,36 @@ test('写一篇 → 落到 review-pages.json；同 id 再写是改口，打开�
   assert.equal(saved.pages[0].openCount, 1, '改口不该抹掉「她确实看过这篇」');
 });
 
+test('原文参考：写时附在页下；改口不传保留、再传追加；attachSource 按 id 或标题挂上；打开时一起给', () => {
+  const { dir, store } = tmpStore();
+  store.write({ id: 'rv-1', title: '和土豆扯平那晚', body: '写完心里轻一点', sourceText: '原话一：那咱们扯平啦' }, { now: T0 + 1000 });
+  // 改口没传原文：旧原文参考不能丢
+  store.write({ id: 'rv-1', title: '和土豆扯平那晚', body: '换了更短的说法' }, { now: T0 + 2000 });
+  let page = store.load(dir)[0];
+  assert.equal(page.body, '换了更短的说法');
+  assert.equal(page.sourceText, '原话一：那咱们扯平啦');
+  // 宿主在写完印象后挂原文；重复挂不重复
+  const attached = store.attachSource({ id: 'rv-1', sourceText: '原话二：嗯嗯' });
+  assert.equal(attached.ok, true);
+  assert.equal(attached.attached, true);
+  assert.ok(attached.sourceChars > 0);
+  const merged = store.load(dir)[0];
+  assert.match(merged.sourceText, /原话一：那咱们扯平啦/);
+  assert.match(merged.sourceText, /原话二：嗯嗯/);
+  assert.equal(store.attachSource({ id: 'rv-1', sourceText: '原话二：嗯嗯' }).attached, false, '同一段不重复挂');
+  // id 缺失时按标题兜底
+  const byTitle = store.attachSource({ title: '扯平那晚', sourceText: '按标题挂上的原话' });
+  assert.equal(byTitle.ok, true);
+  assert.match(store.load(dir)[0].sourceText, /按标题挂上的原话/);
+  const opened = store.open({ id: 'rv-1' }, { now: T0 + 3000 });
+  assert.equal(opened.ok, true);
+  assert.equal(opened.hasSource, true);
+  assert.ok(opened.sourceChars > 0);
+  assert.ok(opened.text.indexOf('换了更短的说法') < opened.text.indexOf('【原文参考】'), '正文在前');
+  assert.ok(opened.text.includes('原话一：那咱们扯平啦'));
+  assert.equal(store.attachSource({ id: '不存在', sourceText: 'x' }).reason, 'not-found');
+});
+
 test('锚点块只给标题，正文一个字都不进注入（安全边界）', () => {
   const { store } = tmpStore();
   store.write({ title: '和土豆修电脑那晚', body: `那天很晚。${SECRET}`, period: '12-08' }, { now: T0 + 1000 });
