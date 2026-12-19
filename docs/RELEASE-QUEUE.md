@@ -17,6 +17,29 @@
 
 ## 待发布
 
+## 待办 2026-12-19 · 记忆锚点进短时记忆，正文和原文仍留在锚点页（rev 20261219-v45）
+
+- 来源：用户 m05137 定名——`感时(staging)` → **短时记忆**、10 分钟静默缓冲层 → **感时记忆**、原「会话印象」→ **记忆锚点**；m05147 确认：「记忆锚点 可以」「锚点进短时记忆 不错，但是原文还有正文按照原来的设计存储在另一个地方」。v44 的锚点只有 `review-pages.json` 一套独立冷热页面，只有标题行由 `composeAnchorLines` 单独注入【我写下的印象】，不参与记忆卡权重/衰减/阶段。
+- 改了什么：
+  1. `core/memory-card.js`：新增 `syncReviewAnchorRecords(card, pages, config, now)`，`maintainMemoryCard({ reviewPages })` 在衰减/阶段结算前把每页同步为普通记录（`source:'review-anchor'`、`kind:'review-anchor'`、`sourceId=page.id`、`title/text=页标题`、`createdAt/lastSeenAt=page.at`、初始 `stage:'staging'`、`pinned:false`、`anchor:false`、`tags:['review-anchor']`）；同页只更新标题，不重置已有 stage/weight/sunkAt；源页删了记录不删。`recordLine` 输出 `- 日期【记忆锚点】标题`；`sectionize` 新增 `memoryAnchors`；`renderMemoryCard` 新增 `## 记忆锚点（我写下来的）`（QQ 6 条 / B站 4 条 / full 全量）；`visibleFor` 放行（锚点是她的全局自述，群聊/私聊都可见）。另修 `memoryHooks` 跳过锚点记录避免重复。
+  2. `core/review-anchor.js`：`PAGES_HEAD='【记忆锚点】'`、抬头提示与 `sessionCloseReviewCue` 文案改新名；`composeAnchorLines` 优先取记忆卡里的 `review-anchor` 记录并按权重/阶段过滤（`forgetState==='forgotten'` 跳过），页面只对「还没同步成记录」的页兜底；已同步过的页不再用页面冷热另算一套。
+  3. `plugins/coreecho/lib/memory-card.js`：新增 `readReviewPages()`（`review.enabled!==true` 返回空；读失败只返回 error 不抛），`runMemoryCardMaintenance` 把页传给 `runtime.tick({ reviewPages })`，结果带回 `reviewAnchorReadError`，不阻断记忆卡其他维护。
+  4. `src/bridge.js`：`review_write` 成功拿到 id/title、先 `attachReviewSourceV2` 挂原文后，立即异步 `callPluginMemoryAction('maintain')` 把刚写的锚点同步进短时记忆（不等插件 60 秒定时器）；失败/异常只记 `[memory-hold] … 锚点同步失败/异常，等下一轮维护`。旧 `pendingAnchors` 钩子返回 `null`，掉层提示统一走记忆卡 stage。工具文案与日志统一「记忆锚点/短时记忆/感时记忆」。
+  5. `plugins/coreecho-plus/host/review.js`、`plugins/coreecho-plus/host/notes.js`、`plugins/coreecho-plus/host/memory-find.js`、`src/agent-toolbox.js`、`src/bridge/review-store.js` 等文案；`notes.js` 在记忆卡已注入时不再重复列锚点，DSH 场景记忆卡没被注入时由 `notes` 按记录/未同步页兜底。
+  6. 测试：新增 `scripts/test-review-anchor-memory.mjs`（同步/只带标题/初始 staging/不重置已有状态/`anchor` 不为 true/删页不删记录/权重过滤/页面兜底去重/渲染分节/QQ 可见性/开关关闭/读页错误/recordLine 等）；`test-notes`、`test-notes-qq`、`test-memory-cues`、`test-review-anchor`、`test-anchor-retire`、`golden-wake` 夹具跟进；rev `20261219-v45`（122 文件 419 处 + `CORE_REV` + 指纹 40 文件）。
+- 测试（20:15–20:18）：`node --test scripts/test-notes.mjs scripts/test-notes-qq.mjs scripts/test-memory-cues.mjs scripts/test-review-anchor-memory.mjs scripts/test-review-anchor.mjs scripts/test-anchor-retire.mjs` → **77 pass**；`node scripts/golden-wake.mjs` → **6 场景逐字一致**（重录后两次自检一致）；`node scripts/test-audit.mjs` → **216/216 scripts passed，exit 0**；`npm run test:regressions` → **16 项 PASS 全过**；`node scripts/test-core-rev-sync.mjs` 过（`CORE_REV=20261219-v45`，指纹 40 文件）。代码提交 `2b22dea`（134 文件，+853/−529）。
+- 实机：**待提交推送后重启桥接核对**——现有 `review-pages.json` 页面被补成 `memory-card` 里的 `review-anchor` 记录；QQ `debug/prompt` 出现 `## 记忆锚点（我写下来的）` 与 `【记忆锚点】标题`，旧 `【我写下的印象】` 消失；维护结果出现 `reviewAnchors.added`；真实写锚点后立即 maintain（不用等 60 秒），权重衰减/掉层后标题从提示里消失但 `review_open` 仍能打开页。DSH 宿主未重启时宿主侧工具说明仍是旧文案。
+- case：`docs/cases/2026-12-19-anchor-memory-short-term.md`（新）；`docs/cases/README.md` 顶部新增一行；看板 §一 #12 行 / 一句话 / §六 20:20 补记同步；`docs/HANDOFF.md`、`docs/guides/SESSION-HANDOFF-PROMPT.md` 同步。
+- 交接块：
+  - 改了哪些文件：`core/memory-card.js`、`core/review-anchor.js`、`plugins/coreecho/lib/memory-card.js`、`plugins/coreecho-plus/host/review.js`、`plugins/coreecho-plus/host/notes.js`、`plugins/coreecho-plus/host/memory-find.js`、`src/bridge.js`、`src/bridge/review-store.js`、`src/agent-toolbox.js` 及对应测试/夹具/`CORE_REV`/指纹；文档 `docs/cases/2026-12-19-anchor-memory-short-term.md`（新）、`docs/cases/README.md`、`docs/RELEASE-QUEUE.md`、`docs/HANDOFF.md`、`docs/guides/SESSION-HANDOFF-PROMPT.md`、`docs/cases/2026-12-12-acceptance-board.md`。
+  - 测过什么、结果如何：见上「测试」；全量 **216/216 exit 0**、regressions 16 PASS。
+  - 建议 patch 还是 minor：**minor**（记忆模型变化：锚点从外挂页面冷热并入记忆卡短时记忆，获得普通权重/衰减/阶段；新增 `review-anchor` 记录类型与 `memoryAnchors` 分节，旧页自动补记录，兼容旧数据，不动既有正文/原文/权重算法/配置/密钥）。
+  - case 文档路径：`docs/cases/2026-12-19-anchor-memory-short-term.md`。
+  - 改动层级：实现层（记忆卡同步/渲染/可见性 + review-anchor 取记录/兜底 + 插件读锚点页 + 桥接写后立即 maintain + 工具文案）+ 测试 + 文档；`memory-card.json` 新增 `review-anchor` 记录（只增，不改旧记录），`review-pages.json` 原样保留正文/`sourceText`，不复制进卡；不加新配置键、不动密钥。
+  - 完整逻辑与爆炸半径：见 case「完整逻辑」——`review_write` 成功→页落盘并挂原文→立即 maintain→`syncReviewAnchorRecords` 把页同步成一条只带标题的普通短时记忆记录→按普通权重衰减/掉层；QQ 提示词由记忆卡给 `## 记忆锚点（我写下来的）` 分节，`notes` 不再重复；DSH 无记忆卡 prompt 时仍由 `notes` 用记录/未同步页兜底；`review_open` 照旧从页里取正文 + `【原文参考】`；页面冷热退后与 `pendingAnchors` 旧提示停用。
+  - 失败路径：`review-pages.json` 读不到/JSON 坏 → 插件记 `reviewAnchorReadError`、不阻断记忆卡维护；`review.enabled` 关闭 → 旧页不再同步回来（已进卡锚点按普通记忆继续走，不删）；`review_write` 成功后即时 maintain 失败 → 记日志、下一轮 60 秒维护补上，页已落盘不丢；缺 title/id 的锚点不进卡；锚点记录永不设 `anchor:true`（防误当永久置顶）；删页不删记录；DSH 兜底对已有记录的 id 不重捞，避免沉下去又浮回来。
+  - 还有什么没验证：① 重启后现有 `review-pages.json` 页面被自动补成 `memory-card` 里的 `review-anchor` 记录（`reviewAnchors.added`）；② QQ `debug/prompt` 里 `## 记忆锚点（我写下来的）`/`【记忆锚点】标题` 实机出现且旧 `【我写下的印象】` 消失；③ 真实写锚点后的即时 maintain（不等 60 秒）；④ 真实衰减/掉层后锚点标题从提示消失但页面仍可 `review_open`；⑤ DSH 宿主未重启，宿主侧工具说明仍是旧文案，重启后确认新文案；⑥ `review.enabled` 虽配置为 true，但关掉时的旧页保留行为只有单测。
+
 ## 待办 2026-12-19 · 会话印象：原文留在印象下面作参考，不进感时（rev 20261219-v44）
 
 - 来源：用户 18:02 看完 v43 说明后纠正——「丢弃这段原文」不对，「我记得原来的是整理文+原文吧，原文留在整理稿下面给以后当做参考吧」。口径：原文仍**不进感时/普通记忆**，但要在印象页下面留作参考；只有主动 `review_open` 才看得到。
