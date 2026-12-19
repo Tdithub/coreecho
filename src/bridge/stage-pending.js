@@ -182,12 +182,12 @@ export function renderAnchorRetirePrompt(anchors = null) {
   };
   if (soon.length) {
     const totalSoon = Number(anchors?.soon);
-    const head = Number.isFinite(totalSoon) && totalSoon > soon.length ? `【还有 ${totalSoon} 篇整理稿在退后】` : `【有 ${soon.length} 篇整理稿在退后】`;
+    const head = Number.isFinite(totalSoon) && totalSoon > soon.length ? `【还有 ${totalSoon} 篇印象在退后】` : `【有 ${soon.length} 篇印象在退后】`;
     out.push(`${head}它们退后就不在常驻注入里了，但不会删：`);
     out.push(...soon.map((it, i) => one(it, i, 'soon')));
   }
   if (retired.length) {
-    out.push(`【${retired.length} 篇整理稿已经退后了】还在，只是不再天天摆在眼前：`);
+    out.push(`【${retired.length} 篇印象已经退后了】还在，只是不再天天摆在眼前：`);
     out.push(...retired.map((it, i) => one(it, i, 'retired')));
   }
   out.push('想留住哪篇就 review_open 打开它一次——打开一次就回温；真觉得可以过去了，就让它退后。');

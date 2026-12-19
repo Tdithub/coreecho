@@ -12,8 +12,8 @@
  * 每个工具返回 { ok, result?, error?, meta }；失败不抛（交给 Agent 循环读 error 继续）。
  */
 import path from 'node:path';
-import { safeFetch } from './safe-fetch.js?rev=20261219-v42';
-import { writeDiaryTool, readDiaryTool } from './diary.js?rev=20261219-v42';
+import { safeFetch } from './safe-fetch.js?rev=20261219-v43';
+import { writeDiaryTool, readDiaryTool } from './diary.js?rev=20261219-v43';
 
 export const AGENT_TOOLBOX_VERSION = 1;
 
@@ -48,8 +48,8 @@ export const TOOL_LIST = Object.freeze([
   { name: 'read_diary', level: 'read', category: 'generic', desc: '读自己的日记', params: ['limit', 'since', 'until'] },
   // [localpatch:review-anchor] 会话整理的两支笔（2026-12-09 用户设计：整理稿只以标题挂进记忆，
   // 正文按需打开）。参数只有她能自己决定的东西，系统不替她推断场景/人物。
-  { name: 'review_write', level: 'write', category: 'generic', desc: '写一篇会话整理（只给标题进记忆，正文按需打开）', params: ['title', 'body', 'period'] },
-  { name: 'review_open', level: 'read', category: 'generic', desc: '打开自己写过的一篇整理稿看正文', params: ['title', 'offset', 'limit'] },
+  { name: 'review_write', level: 'write', category: 'generic', desc: '写一段会话印象（只给标题进记忆，正文按需打开）', params: ['title', 'body', 'period'] },
+  { name: 'review_open', level: 'read', category: 'generic', desc: '打开自己写过的一篇会话印象看正文', params: ['title', 'offset', 'limit'] },
 ]);
 
 // 工具箱的分类映射（info-flow 的 sceneToolPolicy 按 category 判场景）。
@@ -241,7 +241,7 @@ export async function runTool(name, args, deps = {}) {
           relation: a.relation,
           tags: a.tags,
         }, { now: deps.now });
-        if (!out.ok) return errResult(`整理稿没写成：${out.reason ?? '未知原因'}`);
+        if (!out.ok) return errResult(`会话印象没写成：${out.reason ?? '未知原因'}`);
         // [localpatch:review-venue-hint] 跨场地的页在注入时会被整页丢掉（filterSchemasByVisible 口径没放宽）。
         // 判据住 core（reviewVenueMismatch / reviewVenueHint），宿主注入一个取记录的钩子；取不到就不提示。
         let venueHint = '';
@@ -262,7 +262,7 @@ export async function runTool(name, args, deps = {}) {
         if (!out.ok) {
           const hint = out.reason === 'ambiguous'
             ? `有好几篇都对得上，挑一篇：${(out.candidates ?? []).map((c) => `「${c.title}」`).join('、')}`
-            : (out.reason === 'not-found' ? '没有这一篇（按标题里的一两个字再试，或先 review_write）' : `打不开：${out.reason}`);
+            : (out.reason === 'not-found' ? '没有这一篇印象（按标题里的一两个字再试，或先 review_write）' : `打不开：${out.reason}`);
           return errResult(hint);
         }
         return okResult({

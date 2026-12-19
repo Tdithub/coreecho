@@ -1,5 +1,7 @@
 // 对话收尾判断接线：真实 bridge.js 的状态/提示词/收尾接口（VM 夹具，不连真 QQ）。
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { bridgeHarness } from './audit-bridge-harness.mjs';
 
 let failures = 0;
@@ -32,6 +34,15 @@ function seedChat(h, key = 'private:123') {
   st.lastAiReplyAt = now - 30 * 1000;
   // 模拟「这些消息已经通过唤醒快照展示给模型」；close 只确认展示过的水位。
   st.modelSeenSeqs = new Set(st.unread.map((m) => m.seq));
+  // 同时走真实入站记忆事件 → 静默缓冲（pendingMemory），这样 flush 时能验证原文冻结与分岔。
+  for (const [i, body] of ['诶～原来弥叭也会脸红的呀', '那咱们扯平啦，谁都不许先低头'].entries()) {
+    h.recordMemoryInboxEvent({
+      key, kind: 'private',
+      event: { message_id: `m${i + 1}`, time: Math.floor((now - 90_000 + i * 1000) / 1000), sender: { nickname: '主人' }, user_id: '1', group_id: '' },
+      plainContent: body, textContent: body, isOwner: true, quoteTargetIsSelf: false,
+    });
+  }
+  h.recordSelfMemoryEvent(key, '嗯嗯');
   return st;
 }
 
@@ -140,7 +151,17 @@ function expireMemoryHold(h, key = 'private:123') {
   return st;
 }
 
-await test('静默满 10 分钟才挂整理提示：下一次唤醒带整段对话，只摆一次（不再只挑候选）', async (h) => {
+function inboxPath(h) { return path.join(h.temp, 'dsh', 'coreecho', 'memory', 'memory-inbox.jsonl'); }
+function inboxRaw(h) {
+  const p = inboxPath(h);
+  return fs.existsSync(p) ? fs.readFileSync(p, 'utf8').trim() : '';
+}
+function inboxLines(h) {
+  const raw = inboxRaw(h);
+  return raw ? raw.split('\n') : [];
+}
+
+await test('静默满 10 分钟挂会话印象提示：原文先冻结，下一次唤醒带整段对话；不写→回合结束才进普通记忆', async (h) => {
   seedChat(h);
   const r = h.closeConversationV2('private:123', { summary: '聊到扯平' });
   assert.equal(r.ok, true);
@@ -153,14 +174,80 @@ await test('静默满 10 分钟才挂整理提示：下一次唤醒带整段对�
   assert.ok(st.reviewCueTranscript.includes('诶～原来弥叭也会脸红的呀'), '第一条也要在');
   assert.ok(st.reviewCueTranscript.includes('那咱们扯平啦，谁都不许先低头'), '第二条也要在');
   assert.ok(st.reviewCueTranscript.includes('嗯嗯'), '她自己的回话也要在');
-  assert.ok(Array.isArray(st.pendingMemory) && st.pendingMemory.length === 0, 'flush 完缓冲清空');
+  assert.equal(st.pendingMemory.length, 0, 'flush 先把原文从静默缓冲挪进分岔缓冲');
+  assert.equal(h.isMemoryChoicePendingV2(st), true, '静默到点后进入「等她写/不写」');
+  assert.ok(Number(st.memoryChoiceAt) > 0, '分岔起点要记下');
+  assert.equal(st.memoryChoiceRaw.length, 3, '主人两句 + 她一句原文冻结在 memoryChoiceRaw');
+  assert.equal(inboxRaw(h), '', '她还没写、也没说不写之前，原文不能先写进 memory-inbox');
   assert.equal(st.reviewCueShownAt, 0, '还没摆过');
   const prompt = String(h.buildWakePromptV2('private:123', 'replyCheck') || '');
   assert.ok(prompt.includes('【刚才那段对话】'), '唤醒要带整段对话块');
   assert.ok(prompt.includes('那咱们扯平啦') && prompt.includes('嗯嗯'), '整段会话原文都要在，而不是候选条目');
   assert.ok(st.reviewCueShownAt > 0, '摆过要记 shownAt');
+  // 这一轮结束了，她没写：此时原文才作为普通记忆进感时层（inbox）。
+  assert.equal(h.maybeResolveMemoryChoiceAtTurnEndV2('private:123'), true, '提示展示过的那一轮结束，才按「没写」落定');
+  assert.equal(h.isMemoryChoicePendingV2(st), false);
+  assert.equal(st.memoryChoiceRaw.length, 0, '分岔缓冲落定后清空');
+  assert.equal(st.reviewCueAt, 0, '一次性提示退休');
+  assert.equal(st.reviewCueLine, '');
+  assert.equal(st.reviewCueTranscript, '');
+  const lines = inboxLines(h);
+  assert.equal(lines.length, 3, '不写：原文三句作为普通记忆写进 inbox');
+  assert.match(lines.map((l) => l).join('\n'), /那咱们扯平啦/);
   const again = String(h.buildWakePromptV2('private:123', 'replyCheck') || '');
-  assert.ok(!again.includes('【刚才那段对话】'), '同一段会话只摆一次，不能每轮重念');
+  assert.ok(!again.includes('【刚才那段对话】'), '同一段会话只摆一次，落定后不能每轮重念');
+}, { config: { review: { enabled: true } } });
+
+await test('写了会话印象：分岔按「写」落定 → 原文不再作为普通记忆进感时', async (h) => {
+  seedChat(h);
+  h.closeConversationV2('private:123', { summary: '聊到扯平' });
+  const st = h.getSocialV2State('private:123');
+  expireMemoryHold(h);
+  h.buildWakePromptV2('private:123', 'memory-idle');
+  assert.equal(h.isMemoryChoicePendingV2(st), true);
+  assert.equal(st.memoryChoiceRaw.length, 3, '原文正冻结着等她决定');
+  // 模拟 review_write 成功：先 resolv 掉分岔，再做后续；原文整段不再进 inbox。
+  assert.equal(h.resolveMemoryChoiceV2('private:123', st, { written: true, reason: 'review-write' }), true);
+  assert.equal(h.isMemoryChoicePendingV2(st), false);
+  assert.equal(st.memoryChoiceRaw.length, 0);
+  assert.equal(st.reviewCueAt, 0, '写过之后不再留提示');
+  assert.equal(inboxRaw(h), '', '写了印象：原文一句都不能作为普通记忆进 inbox');
+  // 再拨一次静默到点也不会把这段已经写过的原文补写进普通记忆。
+  st.memoryLastActivityAt = Date.now() - h.memoryHoldMsV2() - 1;
+  h.flushMemoryHoldV2('private:123');
+  assert.equal(inboxRaw(h), '', '写过印象的原文不会在后续 flush 里漏进普通记忆');
+}, { config: { review: { enabled: true } } });
+
+await test('分岔期间新消息不丢：先留在缓冲，落定后另起下一段', async (h) => {
+  seedChat(h);
+  h.closeConversationV2('private:123', { summary: '聊到扯平' });
+  const st = h.getSocialV2State('private:123');
+  expireMemoryHold(h);
+  h.buildWakePromptV2('private:123', 'memory-idle');
+  // 等她决定写/不写的这段时间，又进来一句新消息。
+  const fresh = '分岔期间新进来的一句';
+  h.appendSocialV2Message('private:123', '主人', fresh, fresh, false, true, 'm9');
+  h.recordMemoryInboxEvent({
+    key: 'private:123', kind: 'private',
+    event: { message_id: 'm9', time: Math.floor(Date.now() / 1000), sender: { nickname: '主人' }, user_id: '1', group_id: '' },
+    plainContent: fresh, textContent: fresh, isOwner: true, quoteTargetIsSelf: false,
+  });
+  assert.equal(st.pendingMemory.length, 1, '新消息在静默缓冲里等下一段');
+  st.memoryLastActivityAt = Date.now() - h.memoryHoldMsV2() - 1;
+  h.flushMemoryHoldV2('private:123');
+  assert.equal(h.isMemoryChoicePendingV2(st), true, '上一段没落定，不急着开下一段');
+  assert.equal(st.pendingMemory.length, 1, '分岔没落定前，新消息不能被冲掉');
+  assert.equal(st.memoryChoiceRaw.length, 3, '上一段冻结原文还完整着');
+  assert.equal(h.maybeResolveMemoryChoiceAtTurnEndV2('private:123'), true);
+  assert.equal(st.memoryChoiceAt, 0);
+  assert.equal(st.pendingMemory.length, 1, '上一段落定后，新消息还在下一段缓冲里');
+  assert.equal(inboxLines(h).length, 3, '落定后只有上一段三句进了 inbox');
+  // 下一段静默到点：新消息才进它自己的冻结原文。
+  st.memoryLastActivityAt = Date.now() - h.memoryHoldMsV2() - 1;
+  h.flushMemoryHoldV2('private:123');
+  assert.equal(h.isMemoryChoicePendingV2(st), true);
+  assert.equal(st.memoryChoiceRaw.length, 1, '新消息成为下一段的冻结原文');
+  assert.match(st.reviewCueTranscript, /分岔期间新进来的一句/);
 }, { config: { review: { enabled: true } } });
 
 await test('每次静默 flush 都提示：连轴转的短会话也不受 6 小时/每天次数限制', async (h) => {
@@ -169,9 +256,16 @@ await test('每次静默 flush 都提示：连轴转的短会话也不受 6 小�
   expireMemoryHold(h);
   h.buildWakePromptV2('private:123', 'replyCheck');
   const st = h.getSocialV2State('private:123');
+  // 第一段这一轮结束，她没写：先落定第一段（原文进普通记忆），第二段才能另起。
+  assert.equal(h.maybeResolveMemoryChoiceAtTurnEndV2('private:123'), true);
   // 第二段：对方又开口，聊一句再收尾；时间离上一回 flush 只差几毫秒（远小于旧的 6 小时/30 分钟门槛）
   await new Promise((resolve) => setTimeout(resolve, 5));
   h.appendSocialV2Message('private:123', '主人', '还有一件小事', '还有一件小事', false, true, 'm3');
+  h.recordMemoryInboxEvent({
+    key: 'private:123', kind: 'private',
+    event: { message_id: 'm3', time: Math.floor(Date.now() / 1000), sender: { nickname: '主人' }, user_id: '1', group_id: '' },
+    plainContent: '还有一件小事', textContent: '还有一件小事', isOwner: true, quoteTargetIsSelf: false,
+  });
   h.noteClosureReopenV2('private:123', st, { plain: '还有一件小事', text: '还有一件小事' });
   h.recordSentMessagesV2('private:123', ['嗯你说']);
   st.lastAiReplyAt = Date.now();

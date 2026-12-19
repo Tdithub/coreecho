@@ -16,13 +16,13 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261219-v42';
-import { createReviewStore } from '../../../src/bridge/review-store.js?rev=20261219-v42';
-import { memoryFind, reviewAnchor } from '../../../core/index.js?rev=20261219-v42';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261219-v43';
+import { createReviewStore } from '../../../src/bridge/review-store.js?rev=20261219-v43';
+import { memoryFind, reviewAnchor } from '../../../core/index.js?rev=20261219-v43';
 
 const DESCRIPTION =
   '按原话里的字 / 日期 / 谁说的，翻自己的记忆原文。一次翻一次就够：翻不到就直说记不清，'
-  + '别反复搜，也别凭印象编。命中的是摘录，想看整篇（整理稿）再用 review_open 打开。';
+  + '别反复搜，也别凭印象编。命中的是摘录，想看整篇（会话印象）再用 review_open 打开。';
 
 const PARAMETERS = {
   type: 'object',

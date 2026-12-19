@@ -50,7 +50,7 @@ test('顺序：日记在前、锚点在后（设计稿 §七 末条）', () => {
   }]);
   const text = renderNotes({ memoryDir: mem, reviewConfig: { enabled: true }, now: NOW });
   const iDiary = text.indexOf('【最近两天的日记】');
-  const iAnchor = text.indexOf('【我整理过的】');
+  const iAnchor = text.indexOf('【我写下的印象】');
   assert.ok(iDiary >= 0, '缺日记抬头');
   assert.ok(iAnchor >= 0, '缺锚点抬头');
   assert.ok(iDiary < iAnchor, '顺序反了：日记应在锚点之前');
@@ -67,7 +67,7 @@ test('config 传空 → 锚点整块不出（normalizeReviewConfig 判 enabled:f
   }]);
   const text = renderNotes({ memoryDir: mem, reviewConfig: {}, now: NOW });
   assert.ok(text.includes('【最近两天的日记】'), '日记不该被 config 影响');
-  assert.ok(!text.includes('【我整理过的】'), '没开 review 时不该出锚点');
+  assert.ok(!text.includes('【我写下的印象】'), '没开 review 时不该出锚点');
 });
 
 test('什么都没有 → 返回空串（不拿空节骗字数）', () => {
@@ -81,7 +81,7 @@ test('读不到/坏文件 → 空串，不抛（注入是锦上添花，不能�
   fs.writeFileSync(path.join(mem, 'review-pages.json'), '{不是 json', 'utf8');
   const text = renderNotes({ memoryDir: mem, reviewConfig: { enabled: true }, now: NOW });
   assert.equal(typeof text, 'string');
-  assert.ok(!text.includes('【我整理过的】'), '坏 json 不该出锚点');
+  assert.ok(!text.includes('【我写下的印象】'), '坏 json 不该出锚点');
 });
 
 test('注册：name 唯一、interpolate:false、text 是函数（每 step 重算）', () => {
@@ -134,7 +134,7 @@ test('分场景：群聊 → 日记 + 记忆索引都给（2026-12-11 全局统�
   // [2026-12-11] 用户拍板「都分开吧，全局统一，要不每个都得改」：
   //   以前群里不给整理稿（怕白花 token），现在两个块各场景一律给——
   //   内容只由 core 一处生成，场景层面只剩「给不给」这一个开关。
-  assert.ok(text.includes('【我整理过的】'), '群里也给她看得见自己的稿子（全局统一）');
+  assert.ok(text.includes('【我写下的印象】'), '群里也给她看得见自己的稿子（全局统一）');
 });
 
 test('分场景：主人私聊 → 日记 + 锚点都在', () => {
@@ -145,7 +145,7 @@ test('分场景：主人私聊 → 日记 + 锚点都在', () => {
   }]);
   const text = renderNotes({ memoryDir: mem, reviewConfig: { enabled: true }, scene: 'qq-owner', now: NOW });
   assert.ok(text.includes('【最近两天的日记】'));
-  assert.ok(text.includes('【我整理过的】'));
+  assert.ok(text.includes('【我写下的印象】'));
 });
 
 test('分场景：dispatch 子 agent → 整段不给', () => {
@@ -254,9 +254,9 @@ test('注册后的 text(context) 真按会话 id 认场景', () => {
   const localText = captured.text({ agent: { id: 'sess-local' }, scope: {} });
   assert.ok(groupText.includes('【最近两天的日记】'));
   // [2026-12-11 全局统一] 群会话也带记忆索引（以前是「群里不给」）
-  assert.ok(groupText.includes('【我整理过的】'), '群会话也带记忆索引（全局统一）');
+  assert.ok(groupText.includes('【我写下的印象】'), '群会话也带记忆索引（全局统一）');
   assert.equal(dispText, '', 'dispatch 会话整段不给');
-  assert.ok(localText.includes('【我整理过的】'), '本地会话该带锚点');
+  assert.ok(localText.includes('【我写下的印象】'), '本地会话该带锚点');
 });
 
 // ── [localpatch:person-key] 三把钥匙接线：notes 收 person/ownerId 并传给 core ──

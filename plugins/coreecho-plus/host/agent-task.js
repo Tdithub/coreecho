@@ -17,12 +17,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assistant } from '../../../src/agent-loop.js?rev=20261219-v42';
-import { TOOL_NAMES } from '../../../src/agent-toolbox.js?rev=20261219-v42';
-import { buildLocalComplete, discoverLocalModels, localModelsDir } from '../../../src/local-models.js?rev=20261219-v42';
-import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261219-v42';
-import { KG_MAX_TRIPLES, KnowledgeGraph, cognize, kgSnapshot, learnFromRecords } from '../../../core/mind-model.js?rev=20261219-v42';
-import { readUserModel } from '../../../src/user-model.js?rev=20261219-v42';
+import { assistant } from '../../../src/agent-loop.js?rev=20261219-v43';
+import { TOOL_NAMES } from '../../../src/agent-toolbox.js?rev=20261219-v43';
+import { buildLocalComplete, discoverLocalModels, localModelsDir } from '../../../src/local-models.js?rev=20261219-v43';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261219-v43';
+import { KG_MAX_TRIPLES, KnowledgeGraph, cognize, kgSnapshot, learnFromRecords } from '../../../core/mind-model.js?rev=20261219-v43';
+import { readUserModel } from '../../../src/user-model.js?rev=20261219-v43';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 

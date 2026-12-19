@@ -573,9 +573,9 @@ test('合成行：两类来源**分两段各自抬头**，短句不进索引，�
   assert.equal(r.used.pages, 1);
   assert.equal(r.used.records, 1, '「好」被 minChars 挡住');
   // 两个抬头各自出现（防「以后读以为是重复两轮」——用户 2026-12-11 拍板）
-  assert.ok(r.lines.includes('【我整理过的】'), '整理稿有自己的抬头');
+  assert.ok(r.lines.includes('【我写下的印象】'), '整理稿有自己的抬头');
   assert.ok(r.lines.includes('【这几件还记得】'), '原文钩子有自己的抬头');
-  const pageIdx = r.lines.indexOf('【我整理过的】');
+  const pageIdx = r.lines.indexOf('【我写下的印象】');
   const recIdx = r.lines.indexOf('【这几件还记得】');
   assert.ok(pageIdx !== recIdx && pageIdx >= 0 && recIdx >= 0);
   // [2026-12-12 用户「加」] 抬头下一行就是把 review_open 递到她手上的那句
@@ -621,7 +621,7 @@ test('滋味口径一致：负面高唤醒=辣，负面低唤醒=苦', async () 
 });
 
 // ── [2026-12-12 真机] 16 条原文挤不掉 1 篇整理稿 ──
-test('整理稿留一格：满 16 条原文时【我整理过的】仍在，且抬头下带用法那句', async () => {
+test('整理稿留一格：满 16 条原文时【我写下的印象】仍在，且抬头下带用法那句', async () => {
   const m = await import('../src/review-anchor.js');
   const now = T0;
   const records = Array.from({ length: 24 }, (_, i) => ({
@@ -631,8 +631,8 @@ test('整理稿留一格：满 16 条原文时【我整理过的】仍在，且�
   const pages = [{ id: 'p1', title: '修电脑那晚', at: now - 86_400_000, body: '那天我没睡', openCount: 0 }];
   const r = m.composeAnchorLines({ pages, records, now, maxChars: 4000 });
   assert.equal(r.used.pages, 1, '整理稿必须留一格（不再被 16 条原文挤掉）');
-  assert.ok(r.lines.includes('【我整理过的】'));
-  assert.ok(/打开/.test(r.lines[r.lines.indexOf('【我整理过的】') + 1] ?? ''), '抬头下一行就是用法');
+  assert.ok(r.lines.includes('【我写下的印象】'));
+  assert.ok(/打开/.test(r.lines[r.lines.indexOf('【我写下的印象】') + 1] ?? ''), '抬头下一行就是用法');
   assert.equal(r.used.records, 15, '给整理稿让出的那一格从原文里扣（16→15）');
 });
 

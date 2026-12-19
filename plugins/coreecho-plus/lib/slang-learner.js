@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { truncateText } from '../../../src/md-to-plain.js?rev=20261219-v42';
+import { truncateText } from '../../../src/md-to-plain.js?rev=20261219-v43';
 
 export const SLANG_STATUS = Object.freeze({
   CANDIDATE: 'candidate',

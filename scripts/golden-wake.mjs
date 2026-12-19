@@ -52,7 +52,7 @@ const DIARY_PRIVATE_FIXTURE = {
 
 const BASE_FIXTURES = { ...DIGEST_FIXTURE, ...DIARY_PUBLIC_FIXTURE };
 
-/** 整理稿夹具（只在主人私聊：【我整理过的】只给标题）。
+/** 会话印象夹具（只在主人私聊：【我写下的印象】只给标题）。
  *  activeMin 压到 -1 是**为了锁住冷热档**：档位按真实 now 算分，不锁的话这页会随时间
  *  翻成 archived，黄金样本天天漂（2026-12-10 加这段时踩过的同一个坑）。 */
 const REVIEW_OWNER_FIXTURE = {

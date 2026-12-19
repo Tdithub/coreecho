@@ -2,7 +2,7 @@
 //
 // [localpatch:review-cue 2026-12-19 用户纠正] 「今天还可以留的」候选清单已删：
 //   每次收尾后，下一次唤醒该带上这一段完整对话（reviewCueTranscript），而且只摆一次；
-//   debug 现造的提示词只读不消费。锚点（【我整理过的】）仍由全局段给，桥接不重复。
+//   debug 现造的提示词只读不消费。锚点（【我写下的印象】）仍由全局段给，桥接不重复。
 import assert from 'node:assert/strict';
 import { bridgeHarness } from './audit-bridge-harness.mjs';
 
@@ -61,7 +61,7 @@ test('review 开：roleHint 不摆候选（不是睡前那一刻；锚点在全�
   });
   try {
     const text = h.currentRoleHint('group:456') || '';
-    assert.ok(!text.includes('【我整理过的】'), '锚点该由全局段给，roleHint 别再注入');
+    assert.ok(!text.includes('【我写下的印象】'), '锚点该由全局段给，roleHint 别再注入');
     assert.ok(!text.includes('修电脑那晚'), '锚点标题该由全局段给，roleHint 里不该有');
     assert.ok(!text.includes('他半夜还在弄我的桥接'), '锚点不该泄露正文');
     assert.ok(!text.includes('撑不住了'), '候选只在睡前那一刻摆，这里不该有');
@@ -76,7 +76,7 @@ test('review 关：roleHint 无锚点', async () => {
   });
   try {
     const text = h.currentRoleHint('group:456') || '';
-    assert.ok(!text.includes('【我整理过的】'), '关了还在注入');
+    assert.ok(!text.includes('【我写下的印象】'), '关了还在注入');
     assert.ok(!text.includes('撑不住了'), '关了还在摆候选');
   } finally { await h.close(); }
 });
@@ -91,7 +91,7 @@ test('review 开：锚点已收归全局段，唤醒提示词不再重复注入'
   try {
     h.setMode('reserved2');
     const prompt = h.buildWakePromptV2('group:456', 'message') || '';
-    assert.ok(!String(prompt).includes('【我整理过的】'), '唤醒提示词还在注入锚点（与全局段重复）');
+    assert.ok(!String(prompt).includes('【我写下的印象】'), '唤醒提示词还在注入锚点（与全局段重复）');
   } finally { await h.close(); }
 });
 
@@ -148,7 +148,7 @@ test('正聊着：没有收尾提示，也没有候选清单', async () => {
   try {
     h.setMode('reserved2');
     const prompt = String(h.buildWakePromptV2('group:456', 'message') || '');
-    assert.ok(!prompt.includes('【我整理过的】'), '锚点该由全局段给，桥接别再注入');
+    assert.ok(!prompt.includes('【我写下的印象】'), '锚点该由全局段给，桥接别再注入');
     assert.ok(!prompt.includes('今天还可以留的'), '候选清单已删');
     assert.ok(!prompt.includes('【刚才那段对话】'), '没收尾就没有这一段');
   } finally { await h.close(); }
@@ -163,7 +163,7 @@ test('收尾提醒：不再带候选清单', async () => {
   try {
     h.setMode('reserved2');
     const prompt = String(h.buildWakeReminderPromptV2('group:456') || '');
-    assert.ok(!prompt.includes('【我整理过的】'), '锚点该由全局段给，桥接别再注入');
+    assert.ok(!prompt.includes('【我写下的印象】'), '锚点该由全局段给，桥接别再注入');
     assert.ok(!prompt.includes('今天还可以留的'), '候选清单已删，提醒里不该再有');
   } finally { await h.close(); }
 });
@@ -173,7 +173,7 @@ test('没有整理稿：不出现空块', async () => {
   const h = await bridgeHarness({ config: { ownerQQ: '10001', review: { enabled: true } } });
   try {
     const text = h.currentRoleHint('group:456') || '';
-    assert.ok(!text.includes('【我整理过的】'), '空 store 摆出了抬头');
+    assert.ok(!text.includes('【我写下的印象】'), '空 store 摆出了抬头');
   } finally { await h.close(); }
 });
 

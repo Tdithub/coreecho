@@ -13,7 +13,7 @@
 
 import fs from 'node:fs';
 import { assertSafeOutput, sanitizeText } from '../core/support/privacy.js';
-import { textSimilarity } from './associative-network.js?rev=20261219-v42';
+import { textSimilarity } from './associative-network.js?rev=20261219-v43';
 
 export const BRAINLINE_VERSION = 1;
 

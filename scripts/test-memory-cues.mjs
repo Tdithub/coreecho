@@ -41,7 +41,7 @@ test('sessionCloseReviewCue：每次收尾都提；只有写过/没收尾才不�
   assert.equal(m.sessionCloseReviewCue({ ...base, closedAt: 0 }).reason, 'no-close');
 });
 
-test('接线：静默满 10 分钟入库那一刻 arm，且提示只摆一次', async () => {
+test('接线：静默满 10 分钟挂会话印象提示；写/不写分岔接好，提示只摆一次', async () => {
   const at = BRIDGE.indexOf('function closeConversationV2(');
   assert.ok(at > 0, '找不到 closeConversationV2');
   const body = BRIDGE.slice(at, BRIDGE.indexOf('\n  }\n', at));
@@ -52,17 +52,37 @@ test('接线：静默满 10 分钟入库那一刻 arm，且提示只摆一次', 
   const flush = BRIDGE.indexOf('function flushMemoryHoldV2(');
   assert.ok(flush > 0, '找不到 flushMemoryHoldV2');
   const flushBody = BRIDGE.slice(flush, BRIDGE.indexOf('function saveSocialV2State(', flush));
-  assert.match(flushBody, /armReviewCueV2\(key, st, last, prevCursor\)/, '静默入库完后必须 arm 整理提示（带上一回游标）');
-  const okBody = flushBody.slice(flushBody.indexOf('st.pendingMemory = [];'));
-  assert.ok(okBody.indexOf('armReviewCueV2') > 0 && okBody.indexOf('armReviewCueV2') < okBody.indexOf('saveSocialV2State()'), 'arm 要在存盘之前（把 reviewCue 一起落盘；失败重试分支另有自己的 save）');
-  assert.match(flushBody, /scheduleWakeV2\(key, 'memory-idle'\)/, '整理提示挂上后必须用 memory-idle 唤醒一次');
-  assert.match(flushBody, /appendMemoryInboxEvent\(MEMORY_CARD_PATHS, payload\)/, '缓冲的原文要在静默后才写进记忆 inbox');
-  assert.match(flushBody, /st\.pendingMemory = failed/, '写盘失败要把原文留在缓冲里，不能丢');
-  assert.match(flushBody, /scheduleMemoryHoldTimerV2\(key\)/, '写盘失败要重排定时器');
-  assert.match(flushBody, /callPluginMemoryAction\('maintain'\)/, '落进 inbox 后要立刻请插件摄取一次，不等下一个 10 分钟 tick');
+  assert.match(flushBody, /armReviewCueV2\(key, st, last, prevCursor\)/, '静默到点必须 arm 会话印象提示（带上一回游标）');
+  assert.match(flushBody, /if \(isMemoryChoicePendingV2\(st\)\) return/, '上一段分岔没落定时不能开下一段');
+  assert.match(flushBody, /st\.memoryChoiceAt = now/, '挂上提示后要进入等她写/不写的分岔');
+  assert.match(flushBody, /st\.memoryChoiceRaw = pending/, '原文要先冻结在分岔缓冲里，不能提前进感时');
+  assert.match(flushBody, /scheduleWakeV2\(key, 'memory-idle'\)/, '会话印象提示挂上后必须用 memory-idle 唤醒一次');
+  assert.doesNotMatch(flushBody, /appendMemoryInboxEvent\(MEMORY_CARD_PATHS/, '还没落定写/不写，flush 不能写进 inbox');
+
+  const writeOrd = BRIDGE.indexOf('function writeOrdinaryMemoryV2(');
+  assert.ok(writeOrd > 0, '找不到 writeOrdinaryMemoryV2');
+  const writeBody = BRIDGE.slice(writeOrd, BRIDGE.indexOf('function resolveMemoryChoiceV2(', writeOrd));
+  assert.match(writeBody, /appendMemoryInboxEvent\(MEMORY_CARD_PATHS, payload\)/, '没写印象的原文才进普通记忆 inbox');
+  assert.match(writeBody, /st\.pendingMemory = failed\.concat/, '写盘失败要把原文留在缓冲里，不能丢');
+  assert.match(writeBody, /scheduleMemoryHoldTimerV2\(key\)/, '写盘失败要重排定时器');
+  assert.match(writeBody, /callPluginMemoryAction\('maintain'\)/, '落进 inbox 后要立刻请插件摄取一次，不等下一个 tick');
+
+  const res = BRIDGE.indexOf('function resolveMemoryChoiceV2(');
+  assert.ok(res > 0, '找不到 resolveMemoryChoiceV2');
+  const resBody = BRIDGE.slice(res, BRIDGE.indexOf('function maybeResolveMemoryChoiceAtTurnEndV2(', res));
+  assert.match(resBody, /if \(!written\)/, '只有没写才走普通记忆');
+  assert.match(resBody, /writeOrdinaryMemoryV2\(key, st, raw, 'choice'\)/, '没写：冻结原文进普通记忆');
+  assert.doesNotMatch(resBody, /appendMemoryInboxEvent\(MEMORY_CARD_PATHS/, '写了就整段不进 inbox，不能在分岔里直接写');
+  assert.match(resBody, /st\.reviewCueAt = 0/, '分岔落定后一次性提示退休');
+  assert.match(BRIDGE, /if \(!resultError && key && currentMode === 'reserved2' && isReviewWriteToolName\(toolName\)\)/, 'review_write 成功要落定分岔');
+  assert.match(BRIDGE, /resolveMemoryChoiceV2\(key, st, \{ written: true, reason: 'review-write' \}\)/, '工具结果接写分岔');
+  assert.match(BRIDGE, /maybeResolveMemoryChoiceAtTurnEndV2\(key\)/, '回合结束按没写落定');
   assert.match(BRIDGE, /const MEMORY_HOLD_DEFAULT_MS = 10 \* 60 \* 1000/, '静默阈值默认 10 分钟');
   assert.match(BRIDGE, /pendingMemory: \(Array\.isArray\(val\.pendingMemory\)/, '没入库的缓冲要跨重启读回');
   assert.match(BRIDGE, /pendingMemory: Array\.isArray\(st\.pendingMemory\)/, '没入库的缓冲要落盘');
+  assert.match(BRIDGE, /memoryChoiceAt: Number\(val\.memoryChoiceAt\) \|\| 0/, '分岔状态要跨重启读回');
+  assert.match(BRIDGE, /memoryChoiceRaw: \(Array\.isArray\(val\.memoryChoiceRaw\)/, '冻结原文要读回');
+  assert.match(BRIDGE, /memoryChoiceRaw: Array\.isArray\(st\.memoryChoiceRaw\)/, '冻结原文要落盘');
   assert.match(BRIDGE, /scheduleMemoryHoldTimerV2\(key\);\s*\n\s*\/\/ 重启后从已持久化的消息/, '加载会话后要重新挂上静默定时器');
   assert.match(BRIDGE, /clearSocialV2Timers\(key, \{ keepMemoryHold: true \}\)/, '退役会话不能把未入库的静默缓冲定时器一起清掉');
 
@@ -195,8 +215,8 @@ test('anchorDensityDigest：密度行可读，太多太少都报', async () => {
 
 test('接线：记忆索引只有一个出生地（notes），桥接不再自己拼', async () => {
   // [2026-12-11 全局统一] 用户原话「都分开吧，全局统一，要不每个都得改」：
-  //   两个块（【我整理过的】/【这几件还记得】）此前各写一份（桥接一份 + notes 一份），
-  //   真机后果就是「群里没有【我整理过的】」——那份只在 notes 里生成，而 QQ 群不走全局段。
+  //   两个块（【我写下的印象】/【这几件还记得】）此前各写一份（桥接一份 + notes 一份），
+  //   真机后果就是「群里没有【我写下的印象】」——那份只在 notes 里生成，而 QQ 群不走全局段。
   //   现在只有 notes 出生；桥接侧旧候选清单（reviewPromptBlock）已删，
   //   改成每次收尾把整段会话原文存进 reviewCueTranscript，唤醒时和提示一起摆出来。
   assert.ok(!BRIDGE.includes('function reviewPromptBlock('), '桥接不该再有「今天还可以留的」候选块');
@@ -220,7 +240,7 @@ test('接线：记忆索引只有一个出生地（notes），桥接不再自己
       }],
     }), 'utf8');
     const out = renderNotes({ memoryDir: dir, reviewConfig: { enabled: true }, scene: 'qq-group', now: Date.now() });
-    assert.equal(out.split('【我整理过的】').length - 1, 1, '整理稿块只一份');
+    assert.equal(out.split('【我写下的印象】').length - 1, 1, '会话印象块只一份');
     assert.equal(out.split('【这几件还记得】').length - 1, 1, '钩子块只一份（群里也给）');
     assert.ok(out.includes('修电脑那晚'));
     assert.ok(out.includes('他说桥接是他自己的事'));

@@ -92,7 +92,7 @@ test('散记段和整理稿段能拼在一起，顺序是「先散记后整理�
     { total: 1, anchors: { items: [{ id: 'rv-1', title: '某篇', stage: 'soon', daysLeft: 2 }], soon: 1, retired: 0 } },
   );
   const iMem = text.indexOf('在变模糊');
-  const iAnchor = text.indexOf('整理稿在退后');
+  const iAnchor = text.indexOf('印象在退后');
   assert(iMem >= 0 && iAnchor > iMem, `顺序不对（${iMem},${iAnchor}）`);
 });
 

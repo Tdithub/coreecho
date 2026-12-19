@@ -318,6 +318,8 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
     closeConversationV2, assessClosureV2, closureConfigV2, closureSuppressesWake, noteClosureReopenV2,
     // [localpatch:memory-hold] 10 分钟静默缓冲：测试直接改 memoryLastActivityAt 到过期再 flush，不真等 10 分钟。
     flushMemoryHoldV2, scheduleMemoryHoldTimerV2, memoryHoldMsV2, isReviewCuePendingV2,
+    // [localpatch:memory-choice] 会话静默后的写/不写分岔：测试直接拨状态/落定，不连真 QQ。
+    isMemoryChoicePendingV2, resolveMemoryChoiceV2, maybeResolveMemoryChoiceAtTurnEndV2,
     voiceCfg, voiceLibrary, resolveVoicePathForV2, resolveVoicePathForOperator, synthesizeVoiceText,
     voiceBudgetCheck, sendVoiceV2, sendVoiceForV2, assertOutboundAuditOk,
     setMode(value) { currentMode = value; },
