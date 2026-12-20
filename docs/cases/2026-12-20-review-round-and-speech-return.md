@@ -48,7 +48,7 @@
 
 - **12-21 00:33 重启桥接**：`POST http://127.0.0.1:3100/api/restart` 返回 200；`state/bridge.lock` = `57828`，进程 12-21 00:33:15 启动，日志 00:33:19「桥接已启动」，rev `20261220-v46`，无启动报错。`state/social-v2.json` 中旧会话缺省 `reviewRound*` 字段仍按 0/空兼容。
 - **路由守卫实测**：不带令牌 POST `/api/socialV2/review/start` → 401；带控制台令牌传不存在的 sessionId → 409 `{ok:false,error:"没有正在使用的 DSH 会话，整理轮未启动",code:"REVIEW_START_FAILED",reason:"no-session"}`，未误写整理轮状态。
-- **未完成的一步**：DSH 宿主未重载；`plugin_manager` 对 `coreecho-plus` 关/开均返回 `application:"restart-required", restartReason:"unmanaged-plugin"`（已恢复 enabled），宿主侧仍是旧插件，`review_start` 工具未加载。因此「`review_start` 出现在 QQ 会话工具列表、自动 10 分钟静默走整理轮、QQ 无整理轮消息/自动转发、`REVIEW_ROUND_BLOCKED` 拦下的文字以「【整理轮里你还想说话】」回到当前 DSH 会话」仍待宿主重载后的真实样本；v45 旧页同步/记忆卡分节也等同一次宿主重载。
+- **12-21 00:48 宿主重载后的实机核对**：`plugin.log` 00:48:23 记 `[review] 已注册 review_write / review_open / review_start`；因 DSH 端口 60701→61006，桥接自动重启，00:48:30 拉起 pid **75368**（`state/bridge.lock`），00:48:33 `DSH 已就绪（模式: reserved2）`。`POST /api/socialV2/review/start` 用当前 private 会话 `session-8ba024a4-fc12-41a0-b44c-f8223831ff55` 实测返回 **409 `REVIEW_START_FAILED / reason:"no-messages"`**（该会话 `reviewCursorAt` 之后 `recentMessages=0`、`reviewDialogue=0`，未误启动）；`state/social-v2.json` 中该会话 `reviewRound*` 仍为 0。同期 `memory-card.json` 里 `review-anchor` 记录 **25 条**，与 `review-pages.json` 的 **25 页**一致（v45 旧页同步已补上）。**仍待真实样本**：下一段有对话后的静默自动整理或她手动 `review_start`，核对 `[review-round] … 整理轮开始`、QQ 无整理轮消息与自动转发、`REVIEW_ROUND_BLOCKED` 拦下的话以「【整理轮里你还想说话】」回到当前 DSH 会话。
 - **提交**：v46 代码与文档提交 `b7467a2`（134 文件，+1120/−460），rev `20261220-v46`。
 
 ## 遗留 / 后续
