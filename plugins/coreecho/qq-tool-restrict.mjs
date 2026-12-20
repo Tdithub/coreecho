@@ -195,6 +195,7 @@ const SAFE_EXACT = new Set([
   // 真机证据：state/tool-calls.jsonl（2026-12-10T00:44 / 01:45 两次 review_write ok:false）。
   'review_write',
   'review_open',
+  'review_start',
   'memory_find',
   'read_diary',
   'write_diary',

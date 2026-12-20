@@ -267,6 +267,8 @@ const tests = [
   // [localpatch:review-wake] 锚点+候选到底进没进提示词：从 roleHint / 唤醒提示词反查，
   // 顺带锁住 loadConfig 的透传段（漏一段 = 配置写了也没用，还可能静默少一段）。
   'test-review-inject.mjs',
+  // [localpatch:review-round] v46：整理轮只进当前 DSH 会话、对 QQ 完全不可见，轮里还想说的话以文字送回。
+  'test-review-round.mjs',
   // [localpatch:pasted-structure] 2026-12-11：粘贴物（整段日记/聊天记录）入库时会被当成
   // 一条记忆，正文与标题都以日记表头开场（钩子里长出一条日记残片）。守两件事：
   // 剥结构要留下内容；注入块过期（卡比投影新）要自愈，否则「卡里干净了提示词还是旧的」。

@@ -1,2 +1,2 @@
 // [localpatch:core-shim] 实体在 core/memory-find.js，此文件只做转发。
-export * from '../core/memory-find.js?rev=20261219-v45';
+export * from '../core/memory-find.js?rev=20261220-v46';

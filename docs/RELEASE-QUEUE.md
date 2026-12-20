@@ -17,6 +17,28 @@
 
 ## 待发布
 
+## 待办 2026-12-20 · 记忆锚点整理轮：在当前会话里跑、QQ 隐身，整理时的说话只送回当前会话（rev 20261220-v46）
+
+- 来源：用户要求把「静默 10 分钟后自动整理」做成她对 QQ 不可见的整理轮，同时加一个她自己能发起的整理口子；随后又要求「把整理轮里『她还想说话』这件事，作为文字送回当前会话里——不用再往 QQ 发匿名消息」。
+- 改了什么：
+  1. `src/bridge.js`：新增整理轮状态与生命周期 `isReviewRoundActiveV2 / startReviewRoundV2 / scheduleReviewRoundRetryV2 / snapshotReviewFieldsV2 / restoreReviewFieldsV2`；`startReviewRoundV2(key, source, {sessionId})` 只复用当时的当前 DSH 会话（`isCurrentSession` 校验，不 `maybeRollSessionV2`/不 `ensureSession`），用 `api.sessions.prompt({sessionId, mode:'queue'})` 排整理提示（内容含提示 + 整段对话 cue）；`memory-idle` 自动整理改走它（`flushMemoryHoldV2` 走 `sendWakePromptV2` 的 `memory-idle` 分支也转整理轮，普通唤醒不再转发整理内容）；新增 `POST /api/socialV2/review/start`（admin-only）。
+  2. 整理轮对 QQ 隐身：轮内普通回复不自动转发（`silentAutoReply` / `silentTurns` 语义保留）；`sendToQQ / sendBurstToQQ / sendMessagesV2` 在整理轮内拒发 `REVIEW_ROUND_BLOCKED` 且不发 QQ；`turn/call` 把被拦下的发言文本（`extractReviewSendTextV2`，只取她真正想说的文字）记进 `reviewRoundBlockedSpeech`（按 sessionId）；只有真正的整理轮 `turn/end` 结束轮次（发起轮、仍排队的回合结束不算），收尾时把拦下的话与最后一句合并，经 `deliverReviewRoundSpeechV2` 仅向该轮记下的当前会话用 `formatReviewRoundSpeechPromptV2` 排一条普通文字消息（不经过任何 QQ 发送）。会话已换/取不到 session 只记日志，不向 QQ 兜底。
+  3. `reviewRoundAt / reviewRoundStartedAt / reviewRoundEndedAt / reviewRoundSource / reviewRoundSessionId` 随 `social-v2.json` 持久化（只增字段，缺省兼容）；`reviewRoundRetryTimer` 60 秒补一次 `memory-idle`；`reviewRoundBlockedSpeech` 在 `turn/start` 与 `turn/end` 清理；30 分钟 TTL 防事件丢失后一直禁言 QQ。`completeReviewWriteV2` 继续负责「写了」分岔；没写则整理轮真正结束时进普通记忆。
+  4. `plugins/coreecho-plus/host/review.js`：注册 `review_start`（空 schema，只带当前 agent sessionId），通过 `callBridge('/api/socialV2/review/start')` 发起；支持测试注入 `startRound`。`plugins/coreecho/qq-tool-restrict.mjs` 白名单加 `review_start`。
+  5. 测试：新增 `scripts/test-review-round.mjs`（7 项：review_start 只排当前会话不碰 QQ；轮内 QQ 发送被拒；拦下的话送回当前会话；换会话后旧轮不往旧会话送；参数提取；工具注入；turn/end 合并收尾文字）；`scripts/audit-bridge-harness.mjs` 暴露新函数/状态；`scripts/test-audit.mjs` 登记新脚本；`scripts/test-session-rollover.mjs` 跟进 admin-only 路径静态断言。
+- 测试：定向 `node --test scripts/test-review-round.mjs` → **7/7 pass**；review 相关（anchor/store/schema/inject/line/toolbox/qq-tool-restrict）全过；`test-core-wiring` / `test-core-rev-sync` / `test-closure-wiring` / `test-memory-route-wiring` 过；`npm run test:regressions` → **16 PASS**；`node scripts/test-audit.mjs` → **216/216 scripts passed，exit 0**（最终复跑见实机补记）；`test-session-rollover` → **174 项通过**。
+- 实机：未重启/未验证，见实机补记（重启桥接 + DSH 宿主后核对 `review_start` 工具、自动整理日志 `[review-round] … 整理轮开始`、QQ 无整理轮消息、被拦下文字回到当前 DSH 会话）。
+- case：`docs/cases/2026-12-20-review-round-and-speech-return.md`（新）；`docs/cases/README.md` 顶部新增一行；看板 §一 #12 行 / 一句话 / §六 12-20 补记；`docs/HANDOFF.md`、`docs/guides/SESSION-HANDOFF-PROMPT.md` 同步。
+- 交接块：
+  - 改了哪些文件：`src/bridge.js`、`plugins/coreecho-plus/host/review.js`、`plugins/coreecho/qq-tool-restrict.mjs`、`scripts/test-review-round.mjs`（新）、`scripts/audit-bridge-harness.mjs`、`scripts/test-audit.mjs`、`scripts/test-session-rollover.mjs`；文档 `docs/cases/2026-12-20-review-round-and-speech-return.md`（新）、`docs/cases/README.md`、`docs/RELEASE-QUEUE.md`、`docs/HANDOFF.md`、`docs/guides/SESSION-HANDOFF-PROMPT.md`、`docs/cases/2026-12-12-acceptance-board.md`。
+  - 测过什么、结果如何：见上「测试」；全量 **216/216 exit 0**、regressions 16 PASS。
+  - 建议 patch 还是 minor：**minor**（新增 `review_start` 工具、整理轮生命周期与 QQ 隐身拦截、拦下文字送回当前会话；接口/状态字段只增，旧状态缺字段按 0/空处理；不删数据、不动权重/配置/密钥）。
+  - case 文档路径：`docs/cases/2026-12-20-review-round-and-speech-return.md`。
+  - 改动层级：实现层（桥接整理轮/发送拦截/文字回送/路由 + 插件工具 + 白名单）+ 测试 + 文档；`social-v2.json` 会话对象新增 `reviewRoundAt / reviewRoundStartedAt / reviewRoundEndedAt / reviewRoundSource / reviewRoundSessionId`（只增）。
+  - 完整逻辑与爆炸半径：见 case「完整逻辑」——`memory-idle` 或 `review_start` → `startReviewRoundV2` 只向当前 DSH 会话排队，不建/不换会话；轮内 QQ 发送工具全拒，排除轮内普通回复自动转发；被拦下的文字和收尾最后的话回到当前会话；结束才落定记忆分岔。只影响 QQ 桥接整理轮与 DSH 工具面，不动普通聊天发送路径、QQ 会话创建/换会话逻辑、权重/分层算法、配置和密钥。
+  - 失败路径：没有当前会话/已换会话 → `REVIEW_START_FAILED` / `no-session` 或只记日志不送旧会话；正在整理 → `review-busy`；整理轮内 QQ 发送 → `REVIEW_ROUND_BLOCKED` 且文字进当前会话；`memory-idle` 排队失败 → 60 秒 `reviewRoundRetryTimer` 补；30 分钟 TTL 防事件丢失后一直禁言；`review_start` 重复排队只回队列状态不双发；`review_write` 成功/不写由既有分岔逻辑处理。
+  - 还有什么没验证：① 重启桥接、DSH 宿主后 `review_start` 是否出现在工具列表且能排进当前会话；② 真实静默自动整理是否走 `[review-round]` 且 QQ 上无消息/无自动转发；③ 整理轮里她试发 QQ 被 `REVIEW_ROUND_BLOCKED` 拦下后，文字是否按预期以「【整理轮里你还想说话】」出现在当前 DSH 会话；④ 换会话/会话退役后的旧轮不送往旧会话、30 分钟 TTL 与 60 秒重试只在单测/代码核过。
+
 ## 待办 2026-12-19 · 记忆锚点进短时记忆，正文和原文仍留在锚点页（rev 20261219-v45）
 
 - 来源：用户 m05137 定名——`感时(staging)` → **短时记忆**、10 分钟静默缓冲层 → **感时记忆**、原「会话印象」→ **记忆锚点**；m05147 确认：「记忆锚点 可以」「锚点进短时记忆 不错，但是原文还有正文按照原来的设计存储在另一个地方」。v44 的锚点只有 `review-pages.json` 一套独立冷热页面，只有标题行由 `composeAnchorLines` 单独注入【我写下的印象】，不参与记忆卡权重/衰减/阶段。

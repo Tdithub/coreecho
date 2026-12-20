@@ -12,10 +12,11 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { runTool } from '../../../src/agent-toolbox.js?rev=20261219-v45';
-import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261219-v45';
-import { createReviewStore } from '../../../src/bridge/review-store.js?rev=20261219-v45';
-import { reviewAnchor } from '../../../core/index.js?rev=20261219-v45';
+import { runTool } from '../../../src/agent-toolbox.js?rev=20261220-v46';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261220-v46';
+import { createReviewStore } from '../../../src/bridge/review-store.js?rev=20261220-v46';
+import { reviewAnchor } from '../../../core/index.js?rev=20261220-v46';
+import { callBridge } from '../../coreecho/lib/bridge.js?rev=20261220-v46';
 
 const WRITE_DESCRIPTION =
   '写一段记忆锚点：把刚才那段对话里你真正留下的理解，写成一篇你自己的叙述。'
@@ -49,6 +50,17 @@ const READ_PARAMETERS = {
   },
 };
 
+const START_DESCRIPTION =
+  '自己发起一轮记忆锚点整理：不用等对话收尾或静默到点，你现在心里想把这段留下，就用它。'
+  + '整理会在你现在这个 DSH 会话里进行，写下的东西进记忆锚点；这一轮对 QQ 完全不可见——'
+  + '轮内不要调用任何 QQ 发送/语音/表情/拍一拍工具，也没有人会看到。';
+
+const START_PARAMETERS = {
+  type: 'object',
+  properties: {},
+  additionalProperties: false,
+};
+
 function reviewDir() {
   try {
     return String(activeMemoryPaths().dir ?? '');
@@ -67,11 +79,11 @@ function render(_args, value) {
  * @param {object} opts { enabled: boolean, log: (msg) => void, dir?: string }
  * @returns {() => void} 同步 disposer
  */
-export function registerReview(ctx, { enabled, log, dir: dirOverride } = {}) {
+export function registerReview(ctx, { enabled, log, dir: dirOverride, startRound } = {}) {
   if (enabled !== true) return () => {};
   const tools = ctx?.get?.('tools');
   if (!tools) {
-    log?.('[review] 未找到 tools 服务，记忆锚点两支笔未注册');
+    log?.('[review] 未找到 tools 服务，记忆锚点工具未注册');
     return () => {};
   }
 
@@ -142,7 +154,32 @@ export function registerReview(ctx, { enabled, log, dir: dirOverride } = {}) {
     },
   });
 
-  log?.('[review] 已注册 review_write / review_open（她自己的记忆锚点本子）');
+  register({
+    name: 'review_start',
+    description: START_DESCRIPTION,
+    parameters: START_PARAMETERS,
+    output: { schema: {}, render },
+    async execute(_args, context) {
+      const sessionId = String(context?.agent?.id ?? '').trim();
+      if (!sessionId) {
+        throw Object.assign(new Error('整理轮需要当前 DSH 会话'), { code: 'REVIEW_START_FAILED' });
+      }
+      if (typeof startRound === 'function') return startRound(sessionId);
+      const res = await callBridge('/api/socialV2/review/start', {
+        method: 'POST',
+        body: { sessionId },
+      });
+      if (!res?.ok || res?.data?.ok === false) {
+        throw Object.assign(
+          new Error(res?.data?.error || res?.error || '整理轮发起失败，请确认桥接和当前会话都还在'),
+          { code: 'REVIEW_START_FAILED', status: res?.status },
+        );
+      }
+      return res.data ?? {};
+    },
+  });
+
+  log?.('[review] 已注册 review_write / review_open / review_start（她自己的记忆锚点本子）');
   return () => {
     for (const dispose of disposers) {
       try { dispose(); } catch { /* 忽略 */ }

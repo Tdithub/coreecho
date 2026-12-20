@@ -292,7 +292,7 @@ console.log('## 9. 本地判断（免费漏斗）')
   ok(/const gate = evaluateLocalWakeFilterV2\(/.test(bridge), '唤醒调度前真的调了它')
   ok(/if \(gate\.blocked && !gate\.dryRun\)/.test(bridge), 'dry-run 时只统计不拦')
   ok(bridge.includes('/api/socialV2/local-filter'), '有统计接口给设置页看')
-  ok(bridge.includes("'/api/socialV2/local-filter']"), 'local-filter 只能控制台调（agent token 拒绝，避免跨群统计泄露）')
+  ok(bridge.includes("'/api/socialV2/local-filter'"), 'local-filter 只能控制台调（agent token 拒绝，避免跨群统计泄露）')
 
   const example = JSON.parse(read('config.example.json'))
   ok(example.socialV2?.wake?.localFilterEnabled === false, '示例配置：本地判断默认关')

@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   buildBillingReport, renderCharacterBill, renderConversationBill, renderIndex,
-} from '../lib/billing-report.js?rev=20261219-v45';
+} from '../lib/billing-report.js?rev=20261220-v46';
 
 function readText(file) {
   try { return fs.readFileSync(file, 'utf8'); } catch { return ''; }

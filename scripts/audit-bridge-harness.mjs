@@ -280,7 +280,7 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
   source = source.replace('  bot.onPrivateMessage(async (event) => {', `
   return {
     ensureSession, ensureSlangLearnerSession, resolvePresetName, deliverPrompt, drainPromptQueue,
-    sendToQQ, sendStickerV2, handleIncoming, startConsoleServer, cfg, state, api, promptQueues,
+    sendToQQ, sendMessagesV2, lastSendSucceeded, sendStickerV2, handleIncoming, startConsoleServer, cfg, state, api, promptQueues,
     getSocialV2State, appendSocialV2Message, recordSentMessagesV2,
     ensureGroupMeta, ensureFishGroupName, groupNameForMemory, rememberGroupName, warmGroupNames,
     fishChatWindows, evaluateConversationFishGuard, fishGuardSendBlock, recordFishWindow,
@@ -321,6 +321,9 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
     // [localpatch:memory-choice] 会话静默后的写/不写分岔：测试直接拨状态/落定，不连真 QQ。
     isMemoryChoicePendingV2, resolveMemoryChoiceV2, maybeResolveMemoryChoiceAtTurnEndV2,
     completeReviewWriteV2, attachReviewSourceV2, parseReviewWriteArgs, reviewWriteCallArgs,
+    // [localpatch:review-round] v46：测试直接验证整理轮发起/结束、发言提取与送回，不依赖真 WebSocket。
+    startReviewRoundV2, isReviewRoundActiveV2, extractReviewSendTextV2, isReviewSpeechToolNameV2,
+    formatReviewRoundSpeechPromptV2, deliverReviewRoundSpeechV2, reviewRoundBlockedSpeech,
     voiceCfg, voiceLibrary, resolveVoicePathForV2, resolveVoicePathForOperator, synthesizeVoiceText,
     voiceBudgetCheck, sendVoiceV2, sendVoiceForV2, assertOutboundAuditOk,
     setMode(value) { currentMode = value; },
