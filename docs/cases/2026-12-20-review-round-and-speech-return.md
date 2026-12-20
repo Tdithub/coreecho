@@ -41,12 +41,15 @@
 ## 验证
 
 - 定向测试：`node --test scripts/test-review-round.mjs` → **7/7 pass**；review 相关（anchor / store / schema / inject / line / toolbox / qq-tool-restrict）全过；`test-core-wiring` / `test-core-rev-sync` / `test-closure-wiring` / `test-memory-route-wiring` 通过；`npm run test:regressions` → **16 PASS**。
-- 全量：`node scripts/test-audit.mjs` 曾因 `test-session-rollover` 的字符串断言误报（新 admin-only 路径），已修；修复后单跑 `test-session-rollover` → **174 项通过**。最终全量见实机补记。
+- 全量：`node scripts/test-audit.mjs` 曾因 `test-session-rollover` 的字符串断言误报（新 admin-only 路径），已修；修复后单跑 `test-session-rollover` → **174 项通过**；最终 `node scripts/test-audit.mjs` → **216/216 scripts passed，exit 0**（12-21 00:31），`node scripts/test-core-rev-sync.mjs` 过（rev `20261220-v46`）。
 - 失败路径：没有当前会话 -> `REVIEW_START_FAILED`；正在整理 -> `review-busy`；整理轮内 QQ 发送 -> `REVIEW_ROUND_BLOCKED` 且文字进 current session；换会话后旧轮 -> 不向旧会话补送；`memory-idle` 排不进 -> 由 `reviewRoundRetryTimer` 补；`review_start` 重复排队只回队列状态，不双发。
 
 ## 实机补记
 
-- 文档、全量测试与运行时重启/验证补记见本节后续更新。
+- **12-21 00:33 重启桥接**：`POST http://127.0.0.1:3100/api/restart` 返回 200；`state/bridge.lock` = `57828`，进程 12-21 00:33:15 启动，日志 00:33:19「桥接已启动」，rev `20261220-v46`，无启动报错。`state/social-v2.json` 中旧会话缺省 `reviewRound*` 字段仍按 0/空兼容。
+- **路由守卫实测**：不带令牌 POST `/api/socialV2/review/start` → 401；带控制台令牌传不存在的 sessionId → 409 `{ok:false,error:"没有正在使用的 DSH 会话，整理轮未启动",code:"REVIEW_START_FAILED",reason:"no-session"}`，未误写整理轮状态。
+- **未完成的一步**：DSH 宿主未重载；`plugin_manager` 对 `coreecho-plus` 关/开均返回 `application:"restart-required", restartReason:"unmanaged-plugin"`（已恢复 enabled），宿主侧仍是旧插件，`review_start` 工具未加载。因此「`review_start` 出现在 QQ 会话工具列表、自动 10 分钟静默走整理轮、QQ 无整理轮消息/自动转发、`REVIEW_ROUND_BLOCKED` 拦下的文字以「【整理轮里你还想说话】」回到当前 DSH 会话」仍待宿主重载后的真实样本；v45 旧页同步/记忆卡分节也等同一次宿主重载。
+- **提交**：v46 代码与文档提交 `b7467a2`（134 文件，+1120/−460），rev `20261220-v46`。
 
 ## 遗留 / 后续
 

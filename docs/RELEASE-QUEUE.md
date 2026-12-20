@@ -17,7 +17,7 @@
 
 ## 待发布
 
-## 待办 2026-12-20 · 记忆锚点整理轮：在当前会话里跑、QQ 隐身，整理时的说话只送回当前会话（rev 20261220-v46）
+## 待办 2026-12-20 · 记忆锚点整理轮：在当前会话里跑、QQ 隐身，整理时的说话只送回当前会话（rev 20261220-v46，覆盖提交 `b7467a2`）
 
 - 来源：用户要求把「静默 10 分钟后自动整理」做成她对 QQ 不可见的整理轮，同时加一个她自己能发起的整理口子；随后又要求「把整理轮里『她还想说话』这件事，作为文字送回当前会话里——不用再往 QQ 发匿名消息」。
 - 改了什么：
@@ -26,9 +26,9 @@
   3. `reviewRoundAt / reviewRoundStartedAt / reviewRoundEndedAt / reviewRoundSource / reviewRoundSessionId` 随 `social-v2.json` 持久化（只增字段，缺省兼容）；`reviewRoundRetryTimer` 60 秒补一次 `memory-idle`；`reviewRoundBlockedSpeech` 在 `turn/start` 与 `turn/end` 清理；30 分钟 TTL 防事件丢失后一直禁言 QQ。`completeReviewWriteV2` 继续负责「写了」分岔；没写则整理轮真正结束时进普通记忆。
   4. `plugins/coreecho-plus/host/review.js`：注册 `review_start`（空 schema，只带当前 agent sessionId），通过 `callBridge('/api/socialV2/review/start')` 发起；支持测试注入 `startRound`。`plugins/coreecho/qq-tool-restrict.mjs` 白名单加 `review_start`。
   5. 测试：新增 `scripts/test-review-round.mjs`（7 项：review_start 只排当前会话不碰 QQ；轮内 QQ 发送被拒；拦下的话送回当前会话；换会话后旧轮不往旧会话送；参数提取；工具注入；turn/end 合并收尾文字）；`scripts/audit-bridge-harness.mjs` 暴露新函数/状态；`scripts/test-audit.mjs` 登记新脚本；`scripts/test-session-rollover.mjs` 跟进 admin-only 路径静态断言。
-- 测试：定向 `node --test scripts/test-review-round.mjs` → **7/7 pass**；review 相关（anchor/store/schema/inject/line/toolbox/qq-tool-restrict）全过；`test-core-wiring` / `test-core-rev-sync` / `test-closure-wiring` / `test-memory-route-wiring` 过；`npm run test:regressions` → **16 PASS**；`node scripts/test-audit.mjs` → **216/216 scripts passed，exit 0**（最终复跑见实机补记）；`test-session-rollover` → **174 项通过**。
-- 实机：未重启/未验证，见实机补记（重启桥接 + DSH 宿主后核对 `review_start` 工具、自动整理日志 `[review-round] … 整理轮开始`、QQ 无整理轮消息、被拦下文字回到当前 DSH 会话）。
-- case：`docs/cases/2026-12-20-review-round-and-speech-return.md`（新）；`docs/cases/README.md` 顶部新增一行；看板 §一 #12 行 / 一句话 / §六 12-20 补记；`docs/HANDOFF.md`、`docs/guides/SESSION-HANDOFF-PROMPT.md` 同步。
+- 测试：定向 `node --test scripts/test-review-round.mjs` → **7/7 pass**；review 相关（anchor/store/schema/inject/line/toolbox/qq-tool-restrict）全过；`test-core-wiring` / `test-core-rev-sync` / `test-closure-wiring` / `test-memory-route-wiring` 过；`npm run test:regressions` → **16 PASS**；`node scripts/test-audit.mjs` → **216/216 scripts passed，exit 0**（12-21 00:31 复跑）；`test-session-rollover` → **174 项通过**。
+- 实机：桥接 12-21 00:33:15 控制台重启 pid `57828`，00:33:19 拉起，rev `20261220-v46`，无启动报错；`POST /api/socialV2/review/start` 无令牌 401，持令牌传不存在 sessionId 返回 409 `REVIEW_START_FAILED / no-session`。**DSH 宿主未重载**（`plugin_manager` 关/开 coreecho-plus 返回 `restart-required`，已恢复 enabled），宿主侧 `review_start` 工具与本轮真实自动/手动整理样本仍待在宿主重载后核对：`review_start` 工具加载、自动整理日志 `[review-round] … 整理轮开始`、QQ 无整理轮消息与自动转发、被拦下文字回到当前 DSH 会话。
+- case：`docs/cases/2026-12-20-review-round-and-speech-return.md`（新）；`docs/cases/README.md` 顶部新增一行；看板 §一 #12 行 / 一句话 / §六 12-21 补记；`docs/HANDOFF.md`、`docs/guides/SESSION-HANDOFF-PROMPT.md` 同步。
 - 交接块：
   - 改了哪些文件：`src/bridge.js`、`plugins/coreecho-plus/host/review.js`、`plugins/coreecho/qq-tool-restrict.mjs`、`scripts/test-review-round.mjs`（新）、`scripts/audit-bridge-harness.mjs`、`scripts/test-audit.mjs`、`scripts/test-session-rollover.mjs`；文档 `docs/cases/2026-12-20-review-round-and-speech-return.md`（新）、`docs/cases/README.md`、`docs/RELEASE-QUEUE.md`、`docs/HANDOFF.md`、`docs/guides/SESSION-HANDOFF-PROMPT.md`、`docs/cases/2026-12-12-acceptance-board.md`。
   - 测过什么、结果如何：见上「测试」；全量 **216/216 exit 0**、regressions 16 PASS。

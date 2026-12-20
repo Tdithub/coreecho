@@ -12,7 +12,7 @@
 
 | 项 | 现状 |
 | --- | --- |
-| 仓库 | `C:\Users\Muxi\coreecho`，分支 `main`；v46 改动待本次提交，前置 `a4a200b`（以 `git log -1` 为准）。main 直推，开工先 `git fetch && git rebase origin/main` |
+| 仓库 | `C:\Users\Muxi\coreecho`，分支 `main`，v46 提交 **`b7467a2`**（rev `20261220-v46`，134 文件）；文档补记随后提交，以 `git log -1` 为准。main 直推，开工先 `git fetch && git rebase origin/main` |
 | 运行态 | 桥接 12-21 00:33:15 控制台重启、00:33:19 拉起（`state/bridge.lock` = `57828`，控制台 `127.0.0.1:3100`，rev `20261220-v46`）；`POST /api/socialV2/review/start` 已实测：无当前会话返回 `409 REVIEW_START_FAILED / reason:no-session`，未授权 401。**DSH 宿主未重载，宿主侧插件仍是旧版，`review_start` 工具尚未加载**（`plugin_manager` 关/开 coreecho-plus 返回 `restart-required`，状态已恢复 enabled） |
 | 代码版本 | rev **`20261220-v46`**（新增 `review_start` 工具；10 分钟静默自动整理与手动整理都走 `startReviewRoundV2`，只向当时当前 DSH 会话 `sessions.prompt(mode:'queue')` 排整理轮，不换/不新建会话；轮内 QQ 发送工具全拒 `REVIEW_ROUND_BLOCKED`、普通回复不自动转发；拦下的话和回合最后的话在整理轮 `turn/end` 后只作为文字送回当前会话；30 分钟 TTL、60 秒 `memory-idle` 排队重试、状态随 `social-v2.json` 持久化。v45 记忆锚点进短时记忆、v44 原文留页下、v43 写/不写分岔、v42 排序、v41 静默缓冲仍在） |
 | 配置 | 认知块**已开**：unified `memoryCard.cognition` = `{enabled:true, shadow:false}`；`memoryHoldMs` 未写，走默认 10 分钟；`review.enabled=true`。桥接读仓库根 `config.json`（`consoleToken` 在里面） |
