@@ -262,6 +262,16 @@ fs.writeFileSync(path.join(profileDir, 'cordis.patch.yml'), PATCH, 'utf8');
 check('findProfileDir 找到带 cordis.patch.yml 的 profile', () => {
   assert.equal(findProfileDir({ dshHome: home }), profileDir);
 });
+check('同目录有壳 profile（无 providers）时仍挑带 providers 的那个', () => {
+  // 2026-12-21 线上：profiles 下同时有 acp/tui（217B 壳）与 desktop（真 providers），
+  // 桥接没带 DSH_PROFILE，自动挑都是按目录名先撞到 acp，providers 为空，看图全挂。
+  const shell = path.join(home, 'profiles', 'aaa-shell');
+  fs.mkdirSync(shell, { recursive: true });
+  fs.writeFileSync(path.join(shell, 'cordis.patch.yml'), '- id: x\n', 'utf8');
+  assert.equal(findProfileDir({ dshHome: home }), profileDir);
+  // 显式指定壳 profile 时仍尊重指定（不偷换）
+  assert.equal(findProfileDir({ dshHome: home, profile: 'aaa-shell' }), shell);
+});
 check('profile 参数优先', () => {
   const other = path.join(home, 'profiles', 'other');
   fs.mkdirSync(other, { recursive: true });

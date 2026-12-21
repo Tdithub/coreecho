@@ -159,20 +159,32 @@ export function mergeProviders(...lists) {
   return [...byId.values()];
 }
 
-/** 找 profile 目录：优先 DSH_PROFILE 指定的，否则挑第一个带 cordis.patch.yml 的。 */
+/**
+ * 找 profile 目录：profile 参数 > DSH_PROFILE > 自动挑。
+ * 自动挑时优先选确实声明了 providers 的 profile：~/.dsh/profiles 下常同时有 acp/tui
+ * 这类只有最小 patch 的壳 profile，按目录名先撞上的往往是壳，读不到任何 provider。
+ * 2026-12-21 的事故：桥接进程没带 DSH_PROFILE 时选到了 acp，providers 为空，
+ * 看图退回旧常量 dashscope，而它的 DASHSCOPE_API_KEY 已过期 → 每张图都 HTTP 401。
+ * 一个 profile 都没有（或指定/兜底的目录都没有 cordis.patch.yml）时返回空串。
+ */
 export function findProfileDir({ dshHome, profile = '' } = {}) {
   const root = path.join(String(dshHome || ''), 'profiles');
   let names = [];
   try {
-    names = fs.readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
+    names = fs.readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort();
   } catch { return ''; }
+  const patchOf = (name) => path.join(root, name, 'cordis.patch.yml');
+  const hasPatch = (name) => { try { return fs.existsSync(patchOf(name)); } catch { return false; } };
   const wanted = String(profile || process.env.DSH_PROFILE || '').trim();
-  const ordered = wanted ? [wanted, ...names.filter((n) => n !== wanted)] : names;
-  for (const name of ordered) {
-    const dir = path.join(root, name);
-    try { if (fs.existsSync(path.join(dir, 'cordis.patch.yml'))) return dir; } catch {}
+  if (wanted && hasPatch(wanted)) return path.join(root, wanted);
+  const candidates = names.filter(hasPatch);
+  if (!candidates.length) return '';
+  for (const name of candidates) {
+    try {
+      if (parseProviderConfig(fs.readFileSync(patchOf(name), 'utf8')).length > 0) return path.join(root, name);
+    } catch {}
   }
-  return '';
+  return path.join(root, candidates[0]);
 }
 
 function readJsonFile(file) {
