@@ -17,6 +17,23 @@
 
 ## 待发布
 
+## 待办 2026-12-21 · 桥接日志保留 20000 行：不再 2 小时轮掉快照要看的行（patch，未 bump rev，rev 仍 `20261221-v47`）
+
+- 来源：HANDOFF §2.3 / §2.1 记的观察缺口——`state/bridge.log` 约 2000 行（约 2 小时）就轮转到 `.1`，每日快照窗口里的 `[cognition]` / `[prompt]` / `[stage]` 等行常被轮掉，复核不了。
+- 改了什么：`src/bridge.js` 的 `appendBridgeLog = createCappedLogger(BRIDGE_LOG, 20000)`（原 2000），加 `[localpatch:log-retention]` 注释。仍是内存行数计数 + O(1) 追加，文件上限约 2MB。
+- 测试：`node scripts/test-audit.mjs` → **216/216 scripts passed，exit 0**；`npm run test:regressions` → **19 PASS**。
+- 实机：18:10:53 `POST /api/restart` 后新桥接 pid **`73020`** 启动、18:10:54 DSH 就绪（reserved2），`state/bridge.lock` = 73020，启动日志正常；当前日志 1080 行。
+- case：无独立 case（单行观察参数调整，不改接口/行为，有全量测试与重启验证）；`docs/HANDOFF.md` 已同步。
+- 交接块：
+  - 改了哪些文件：`src/bridge.js`；文档 `docs/RELEASE-QUEUE.md`、`docs/HANDOFF.md`。
+  - 测过什么、结果如何：`test-audit` **216/216 exit 0**、`regressions` **19 PASS**。
+  - 建议 patch 还是 minor：**patch**（只改日志保留行数）。
+  - case 文档路径：无（见上）。
+  - 改动层级：观察/运维参数，无新配置、无状态字段、无接口变化。
+  - 完整逻辑与爆炸半径：只影响 `state/bridge.log` 何时轮转；更大上限 = 更多历史可见、磁盘多约 1.8MB；不碰消息/记忆/发送逻辑。
+  - 失败路径：磁盘满时 append 失败被 catch 忽略（与旧行为一致）；下次轮转到 `.1` 覆盖旧备份。
+  - 还有什么没验证：等日志超过 20000 行才能直接看到轮转（逻辑未改，只改阈值）；单测未断言常量。
+
 ## 待办 2026-12-21 · 看图全挂：自动挑 DSH profile 优先带 providers 的，别选中 acp 空壳（patch，未 bump rev，rev 仍 `20261221-v47`）
 
 - 来源：12-21 下午用户发现「小回音看图全挂」。`bridge.log` 每张入站图片都是 `[media] 看图跳过(dashscope)：供应商冷却中…`、`入站图片转文字为空`（最后一条 18:00:12）。
