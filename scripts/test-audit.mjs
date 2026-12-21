@@ -10,6 +10,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 // 既不算 passed 也不算 failed —— 但**必须在总行里报出来**，否则又会回到「静默通过」。
 const SKIP_EXIT = 77;
 const tests = [
+  'test-person-view-m0-v041.mjs', // 人物认知 M0.4.1：仅固定样例与参考回放
   'test-audit-bridge.mjs', 'test-audit-protocol.mjs', 'test-audit-protocol-helpers.mjs',
   'test-audit-security.mjs', 'test-audit-security-mcp.mjs',
   'test-audit-setup.mjs', 'test-audit-setup-guards.mjs',
