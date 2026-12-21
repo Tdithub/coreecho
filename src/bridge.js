@@ -2319,7 +2319,9 @@ function localClock(atMs = Date.now()) {
   return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
 
-const appendBridgeLog = createCappedLogger(BRIDGE_LOG, 2000);
+// [localpatch:log-retention] 2000 行约 2 小时就轮转，快照窗口里的 [cognition]/[prompt]/[stage] 常被轮掉；
+// 提到 20000 行（约 2MB）够留一整天（单次写入仍是 O(1) 追加，不影响每条日志的耗时）。
+const appendBridgeLog = createCappedLogger(BRIDGE_LOG, 20000);
 
 function log(...args) {
   let line;
