@@ -6118,3 +6118,15 @@ src/bridge/cognition-line.js:38   渲染时 `${who}：${body}`，旧形状（无
 
 **注意**：别再「复用」`readReviewPagesForDigest`——它按 USERPROFILE 解析角色根，给测试/子进程用；
 `armReviewCueV2` 走 `activeMemoryPaths().dir`（当前角色），口径不同。
+
+## #193 「8 条过几天再问你」不是她说的：挂起清单的回话闸门缺失（2026-12-21）
+
+**现象**：12-20 晚土豆引用她一句「8 条过几天再问你。都有啥」，她翻遍会话/`social-v2.json`/记忆只找到自己那半句，12-21 下午还在问「那 8 条是啥」。查 `bridge.log` 23:14:26 有 `[stage-pending] 表态落地：keep=0 letGo=0 postpone=8 …`：她在聊天里说「再看看」，桥接把它当成了对挂起清单的表态，替她顺延 8 条并把「8 条过几天再问你」拼进回复（走 `sendToQQ` 直发，不进她的会话/`recentMessages`，所以翻不到）。
+
+**根因**：`stage-pending.handleReply()` 只看 `state.items.length > 0` 就 `classifyReply`；`state.askedAt` 只在 `maybeAsk()` 真的攒批发问时写，3e（12-15）后桥接不再攒批问主人，`askedAt` 恒 0。于是主人私聊里任何「再看看」「都留着吧」「1 留着 2 放了吧」都会被误判：吞消息、替她调 `applyAction`、回「N 条过几天再问你」。
+
+**判据**：日志里出现 `[stage-pending] 表态落地` 但你/t她根本没在回答清单；或主人消息被 `handled` 却没进她的回合；先看 `askedAt` 是否为 0。测试盲区：`test-stage-pending.mjs` 的 `t()` 原来不 `await` 异步用例，互相抢 state 文件假绿；`askedAt=0` 的生产态从未被测。
+
+**修法**：`handleReply` 开头 `const askedAt = Number(state.askedAt) || 0; if (!(askedAt > 0 && now() - askedAt < reAskAfterMs)) return { handled: false, reason: 'no-open-ask' };`；`maybeAsk` 空列表原因按 `state.items.length` 报 `deferred`/`nothing-pending`；`t()` 改 async-aware；补 `askedAt=0`、超 24h、25h 重问、`deferred` 用例（39 passed）。全量 `test-audit` 216/216 exit 0。只改 `src/bridge/stage-pending.js`、`src/bridge.js` 注释与测试，不 bump rev；桥接 16:45 重启加载。
+
+**注意**：自动回执「N 条过几天再问你」仍不入她的会话/`recentMessages`；真实问询后她答「再看看」仍会拼这句（本次只堵误触发，回执落账未动）。

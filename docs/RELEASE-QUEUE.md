@@ -17,6 +17,26 @@
 
 ## 待发布
 
+## 待办 2026-12-21 · 挂起清单回话闸门：没问过主人不认「再看看」、不替她回「N 条过几天再问你」（rev 20261221-v46，未 bump rev）
+
+- 来源：用户 12-21 16:29「修」。12-20 晚土豆引用她一句「8 条过几天再问你。都有啥」，她翻遍会话/`social-v2.json`/记忆只找到自己那半句，12-21 下午还在问那 8 条是什么。根因：`src/bridge/stage-pending.js` 的 `handleReply` 只看清单有没有条目、不看有没有开着的问（`askedAt` 在 3e 后恒为 0），把主人聊天里一句「再看看」当成对挂起清单的表态，替她顺延 8 条并把「8 条过几天再问你」拼进回复；这句回执走 `sendToQQ` 直发，不入她的会话/`recentMessages`，所以翻不到。同类的「都留着吧」「1 留着 2 放了吧」还会吞消息、替她 keep / let-go。
+- 改了什么：
+  1. `src/bridge/stage-pending.js`：`handleReply` 开头加回话闸门——`const askedAt = Number(state.askedAt) || 0; if (!(askedAt > 0 && now() - askedAt < reAskAfterMs)) return { handled: false, reason: 'no-open-ask' };`（只有 `maybeAsk` 真的攒批发问过、且还在 24h 等答案窗口内才认表态）；`maybeAsk` 空列表原因按 `state.items.length` 报 `deferred` / `nothing-pending`（原按 `liveItems.length`，全顺延时误报后者）。
+  2. `src/bridge.js`：`handleReply` 调用点上方补 `[localpatch:stage-reply-gate]` 注释。
+  3. `scripts/test-stage-pending.mjs`：`t()` 改 async-aware（原不 `await` 异步用例，互抢同一 state 文件假绿）；原「人工回话」用例补 `maybeAsk()` 前置，「答完清账」按实际语义断言；新增 `askedAt=0`（真实 3e 态，四种随口话全 `handled:false`、`applyAction`/`sendToQQ` 0 次）、超 24h 不认、25h 后重问与 24h 窗口、`deferred` 用例。
+- 测试：`node --test scripts/test-stage-pending.mjs` → **39 passed, 0 failed**；`node scripts/test-audit.mjs` → **216/216 scripts passed，exit 0**（16:42 后台落 `state/_audit_check.log`，`AUDIT_EXIT=0`）；只改 `src/bridge/` 与测试，不 bump rev。
+- 实机：16:45:37 `POST /api/restart` 重启桥接（旧 pid `72552` 退出），16:46:50 宿主 `autoStartBridge` 拉起新 pid **`8720`**（`state/bridge.lock`），16:46:52 `DSH 已就绪（reserved2）`，无启动报错；新 `stage-pending` 已加载。误触发路径不再出现；真实 QQ 回归样本（主人说「再看看」不被吞）待下一轮 `maybeAsk` 问句出现时复核。
+- case：`docs/cases/2026-12-21-stage-pending-reply-gate.md`（新）；`docs/cases/README.md` 顶部新增一行；`docs/PITFALLS.md` #193；`docs/HANDOFF.md` 同步。
+- 交接块：
+  - 改了哪些文件：`src/bridge/stage-pending.js`、`src/bridge.js`、`scripts/test-stage-pending.mjs`；文档 `docs/cases/2026-12-21-stage-pending-reply-gate.md`（新）、`docs/cases/README.md`、`docs/PITFALLS.md`、`docs/RELEASE-QUEUE.md`、`docs/HANDOFF.md`。
+  - 测过什么、结果如何：`test-stage-pending` **39 passed**；全量 `test-audit` **216/216 exit 0**。
+  - 建议 patch 还是 minor：**patch**（修误触发，不改接口/状态字段/配置/权重；`handleReply` 返回对象在 `handled:false` 时新增可选 `reason:'no-open-ask'`，旧调用方只读 `handled` 不受影响）。
+  - case 文档路径：`docs/cases/2026-12-21-stage-pending-reply-gate.md`。
+  - 改动层级：实现层（桥接 `stage-pending` 回话闸门 + 顺延原因口径）+ 测试 + 文档；无配置键、无数据迁移、无新状态字段。
+  - 完整逻辑与爆炸半径：见 case「完整逻辑」——`askedAt` 是「桥接正在等主人回答」的唯一凭据，`maybeAsk` 写入它才等价于开着一个问；没有开着的问时 `handleReply` 立即返回 `handled:false`，主人消息完全照旧往下走；有开着的问且 24h 内，回答行为与原先一致。只影响 `stage-pending` 的主人回话分支，不碰清单摆给她自己的 `promptBlock`/`markShown`、不碰 `applyAction` 真实调用、不碰记忆卡/配置/密钥；回滚为两处小改。
+  - 失败路径：没问过/超 24h → `handled:false, reason:'no-open-ask'`（不吞消息、不动清单、不调 `applyAction`/`sendToQQ`）；`maybeAsk` 全顺延 → `deferred`。
+  - 还有什么没验证：真实 QQ 里「主人说再看看」的回归样本（逻辑路径由单测覆盖）；自动回执「N 条过几天再问你」仍走 `sendToQQ`、不入她的会话/`recentMessages`——真实问询后她答「再看看」仍会拼这句，回执落账未动（不在本次范围）。
+
 ## 待办 2026-12-20 · 记忆锚点整理轮：在当前会话里跑、QQ 隐身，整理时的说话只送回当前会话（rev 20261221-v46，基础提交 `b7467a2`；12-21 补排队发起轮被拦文字丢失修复）
 
 - 来源：用户要求把「静默 10 分钟后自动整理」做成她对 QQ 不可见的整理轮，同时加一个她自己能发起的整理口子；随后又要求「把整理轮里『她还想说话』这件事，作为文字送回当前会话里——不用再往 QQ 发匿名消息」。

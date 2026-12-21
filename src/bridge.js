@@ -16487,6 +16487,8 @@ const askWaiters = new Map(); // key -> { qq, at }
     // [localpatch:stage-pending-wire] 3e：主人回的是「1 留着 2 放了吧」这种表态吗？
     // 在记录/静默/命令等分支之前处理：她答应了「留着」就要真的留住，不能被后面的流程吞掉。
     // 解析不了（在聊别的）就返回 handled:false，消息完全照旧往下走——绝不吃消息。
+    // [localpatch:stage-reply-gate] 2026-12-21：只有桥接真的问过主人（state.askedAt 在等答案窗口内）
+    //   handleReply 才会认。3e 之后不攒批问主人 → 这里平时恒为 false：聊天里的「再看看」不会被当成表态。
     if (isOwner && kind === 'private') {
       try {
         const verdict = await stagePending.handleReply(plainContent || textContent);

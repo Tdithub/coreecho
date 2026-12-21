@@ -10,8 +10,14 @@ import {
 
 let pass = 0;
 let fail = 0;
-const t = (name, fn) => {
-  try { fn(); pass += 1; console.log(`  ✅ ${name}`); } catch (e) { fail += 1; console.log(`  ❌ ${name}: ${e?.message ?? e}`); }
+// 异步用例必须 await：不等的话后面的用例会和前面的抢同一份 state 文件（测出来是假绿）。
+// 同步用例不走 await，保持逐条打印的顺序。
+const t = async (name, fn) => {
+  try {
+    const r = fn();
+    if (r && typeof r.then === 'function') await r;
+    pass += 1; console.log(`  ✅ ${name}`);
+  } catch (e) { fail += 1; console.log(`  ❌ ${name}: ${e?.message ?? e}`); }
 };
 const eq = (a, b, msg) => {
   const ja = JSON.stringify(a);
@@ -130,15 +136,7 @@ await t('同一批再问：不重复轰炸（awaiting-answer）', async () => {
   eq(res.reason, 'awaiting-answer');
   eq(sent.length, 0);
 });
-await t('24 小时后重问也只为「还没答的」记录一次（同挂起仍不问)', async () => {
-  clock += 25 * 3600 * 1000;
-  sent.length = 0;
-  const res = await make().maybeAsk();
-  // asked 记的是 id+pendingSince，所以即便过了重问窗口，同一次挂起也不再问
-  eq(res.asked, 0);
-  eq(sent.length, 0);
-});
-await t('主人回「1 留着 2 放了吧」→ 调 keep/let-go 并清账', async () => {
+await t('问过还没答：主人回「1 留着 2 放了吧」→ 调 keep/let-go 并清账', async () => {
   applied.length = 0;
   const p = make();
   const res = await p.handleReply('1 留着 2 放了吧');
@@ -154,12 +152,88 @@ await t('主人回「1 留着 2 放了吧」→ 调 keep/let-go 并清账', asyn
 await t('答完清账：下一轮没东西可问', async () => {
   const res = await make().maybeAsk();
   eq(res.asked, 0);
-  eq(res.reason, 'awaiting-answer'); // 账清了但 core 还没落档 → 仍有 items? 清账后 items 为空
+  eq(res.reason, 'nothing-pending');
 });
 await t('不是表态的消息不被吞', async () => {
   const p = make();
   const res = await p.handleReply('今天好累');
   eq(res.handled, false);
+});
+await t('没问过主人（3e 之后的真实状态）：清单在，「再看看」「都留着吧」都不吞消息、不动清单', async () => {
+  const gd = fs.mkdtempSync(path.join(os.tmpdir(), 'stage-gate-'));
+  const acts = [];
+  const box = [];
+  const g = createStagePending({
+    fs, path, stateDir: gd,
+    readStageDemotions: () => ({ notices }),
+    sendToQQ: async (_k, msg) => { box.push(msg); },
+    applyAction: async (action, payload) => { acts.push({ action, payload }); return { ok: true }; },
+    ownerKey: () => 'private:10001',
+    backlogAllowed: () => true,
+    now: () => clock,
+    log: () => {},
+  });
+  // 生产路径：refresh 把清单写进 state.items，但从不问主人 → askedAt 恒为 0
+  await g.refresh();
+  eq(JSON.parse(fs.readFileSync(path.join(gd, 'stage-pending.json'), 'utf8')).items.length, 2);
+  for (const text of ['那些之后再看看', '宝宝再看看', '都留着吧', '1 留着 2 放了吧']) {
+    const res = await g.handleReply(text);
+    eq(res.handled, false, `「${text}」不该被当成对清单的表态`);
+  }
+  eq(acts.length, 0, '没问过就不许动清单');
+  eq(box.length, 0, '没问过就不许替她回话');
+  const st = JSON.parse(fs.readFileSync(path.join(gd, 'stage-pending.json'), 'utf8'));
+  eq(st.askedAt, 0);
+  eq(st.items.length, 2, '清单原样留着，等她自己在会话里处置');
+  fs.rmSync(gd, { recursive: true, force: true });
+});
+await t('问过但过了 24 小时：窗口关了，回话不再当表态（清单原样）', async () => {
+  const sd = fs.mkdtempSync(path.join(os.tmpdir(), 'stage-gate-stale-'));
+  const acts = [];
+  let c = 6_000_000;
+  const mk = () => createStagePending({
+    fs, path, stateDir: sd,
+    readStageDemotions: () => ({ notices }),
+    sendToQQ: async () => {},
+    applyAction: async (action, payload) => { acts.push({ action, payload }); return { ok: true }; },
+    ownerKey: () => 'private:10001',
+    backlogAllowed: () => true,
+    now: () => c,
+    log: () => {},
+  });
+  eq((await mk().maybeAsk()).asked, 2);
+  c += 25 * 3600 * 1000;
+  const res = await mk().handleReply('再看看');
+  eq(res.handled, false);
+  eq(acts.length, 0);
+  eq(JSON.parse(fs.readFileSync(path.join(sd, 'stage-pending.json'), 'utf8')).items.length, 2, '过了窗口不清账、不顺延，清单原样');
+  fs.rmSync(sd, { recursive: true, force: true });
+});
+await t('24 小时后重问也只为「还没答的」记录一次（同挂起仍不问)', async () => {
+  const d24 = fs.mkdtempSync(path.join(os.tmpdir(), 'stage-24h-'));
+  const box = [];
+  const mk = () => createStagePending({
+    fs, path, stateDir: d24,
+    readStageDemotions: () => ({ notices }),
+    sendToQQ: async (_k, msg) => { box.push(msg); },
+    applyAction: async () => ({ ok: true }),
+    ownerKey: () => 'private:10001',
+    backlogAllowed: () => true,
+    now: () => clock,
+    log: () => {},
+  });
+  clock += 25 * 3600 * 1000;
+  eq((await mk().maybeAsk()).asked, 2);
+  clock += 1 * 3600 * 1000;
+  eq((await mk().maybeAsk()).reason, 'awaiting-answer', '答话窗口内不催');
+  clock += 24 * 3600 * 1000;
+  box.length = 0;
+  const res = await mk().maybeAsk();
+  // asked 记的是 id+pendingSince，所以即便过了重问窗口，同一次挂起也不再问
+  eq(res.asked, 0);
+  eq(res.reason, 'deferred');
+  eq(box.length, 0);
+  fs.rmSync(d24, { recursive: true, force: true });
 });
 
 console.log('\n[classifyReply] 「再看看」（[localpatch:stage-postpone]）');

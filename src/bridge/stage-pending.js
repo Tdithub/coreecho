@@ -508,7 +508,8 @@ export function createStagePending(deps = {}) {
       if (liveItems.length && now() - state.askedAt < reAskAfterMs) return { asked: 0, reason: 'awaiting-answer' };
       const collected = await collectPending(state);
       const items = collected.filter((it) => !(deferUntil.get(String(it.id)) > now()));
-      if (!items.length) return { asked: 0, reason: liveItems.length ? 'deferred' : 'nothing-pending' };
+      // 顺延期内的条目不算 liveItems：只要清单里还有东西（哪怕全在顺延），就报 deferred 而不是 nothing-pending。
+      if (!items.length) return { asked: 0, reason: state.items.length ? 'deferred' : 'nothing-pending' };
       const text = renderPendingAsk(items);
       if (!text) return { asked: 0, reason: 'empty-render' };
       const key = typeof ownerKey === 'function' ? ownerKey() : '';
@@ -528,11 +529,19 @@ export function createStagePending(deps = {}) {
   /**
    * 主人回话时先过一遍：是表态就执行并清账，返回 handled:true；不是就当没看见。
    * 「再看看」不清账——挂起留着、窗口顺延，过几天再问（[localpatch:stage-postpone]）。
+   *
+   * [localpatch:stage-reply-gate] 2026-12-21：只有桥接真的问过主人、还在等答案窗口里
+   * （maybeAsk 写了 askedAt，且没超过 reAskAfterMs），这句话才算对清单的表态。
+   * 3e 之后清单只摆给她自己、桥接不再攒批问主人，askedAt 一直是 0：主人聊天里随口一句
+   * 「再看看」「都留着吧」本来就不是在回答清单，不能吞掉他的消息，更不能替她回一句
+   * 「N 条过几天再问你」——那句话她自己的会话和记录里都没有，回头根本翻不到。
    * @returns {Promise<{handled:boolean, reply?:string, keep?:number, letGo?:number, postpone?:number}>}
    */
   async function handleReply(text) {
     const state = readState();
     if (!state.items.length) return { handled: false };
+    const askedAt = Number(state.askedAt) || 0;
+    if (!(askedAt > 0 && now() - askedAt < reAskAfterMs)) return { handled: false, reason: 'no-open-ask' };
     const pick = classifyReply(text, state.items);
     if (!pick.keep.length && !pick.letGo.length && !pick.postpone.length) return { handled: false };
     const results = { keep: 0, letGo: 0, postpone: 0, failed: 0, limit: 0 };
