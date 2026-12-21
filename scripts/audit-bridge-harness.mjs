@@ -323,7 +323,8 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
     completeReviewWriteV2, attachReviewSourceV2, parseReviewWriteArgs, reviewWriteCallArgs,
     // [localpatch:review-round] v46：测试直接验证整理轮发起/结束、发言提取与送回，不依赖真 WebSocket。
     startReviewRoundV2, isReviewRoundActiveV2, extractReviewSendTextV2, isReviewSpeechToolNameV2,
-    formatReviewRoundSpeechPromptV2, deliverReviewRoundSpeechV2, reviewRoundBlockedSpeech,
+    rememberReviewBlockedSpeechV2, reviewRoundBlockedSpeech,
+    formatReviewRoundSpeechPromptV2, deliverReviewRoundSpeechV2,
     voiceCfg, voiceLibrary, resolveVoicePathForV2, resolveVoicePathForOperator, synthesizeVoiceText,
     voiceBudgetCheck, sendVoiceV2, sendVoiceForV2, assertOutboundAuditOk,
     setMode(value) { currentMode = value; },

@@ -54,6 +54,40 @@ test('整理轮内 QQ 发送被拒发', async () => {
   } finally { await h.close(); }
 });
 
+test('整理轮排队期（turn/start 之前）被拦下的话也要留住，等这一轮收尾送回', async () => {
+  const { h, sid } = await liveHarness();
+  try {
+    const st = h.getSocialV2State(KEY);
+    st.recentMessages = [{ time: Date.now(), sender: '土豆', text: '刚才说到哪了。', isSelf: false }];
+    // 模拟上一轮残留：新一轮排上队时不应把它带进来。
+    h.reviewRoundBlockedSpeech.set(sid, ['上一轮残留']);
+    const started = await h.startReviewRoundV2(KEY, 'self');
+    assert.equal(started.ok, true, JSON.stringify(started));
+    assert.equal(h.reviewRoundBlockedSpeech.has(sid), false, '新一轮开始排队时应清掉上一轮暂存');
+    assert.equal(Number(st.reviewRoundStartedAt), 0, '此时发起整理的普通回合还没结束');
+    const before = h.calls.prompts.length;
+
+    const captured = h.rememberReviewBlockedSpeechV2(
+      KEY, sid, 'mcp__snowluma__qq_send_message',
+      { key: KEY, messages: ['试一下，这句是在整理轮里发的。', '还有一句。'] },
+    );
+    assert.equal(captured, true);
+    assert.deepEqual([...h.reviewRoundBlockedSpeech.get(sid)], ['试一下，这句是在整理轮里发的。\n还有一句。']);
+    assert.equal(h.calls.prompts.length, before, '排队期只暂存，不提前把话送回去');
+    assert.equal(h.calls.sent.length, 0, '也不能落到 QQ');
+
+    // 整理轮真正开始后，新被拦下的话追加到同一份暂存里，前面那句不能丢。
+    st.reviewRoundStartedAt = Date.now();
+    assert.equal(
+      h.rememberReviewBlockedSpeechV2(KEY, sid, 'mcp__snowluma__qq_send_voice', { text: '补一句。' }),
+      true,
+    );
+    assert.deepEqual([...h.reviewRoundBlockedSpeech.get(sid)], ['试一下，这句是在整理轮里发的。\n还有一句。', '补一句。']);
+    assert.equal(h.rememberReviewBlockedSpeechV2(KEY, sid, 'read_diary', { text: '不是发言工具' }), false);
+    assert.equal(h.reviewRoundBlockedSpeech.get(sid).length, 2);
+  } finally { await h.close(); }
+});
+
 test('整理轮里被拦下的话送回当前 DSH 会话，而不是 QQ', async () => {
   const { h, sid } = await liveHarness();
   try {
@@ -135,19 +169,44 @@ test('review_start 工具：交给本地 startRound，不重复排队', async ()
   dispose();
 });
 
-test('整理轮接线：turn/end 把拦下的话和收尾文字合并送往当前会话；无 QQ 发送', async () => {
+test('整理轮接线：发起回合结束不丢被拦下的话，真整理轮结束才合并送往当前会话；无 QQ 发送', async () => {
   const source = fs.readFileSync(path.join(ROOT, 'src/bridge.js'), 'utf8');
+
+  // 捕获：只要整理轮还挂着（排队也算），不要求 reviewRoundStartedAt > 0。
+  const helperAt = source.indexOf('function rememberReviewBlockedSpeechV2');
+  assert.ok(helperAt > 0, '找不到 rememberReviewBlockedSpeechV2');
+  const helperBody = source.slice(helperAt, source.indexOf('function attachReviewSourceV2', helperAt));
+  assert.match(helperBody, /isReviewRoundActiveV2\(roundSt\)/);
+  assert.ok(!/reviewRoundStartedAt/.test(helperBody), '排队期（还没 turn/start）也要记下被拦下的话');
+  const callSite = source.indexOf('rememberReviewBlockedSpeechV2(key, frame.sessionId, toolName');
+  assert.ok(callSite > 0, 'pumpMux 的 tool/call 要调用捕获函数');
+  assert.match(source.slice(callSite - 260, callSite + 220), /isSendToolName\(toolName\) \|\| isReviewSpeechToolNameV2\(toolName\)/);
+
+  // turn/start 只有在没有整理轮时才清空暂存；整理轮开始那一轮不能把发起回合里拦下的话抹掉。
+  const turnStartAt = source.indexOf("if (frame.event.type === 'turn/start')");
+  assert.ok(turnStartAt > 0);
+  const turnStartBody = source.slice(turnStartAt, turnStartAt + 1500);
+  assert.match(turnStartBody, /else if \(!isReviewRoundActiveV2\(roundSt\)\)\s*\{\s*reviewRoundBlockedSpeech\.delete\(frame\.sessionId\);/);
+  assert.ok(!/reviewWriteCallArgs\.delete\(frame\.sessionId\);\s*reviewRoundBlockedSpeech\.delete\(frame\.sessionId\);\s*v2TurnStartAt/.test(turnStartBody));
+
   const at = source.indexOf('reviewBlockedSpeech = (reviewRoundBlockedSpeech.get');
   assert.ok(at > 0, '找不到整理轮收尾读取拦下发言的位置');
-  const body = source.slice(at, at + 2800);
+  const body = source.slice(at, at + 3600);
+  const readAt = body.indexOf('reviewBlockedSpeech = (reviewRoundBlockedSpeech.get');
+  const roundAt = body.indexOf('const roundStarted =');
+  assert.ok(readAt >= 0 && roundAt > readAt);
+  assert.ok(
+    !/reviewRoundBlockedSpeech\.delete/.test(body.slice(readAt, roundAt)),
+    '读取后不能马上删；发起整理的普通回合结束时还要留着',
+  );
+  assert.match(body.slice(roundAt), /if \(roundStarted > 0\) \{[\s\S]{0,300}reviewRoundBlockedSpeech\.delete\(frame\.sessionId\);/);
+  assert.match(body, /发起整理轮的回合结束，整理轮仍在排队/);
   assert.match(body, /endedSpeech/);
   assert.match(body, /deliverReviewRoundSpeechV2\(key, targetSession, reviewSpeech\)/);
   assert.match(body, /roundSt\.reviewRoundEndedAt = Date\.now\(\)/);
   assert.ok(!/sendToQQ|sendMessagesV2|auditAndSend/.test(body), '整理轮收尾不能直接发 QQ');
+
   const guard = source.indexOf('function captureSendGuard');
   assert.ok(guard > 0);
   assert.match(source.slice(guard, guard + 700), /整理轮对 QQ 不可见/);
-  const toolCall = source.indexOf('const speech = extractReviewSendTextV2');
-  assert.ok(toolCall > 0);
-  assert.match(source.slice(toolCall, toolCall + 650), /reviewRoundBlockedSpeech/);
 });
