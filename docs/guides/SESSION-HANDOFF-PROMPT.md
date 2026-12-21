@@ -3,7 +3,7 @@
 > 用法：新开一个 DSH 会话，把下面代码块**整段**粘贴发送。
 > 这个会话负责「改代码」；发版本在另一个会话做（见 `docs/RELEASE.md`）。
 >
-> **2026-12-21 16:10 更新**：仓库路径、版本/测试数字、当前状态对齐到 16:10（v46 整理轮在当前 DSH 会话跑、QQ 隐身，拦下的说话作为文字送回当前会话，基础提交 `b7467a2`，rev 已 bump `20261221-v46`；12-21 14:58 首次真实 `REVIEW_ROUND_BLOCKED` 暴露排队发起轮被拦文字丢失，15:25 已修复并重启桥接 pid `72552`，**15:57 线上 self 轮复核通过**：QQ 发送被拒且 QQ 没收到，被拦原句与轮末最后一句原样回到当前 DSH 会话；单测 `test-review-round` 8/8、全量 216/216、regressions 19 PASS；DSH 宿主 00:48:23 已重载，`plugin.log` 注册 `review_write / review_open / review_start`；12-21 上午 5 轮自动整理、14:42/14:57/15:57 手动 `review_start` 已见，memory-card/页 32 条对 32 页）；开工前仍以 `docs/HANDOFF.md` 和 `git status` 为准。
+> **2026-12-21 17:30 更新**：仓库路径、版本/测试数字、当前状态对齐到 17:30（v46 整理轮在当前 DSH 会话跑、QQ 隐身，拦下的说话作为文字送回当前会话，基础提交 `b7467a2`，rev 已 bump `20261221-v46`；12-21 14:58 首次真实 `REVIEW_ROUND_BLOCKED` 暴露排队发起轮被拦文字丢失，15:25 已修复并重启桥接 pid `72552`，**15:57 线上 self 轮复核通过**：QQ 发送被拒且 QQ 没收到，被拦原句与轮末最后一句原样回到当前 DSH 会话；**16:58 `review_open` 实机通过**：带原文锚点《整理轮里发 QQ 被拦》打开后正文+原文参考进入当前会话、复述出原文特有句、`limit:200` 翻页正常、重名列出 8 篇、不存在标题报错；单测 `test-review-round` 8/8、全量 216/216、regressions 19 PASS；DSH 宿主 00:48:23 已重载，`plugin.log` 注册 `review_write / review_open / review_start`；12-21 上午 5 轮自动整理、14:42/14:57/15:57 手动 `review_start` 已见，memory-card/页 32 条对 32 页；只剩真实衰减/掉层待样本）；开工前仍以 `docs/HANDOFF.md` 和 `git status` 为准。
 
 ```text
 你是 CoreEcho 的「编辑会话」：只负责改代码、加测试、写案例文档、本地提交并推 main。

@@ -454,6 +454,13 @@ state/bridge.log.1（12-11 21:25 起那一段，字数更短——说明它在�
 - **回送内容**：解压 `C:\Users\Muxi\.dsh\sessions\--C-Users-Muxi-coreecho-state-agents--\session-70c80d55-81cd-47a4-8bcc-e637bd229af5\session.v4.jsonl.zstd`，seq65 `agent/inbox/spliced` 与 seq69 `user/message` 的注入文本为：`【整理轮里你还想说话】\n刚才那一轮整理对 QQ 完全不可见，你想说的这些话没有发出去。现在整理已经结束，把它们放回当前对话里：\n整理轮测试，看会不会被拦\n这轮已经写过了，就是「整理轮里发 QQ 被拦」那篇。别的没什么要留的，就这样。\n如果这些话你还想说，就照平时的方式说；不想说也可以放下。`——被拦 QQ 文本与轮末最后一句都原样在内，一字未改。轮结束后 15:57:57 的 `qq_send_message` 正常发送「证到了。被拦的那句…原文一字没改。」并自然收尾（15:57:58–16:00 `qq_close_conversation` ok）。
 - **判**：§一 #12 的三条 v46 待验路径（自动整理、手动 `review_start`、轮内 QQ 工具被 `REVIEW_ROUND_BLOCKED` 拦下后文字回到当前 DSH 会话）均已实机通过；QQ 确认在该整理轮无消息。**仍只余观察类**：`review_open` 真实开页、真实衰减/掉层样本；其他 19 项不动。case 已补记 `docs/cases/2026-12-20-review-round-and-speech-return.md`。
 
+### 12-21 17:30 `review_open` 真实打开、原文引用复述、翻页与错误提示通过
+
+- **正常聊天实测（16:58:05–16:58:12）**：挑带原文的锚点《整理轮里发 QQ 被拦》（`sourceText` 约 800 字），她说「打开《整理轮里发 QQ 被拦》」后 `review_open` 调用成功；正文和 `【原文参考】` 一起进入当前会话。她随后复述出原文里特有的一句「你引的那句『宝宝再看看』我这边只看到字」，证明返回的文字确实被她看到，不只是页面数据存在。
+- **翻页**：`limit:200` 返回 `nextOffset:200`，第二段从 `-21 15:48` 接上、没断字，`totalChars:919`。
+- **异常/重名**：不存在的标题报「没有这一篇记忆锚点（按标题里的一两个字再试，或先 review_write）」；重名用「我」测，列出 8 篇让她挑，挑了一篇也能打开。
+- **判**：§一 #12 的 `review_open` 真实开页观察项通过（打开带原文锚点、原文引用复述、翻页、重名、不存在标题错误提示）；只看真实衰减/掉层是否还有样本。其他 19 项不动。case 已补记 `docs/cases/2026-12-20-review-round-and-speech-return.md`。
+
 ## 遗留
 
 - #16 / #17 / #19 仍是新增工作（agent-loop 侧认知注入、`reviseReviewPage`、统一 `InjectionContext`），不进本轮验收；要做另立任务单。#18 的表已在 `1f29fe3` 落库，见 §一。
