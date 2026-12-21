@@ -12,8 +12,8 @@
  * 每个工具返回 { ok, result?, error?, meta }；失败不抛（交给 Agent 循环读 error 继续）。
  */
 import path from 'node:path';
-import { safeFetch } from './safe-fetch.js?rev=20261221-v46';
-import { writeDiaryTool, readDiaryTool } from './diary.js?rev=20261221-v46';
+import { safeFetch } from './safe-fetch.js?rev=20261221-v47';
+import { writeDiaryTool, readDiaryTool } from './diary.js?rev=20261221-v47';
 
 export const AGENT_TOOLBOX_VERSION = 1;
 
@@ -228,7 +228,7 @@ export async function runTool(name, args, deps = {}) {
       }
       case 'review_write': {
         if (!deps.reviewStore) return errResult('缺少 reviewStore 注入');
-        // 会话印象只写她有主意的那几个字段：标题 / 正文 / 时段 / 挑中的成员。
+        // 记忆锚点只写她有主意的那几个字段：标题 / 正文 / 时段 / 挑中的成员。
         // 场景、人物、关系一律不推断——推断错了她没处说理（锚点是她自己的本子）。
         // 写这段印象时的对话原文由宿主在写成功后附在页下作参考。
         const out = deps.reviewStore.write({

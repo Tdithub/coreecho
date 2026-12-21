@@ -1,4 +1,4 @@
-// [localpatch:review-store] 会话印象 / 锚点的「宿主这一侧」：存在哪、怎么读回、怎么记「打开过一次」。
+// [localpatch:review-store] 记忆锚点 / 锚点的「宿主这一侧」：存在哪、怎么读回、怎么记「打开过一次」。
 //
 // 设计稿 docs/cases/2026-12-09-review-anchor.md 的三层：
 //   原文层（机器）  不动 —— W/分层/衰减要细粒度，也是唯一能回溯的底稿
@@ -88,7 +88,7 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
   };
 
   /**
-   * 写/改写一篇会话印象（她可以改口：同 id 覆盖，不同 id 新增）。
+   * 写/改写一篇记忆锚点（她可以改口：同 id 覆盖，不同 id 新增）。
    * sourceText：写印象时那段对话的原文参考，留在页下；改写时不传则保留旧原文，传了则追在后面。
    * @returns {{ok:boolean, id?:string, title?:string, chars?:number, pages?:number, reason?:string}}
    */

@@ -12,11 +12,11 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { runTool } from '../../../src/agent-toolbox.js?rev=20261221-v46';
-import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261221-v46';
-import { createReviewStore } from '../../../src/bridge/review-store.js?rev=20261221-v46';
-import { reviewAnchor } from '../../../core/index.js?rev=20261221-v46';
-import { callBridge } from '../../coreecho/lib/bridge.js?rev=20261221-v46';
+import { runTool } from '../../../src/agent-toolbox.js?rev=20261221-v47';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261221-v47';
+import { createReviewStore } from '../../../src/bridge/review-store.js?rev=20261221-v47';
+import { reviewAnchor } from '../../../core/index.js?rev=20261221-v47';
+import { callBridge } from '../../coreecho/lib/bridge.js?rev=20261221-v47';
 
 const WRITE_DESCRIPTION =
   '写一段记忆锚点：把刚才那段对话里你真正留下的理解，写成一篇你自己的叙述。'

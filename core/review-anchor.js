@@ -15,7 +15,7 @@
 //
 // 纯函数零 IO：整理稿正文存在哪（jsonl / md / sqlite）由宿主决定，这里只给结构与判据。
 
-import { stageOf } from './memory-stage.js?rev=20261221-v46';
+import { stageOf } from './memory-stage.js?rev=20261221-v47';
 
 export const REVIEW_ANCHOR_VERSION = 1;
 
@@ -194,7 +194,7 @@ export function normalizeReviewPage(page, config = {}) {
   if (!id) return { ok: false, page: null, reason: 'missing-id' };
   const body = String(src.body ?? src.text ?? '').trim();
   if (!body) return { ok: false, page: null, reason: 'empty-body' };
-  // [localpatch:review-source] 原文参考：写会话印象时这段对话的原文，附在印象下面供日后回看。
+  // [localpatch:review-source] 原文参考：写记忆锚点时这段对话的原文，附在印象下面供日后回看。
   // 原文不参与印象的注入/权重，只在 review_open 展开时跟在正文后面；只留文字，不塞图片/转发大字段。
   const sourceText = String(src.sourceText ?? '').trim().slice(0, 200000);
   let title = String(src.title ?? '').replace(/\s+/g, ' ').trim();

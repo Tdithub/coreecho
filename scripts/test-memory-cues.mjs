@@ -41,7 +41,7 @@ test('sessionCloseReviewCue：每次收尾都提；只有写过/没收尾才不�
   assert.equal(m.sessionCloseReviewCue({ ...base, closedAt: 0 }).reason, 'no-close');
 });
 
-test('接线：静默满 10 分钟挂会话印象提示；写/不写分岔接好，提示只摆一次', async () => {
+test('接线：静默满 10 分钟挂记忆锚点提示；写/不写分岔接好，提示只摆一次', async () => {
   const at = BRIDGE.indexOf('function closeConversationV2(');
   assert.ok(at > 0, '找不到 closeConversationV2');
   const body = BRIDGE.slice(at, BRIDGE.indexOf('\n  }\n', at));
@@ -52,11 +52,11 @@ test('接线：静默满 10 分钟挂会话印象提示；写/不写分岔接好
   const flush = BRIDGE.indexOf('function flushMemoryHoldV2(');
   assert.ok(flush > 0, '找不到 flushMemoryHoldV2');
   const flushBody = BRIDGE.slice(flush, BRIDGE.indexOf('function saveSocialV2State(', flush));
-  assert.match(flushBody, /armReviewCueV2\(key, st, last, prevCursor\)/, '静默到点必须 arm 会话印象提示（带上一回游标）');
+  assert.match(flushBody, /armReviewCueV2\(key, st, last, prevCursor\)/, '静默到点必须 arm 记忆锚点提示（带上一回游标）');
   assert.match(flushBody, /if \(isMemoryChoicePendingV2\(st\)\) return/, '上一段分岔没落定时不能开下一段');
   assert.match(flushBody, /st\.memoryChoiceAt = now/, '挂上提示后要进入等她写/不写的分岔');
   assert.match(flushBody, /st\.memoryChoiceRaw = pending/, '原文要先冻结在分岔缓冲里，不能提前进感时');
-  assert.match(flushBody, /scheduleWakeV2\(key, 'memory-idle'\)/, '会话印象提示挂上后必须用 memory-idle 唤醒一次');
+  assert.match(flushBody, /scheduleWakeV2\(key, 'memory-idle'\)/, '记忆锚点提示挂上后必须用 memory-idle 唤醒一次');
   assert.doesNotMatch(flushBody, /appendMemoryInboxEvent\(MEMORY_CARD_PATHS/, '还没落定写/不写，flush 不能写进 inbox');
 
   const writeOrd = BRIDGE.indexOf('function writeOrdinaryMemoryV2(');

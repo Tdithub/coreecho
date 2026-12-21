@@ -163,7 +163,7 @@ function inboxLines(h) {
   return raw ? raw.split('\n') : [];
 }
 
-await test('静默满 10 分钟挂会话印象提示：原文先冻结，下一次唤醒带整段对话；不写→回合结束才进普通记忆', async (h) => {
+await test('静默满 10 分钟挂记忆锚点提示：原文先冻结，下一次唤醒带整段对话；不写→回合结束才进普通记忆', async (h) => {
   seedChat(h);
   const r = h.closeConversationV2('private:123', { summary: '聊到扯平' });
   assert.equal(r.ok, true);
@@ -200,7 +200,7 @@ await test('静默满 10 分钟挂会话印象提示：原文先冻结，下一�
   assert.ok(!again.includes('【刚才那段对话】'), '同一段会话只摆一次，落定后不能每轮重念');
 }, { config: { review: { enabled: true } } });
 
-await test('写了会话印象：分岔按「写」落定 → 原文不再作为普通记忆进感时', async (h) => {
+await test('写了记忆锚点：分岔按「写」落定 → 原文不再作为普通记忆进感时', async (h) => {
   seedChat(h);
   h.closeConversationV2('private:123', { summary: '聊到扯平' });
   const st = h.getSocialV2State('private:123');
@@ -220,7 +220,7 @@ await test('写了会话印象：分岔按「写」落定 → 原文不再作为
   assert.equal(inboxRaw(h), '', '写过印象的原文不会在后续 flush 里漏进普通记忆');
 }, { config: { review: { enabled: true } } });
 
-await test('写了会话印象：整段原文挂在印象页下面作参考，仍不进普通记忆', async (h) => {
+await test('写了记忆锚点：整段原文挂在印象页下面作参考，仍不进普通记忆', async (h) => {
   seedChat(h);
   h.closeConversationV2('private:123', { summary: '聊到扯平' });
   const st = h.getSocialV2State('private:123');
