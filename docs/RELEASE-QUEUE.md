@@ -25,7 +25,7 @@
   1. `src/vision-providers.js`：`findProfileDir` 显式 `profile`/`DSH_PROFILE` 仍优先；自动挑时遍历排序后的带 patch 目录，优先返回 `parseProviderConfig(patch).length > 0` 的，否则第一个，无候选返回 `''`。
   2. `scripts/test-vision-providers.mjs`：临时 home 加无 providers 的 `aaa-shell`，断言自动挑仍返回 `desktop`；显式 `profile:'aaa-shell'` 仍尊重指定。
 - 测试：`node scripts/test-vision-providers.mjs` → **37 passed, 0 failed**；`node scripts/test-audit.mjs` → **216/216 scripts passed，exit 0**；`npm run test:regressions` → **19 PASS**。
-- 实机：18:01:42 `POST /api/restart`，18:02:53 宿主拉起新桥接 pid `73812`（reserved2，18:02:54 就绪）。真实视觉 API 冒烟（`ideastead/deepseek-v4.1-flash-1214`，160×120 白底黑字「测试图 OK」）HTTP 200 且 OCR 正确。真实入站图片走新桥接的日志待复核（应见 `已转成文字(ideastead/…，N 字)`，不再 `看图跳过(dashscope)`）。
+- 实机：18:01:42 `POST /api/restart`，18:02:53 宿主拉起新桥接 pid `73812`（reserved2，18:02:54 就绪）。真实视觉 API 冒烟（`ideastead/deepseek-v4.1-flash-1214`，160×120 白底黑字「测试图 OK」）HTTP 200 且 OCR 正确。**18:03:32 真实入站图片到达，18:03:37 `[media] 已转成文字(ideastead/deepseek-v4.1-flash-1214，81 字)`**，不再 `看图跳过(dashscope)`；真实图链路复核通过。
 - case：`docs/cases/2026-12-21-vision-profile-pick.md`（新）；`docs/cases/README.md` 顶部新增一行；`docs/PITFALLS.md` #194；`docs/HANDOFF.md` 同步。
 - 交接块：
   - 改了哪些文件：`src/vision-providers.js`、`scripts/test-vision-providers.mjs`；文档 `docs/cases/2026-12-21-vision-profile-pick.md`（新）、`docs/cases/README.md`、`docs/PITFALLS.md`、`docs/RELEASE-QUEUE.md`、`docs/HANDOFF.md`。
@@ -35,7 +35,7 @@
   - 改动层级：实现层（vision-providers 选 profile）+ 测试 + 文档；无新配置、无数据迁移。
   - 完整逻辑与爆炸半径：只影响 `vision-providers` 选哪个 `cordis.patch.yml` 读 providers；显式 profile 不变；退路仍是无 providers 时回第一个有 patch 的目录。不碰聊天发送、记忆/锚点、权重、密钥写入。
   - 失败路径：没有任何带 patch 的 profile → 返回 `''`（同旧行为）；选中的 profile 无 providers → 退回旧常量 dashscope（修后仅在所有候选都无 providers 时出现）。
-  - 还有什么没验证：修复合入后还没有真实入站图片经过新桥接；上线后看首张图日志确认。
+  - 还有什么没验证：无（真实入站图 18:03:37 已见 `已转成文字(ideastead/deepseek-v4.1-flash-1214，81 字)`）。
 
 ## 待办 2026-12-21 · 挂起清单回话闸门：没问过主人不认「再看看」、不替她回「N 条过几天再问你」（rev 20261221-v46，未 bump rev）
 

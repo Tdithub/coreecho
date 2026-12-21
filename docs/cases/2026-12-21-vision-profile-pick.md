@@ -40,10 +40,8 @@
 - 自动化：`node scripts/test-vision-providers.mjs` → **37 passed, 0 failed**；`node scripts/test-audit.mjs` → **216/216 scripts passed，exit 0**；`npm run test:regressions` → **19 PASS**。
 - 模拟：清空 `DSH_PROFILE` 导入修复后模块、读 `desktop` providers + 仓库 `config.json`（`dsh.provider=ideastead`、`dsh.model=deepseek-v4.1-flash-1214`）+ 本机凭据，`planDescribeCandidates` 首候选 `ideastead/deepseek-v4.1-flash-1214`。
 - 真实视觉 API 冒烟：生成 160×120 白底黑字「测试图 OK」图，用首候选 `ideastead/deepseek-v4.1-flash-1214` 调 `https://api.ideastead.com/v1/chat/completions`（带 data URL、max_tokens 1600）→ **HTTP 200**，返回 OCR 文本「中央显示一行黑色文字，原文为『测试图 OK』」。
-- 实机：18:01:42 控制台重启桥接，18:02:53 宿主拉起新桥接 pid `73812`（mode reserved2，18:02:54 就绪）。
-- 没验证到的部分：修复合入后还没等到一张真实入站图片走完新桥接（等真实聊天里有图时看日志 `[media] 已转成文字(ideastead/…，N 字)`，不应再出现 `看图跳过(dashscope)`）。
+- 实机：18:01:42 控制台重启桥接，18:02:53 宿主拉起新桥接 pid `73812`（mode reserved2，18:02:54 就绪）；**18:03:32 真实入站图片到达**（`fetchMediaData 收到 1 项`、`取图 #1 image 10KB`），候选列表首项 `ideastead/deepseek-v4.1-flash-1214`，**18:03:37 `[media] 已转成文字(ideastead/deepseek-v4.1-flash-1214，81 字)`**，不再出现 `看图跳过(dashscope)`。真实图链路复核通过。
 
 ## 遗留 / 后续
 
-- 真实图片到达时复核一次 `[media] 已转成文字` 日志。
 - 可考虑在 `bridge.log` 启动时打印选中 profile 与 provider 数量，方便下次一眼看到。
