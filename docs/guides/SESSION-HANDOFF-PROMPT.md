@@ -3,7 +3,7 @@
 > 用法：新开一个 DSH 会话，把下面代码块**整段**粘贴发送。
 > 这个会话负责「改代码」；发版本在另一个会话做（见 `docs/RELEASE.md`）。
 >
-> **2026-12-21 00:59 更新**：仓库路径、版本/测试数字、当前状态对齐到 00:59（v46 整理轮在当前 DSH 会话跑、QQ 隐身，拦下的说话作为文字送回当前会话，已提交 `b7467a2`、已测、rev `20261220-v46`；宿主 00:48:23 已重载，`plugin.log` 注册 `review_write / review_open / review_start`，桥接因端口变化 00:48:30 自动重启 pid `75368`；当前 private 会话 `review_start` 实测 409 `no-messages`，真实自动/手动样本待验）；开工前仍以 `docs/HANDOFF.md` 和 `git status` 为准。
+> **2026-12-21 11:46 更新**：仓库路径、版本/测试数字、当前状态对齐到 11:46（v46 整理轮在当前 DSH 会话跑、QQ 隐身，拦下的说话作为文字送回当前会话，已提交 `b7467a2`、已测、rev `20261220-v46`；宿主 00:48:23 已重载，`plugin.log` 注册 `review_write / review_open / review_start`，桥接因端口变化 00:48:30 自动重启 pid `75368`；12-21 上午已见 5 轮真实自动整理、QQ 无整理轮消息、文字回送日志齐全、2 轮写锚点 2 轮不写进感时；仍未观察到手动 `review_start` 与 `REVIEW_ROUND_BLOCKED` 拦截样本）；开工前仍以 `docs/HANDOFF.md` 和 `git status` 为准。
 
 ```text
 你是 CoreEcho 的「编辑会话」：只负责改代码、加测试、写案例文档、本地提交并推 main。
@@ -33,9 +33,9 @@
 【当前状态（先自己核实，别只信这段话）】
 - 最新已发布：1.3.0（2026-12-04）；package.json 也是 1.3.0
 - 待发布：docs/RELEASE-QUEUE.md 待发布区 12 节
-  （12-20 v46 整理轮在当前 DSH 会话跑、QQ 隐身、想说的话只送回当前会话，minor，宿主已重载、真实样本待验；12-19 v45 记忆锚点进短时记忆、正文原文仍留锚点页（minor，宿主已重载、memory-card 25 条 `review-anchor` 对 25 页，待真实写锚点样本）；12-19 v44 会话印象原文留在页下作参考（patch）；12-19 v43 会话印象改名+写/不写记忆分岔（minor）；12-19 v42 会话印象整段对话按时间排序（patch）；12-19 v41 记忆进感时前静默缓冲 10 分钟才落 inbox 并唤醒（minor，v41 真机全链已见）；12-19 v40 每次收尾提示+带整段对话（minor）；12-18 v39 review-cue 读页函数挪模块作用域（patch）；12-18 day-digest 日记水满+当天消息+群名落盘/启动预热；12-18 v38 摘要句末收+群名落盘；12-15 掉层攒批推；12-14 是纯笔记）→ 发布会话取
+  （12-20 v46 整理轮在当前 DSH 会话跑、QQ 隐身、想说的话只送回当前会话，minor，宿主已重载、5 轮真实自动整理样本已见、手动/工具拦截样本待验；12-19 v45 记忆锚点进短时记忆、正文原文仍留锚点页（minor，宿主已重载、memory-card 27 条 `review-anchor` 对 27 页、已有真实写锚点样本）；12-19 v44 会话印象原文留在页下作参考（patch）；12-19 v43 会话印象改名+写/不写记忆分岔（minor）；12-19 v42 会话印象整段对话按时间排序（patch）；12-19 v41 记忆进感时前静默缓冲 10 分钟才落 inbox 并唤醒（minor，v41 真机全链已见）；12-19 v40 每次收尾提示+带整段对话（minor）；12-18 v39 review-cue 读页函数挪模块作用域（patch）；12-18 day-digest 日记水满+当天消息+群名落盘/启动预热；12-18 v38 摘要句末收+群名落盘；12-15 掉层攒批推；12-14 是纯笔记）→ 发布会话取
 - 当前 rev：20261220-v46（v46：新增 `review_start` 工具与 admin-only `/api/socialV2/review/start`；静默 10 分钟自动整理和手动整理都只向当时当前 DSH 会话 queue 整理提示，不换/不新建会话；轮内 QQ 发送拒 `REVIEW_ROUND_BLOCKED`、普通回复不自动转发；拦下的话与最后一句在整理轮 turn/end 后以文字送回当前会话；30 分钟 TTL、60 秒重试、状态落 `social-v2.json`。上批 v45：锚点作为普通 `review-anchor` 记录进记忆卡短时层；v44 原文留页下；v43 改名+写/不写分岔；v42 排序；v41 静默缓冲）
-- 运行态、看板 19 项现状、没验证清单：全部在 docs/HANDOFF.md §0/§2，先看它（v46 已改完并测过：`test-review-round` 7/7、全量 216/216、regressions 16 PASS、rev `20261220-v46`；**DSH 宿主 12-21 00:48:23 已重启**，`plugin.log` 记 `[review] 已注册 review_write / review_open / review_start`；因 DSH 端口 60701→61006，桥接自动重启，00:48:30 拉起 pid `75368`（rev v46）；`POST /review/start` 无令牌 401、不存在会话 409 no-session、当前 private 会话（游标后无对话）409 no-messages，均未误启动。`memory-card.json` 的 `review-anchor` 25 条与 `review-pages.json` 25 页一致。还剩真实样本：等下一段对话/静默看 `[review-round] … 整理轮开始`、QQ 无整理轮消息/自动转发、`REVIEW_ROUND_BLOCKED` 拦住的话以「【整理轮里你还想说话】」回到当前 DSH 会话）
+- 运行态、看板 19 项现状、没验证清单：全部在 docs/HANDOFF.md §0/§2，先看它（v46 已改完并测过：`test-review-round` 7/7、全量 216/216、regressions 16 PASS、rev `20261220-v46`；**DSH 宿主 12-21 00:48:23 已重启**，`plugin.log` 记 `[review] 已注册 review_write / review_open / review_start`；因 DSH 端口 60701→61006，桥接自动重启，00:48:30 拉起 pid `75368`（rev v46）；`POST /review/start` 无令牌 401、不存在会话 409 no-session、当前 private 会话（游标后无对话）409 no-messages，均未误启动。`memory-card.json` 的 `review-anchor` 27 条与 `review-pages.json` 27 页一致。**12-21 上午 5 轮真实自动整理已见**（08:17 群 + 08:40 / 09:09 / 10:11 私聊）：逐轮有开始/结束与「还想说话已作为文字送回当前 DSH 会话」日志，QQ 侧只有 `AI 内部输出（不自动转发）`、无整理轮消息；2 轮写锚点（「八点零七，账没人接」原文 60 字、「九度的风，和昨天的碗」原文 369 字）、2 轮不写进感时（原文 1 / 7 条进 inbox）。还剩真实样本：她主动 `review_start`、轮内 QQ 发送工具被 `REVIEW_ROUND_BLOCKED` 拦下的路径）
 - 工作区可能有别的会话留下的未提交改动 → 先 git status 看清楚；
   不确定归属的改动**不要提交、不要覆盖**，先问我
 
@@ -43,7 +43,7 @@
 1. 【已开，不用等】认知块（看板 #1）：unified 配置 memoryCard.cognition = enabled:true + shadow:false，
    12-12 起就在跑（今天 [cognition] 8 条 chars=138/179）；cognition-shadow.jsonl 停在 12-07 是切 fire 模式，不是关
 2. 【等实机/等样本】#8 私密组（PC 刚修「私密组在主人语境下永不出现」，等她的回复）、
-   #12 记忆锚点（v41 全链 13:05/13:13 实机已见；v42 修排序；v43 改名+写/不写分岔；v44 原文留页下；v45 锚点作为普通短时记忆记录进记忆卡、正文/原文仍留锚点页；v46 整理轮在当前 DSH 会话跑、QQ 隐身、想说的话送回当前会话，宿主已重载（`review_start` 已注册、旧页 25 条锚点已同步），等真实样本）/ #14 / #15 等样本
+   #12 记忆锚点（v41 全链 13:05/13:13 实机已见；v42 修排序；v43 改名+写/不写分岔；v44 原文留页下；v45 锚点作为普通短时记忆记录进记忆卡、正文/原文仍留锚点页；v46 整理轮在当前 DSH 会话跑、QQ 隐身、想说的话送回当前会话，宿主已重载（`review_start` 已注册、27 条锚点已同步），12-21 上午 5 轮真实自动整理样本已见，等手动 `review_start` 与工具拦截样本）/ #14 / #15 等样本
    （#7 认人第一梯队 12-18 已复核通过，不再缺日常私聊样本）
 3. 【观察】#3 [stage] ready 走势（一周后拍板 longMinW）、#4 密度 [anchors]
 4. 【新增工作，不是验收】#16 agent-loop 侧认知注入、#17 reviseReviewPage（她能改整理稿）、

@@ -49,9 +49,11 @@
 - **12-21 00:33 重启桥接**：`POST http://127.0.0.1:3100/api/restart` 返回 200；`state/bridge.lock` = `57828`，进程 12-21 00:33:15 启动，日志 00:33:19「桥接已启动」，rev `20261220-v46`，无启动报错。`state/social-v2.json` 中旧会话缺省 `reviewRound*` 字段仍按 0/空兼容。
 - **路由守卫实测**：不带令牌 POST `/api/socialV2/review/start` → 401；带控制台令牌传不存在的 sessionId → 409 `{ok:false,error:"没有正在使用的 DSH 会话，整理轮未启动",code:"REVIEW_START_FAILED",reason:"no-session"}`，未误写整理轮状态。
 - **12-21 00:48 宿主重载后的实机核对**：`plugin.log` 00:48:23 记 `[review] 已注册 review_write / review_open / review_start`；因 DSH 端口 60701→61006，桥接自动重启，00:48:30 拉起 pid **75368**（`state/bridge.lock`），00:48:33 `DSH 已就绪（模式: reserved2）`。`POST /api/socialV2/review/start` 用当前 private 会话 `session-8ba024a4-fc12-41a0-b44c-f8223831ff55` 实测返回 **409 `REVIEW_START_FAILED / reason:"no-messages"`**（该会话 `reviewCursorAt` 之后 `recentMessages=0`、`reviewDialogue=0`，未误启动）；`state/social-v2.json` 中该会话 `reviewRound*` 仍为 0。同期 `memory-card.json` 里 `review-anchor` 记录 **25 条**，与 `review-pages.json` 的 **25 页**一致（v45 旧页同步已补上）。**仍待真实样本**：下一段有对话后的静默自动整理或她手动 `review_start`，核对 `[review-round] … 整理轮开始`、QQ 无整理轮消息与自动转发、`REVIEW_ROUND_BLOCKED` 拦下的话以「【整理轮里你还想说话】」回到当前 DSH 会话。
+- **12-21 上午 5 轮真实自动整理样本已见**：`state/bridge.log` 记 08:17:31 群 `group:674362502`（08:17:43 结束）、08:40:52 / 09:09:21 / 10:11:22 私聊 `private:2021116102`（08:40:56 / 09:09:30 / 10:11:43 结束），全部 `memory-idle`，各自记 `[review-round] … 整理轮开始`、`整理轮已排队（…session=…）`、`整理轮结束（memory-idle），已静默收尾`，并在轮末记 `整理轮的还想说话已作为文字送回当前 DSH 会话（session=…）`。对应 `state/qq-activity.log` 只有「AI 内部输出（不自动转发）」：08:17:46「（没事，那句不用发出去。）」、08:41:02「那就不说，搁着。」、09:09:33「这句本来就是写给自己的，不用往外发。」、10:11:52「这句放这儿就成，不用发出去。」；没有整理轮 QQ 消息。写/不写分岔也走到：08:17 群写锚点「八点零七，账没人接」（`sourceText` 60 字）、09:09 私聊写锚点「九度的风，和昨天的碗」（`sourceText` 369 字）；08:40 私聊没写（原文 1 条进 `memory-inbox`）、10:11 私聊没写（原文 7 条进 inbox）。`memory-card.json` 现 **27 条 `review-anchor`**，与 `review-pages.json` **27 页**一致。
+- **仍未观察到**：5 轮整理全部由 `memory-idle` 自动发起；没有她主动调 `review_start` 的样本（工具已在 `plugin.log` 注册、路由用当前会话实测过 `no-messages`）；`state` 日志无 `REVIEW_ROUND_BLOCKED`，即轮内真调 QQ 发送工具被拦的路径还没被真实撞到（现有「还想说话」来自轮末最后一句）。`review_open` 仍可开页、真实衰减/掉层待样本。
 - **提交**：v46 代码与文档提交 `b7467a2`（134 文件，+1120/−460），rev `20261220-v46`。
 
 ## 遗留 / 后续
 
-- 重启桥接与宿主后核对：`review_start` 出现在当前 DSH 会话工具列表；自动静默整理走 `startReviewRoundV2` 日志 `[review-round] … 整理轮开始`；QQ 侧无整理轮消息、无工具发送；整理轮里被拦下的文字出现在当前 DSH 会话。
-- 真实样本：一轮整理中她调 QQ 发送工具被拦后，文字是否按预期挂到当前会话，以及她自己发起整理时的体验。
+- 还缺的两条真实路径：她主动调 `review_start` 的记录；整理轮内真调 QQ 发送工具被 `REVIEW_ROUND_BLOCKED` 拦下、被拦文字与最后一句合并送回当前会话的日志。
+- `review_open` 仍可开页、真实衰减/掉层待样本。
