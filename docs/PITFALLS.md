@@ -108,7 +108,7 @@ _本机能跑、Windows 或另一端不能跑_
 - #158 · 仓库搬家后，`~/.dsh/surfcore` 里的脚本还在找旧路径：每晚 22:30 静默失败，直到「永远记住」报 `MODULE_NOT_FOUND`（2026-12-07）
 - #181 报了「链路断了」，其实是判据漏了一个变量（2026-12-11）
 
-### 模块实例 / 缓存 / 热重载（41 条）
+### 模块实例 / 缓存 / 热重载（42 条）
 
 _代码改了但进程里跑的还是旧实例_
 
@@ -153,6 +153,7 @@ _代码改了但进程里跑的还是旧实例_
 - #188 日志里的 0 先别当故障：采样点和生成点错开（2026-12-12）
 - #191 只在内存里的东西，重启就只剩 id——群名要落盘（2026-12-18）
 - #192 同一个坑第三次：review-cue 里的读页函数还在 main() 里，被 catch 咽成「跳过」（2026-12-18）
+- #194 自动挑 DSH profile 撞上 acp 空壳：providers 为空，看图退回已过期的 dashscope（2026-12-21）
 
 ### 测试自身不可靠（时间依赖 / 断言过时 / 夹具缺数据）（26 条）
 
@@ -6131,3 +6132,15 @@ src/bridge/cognition-line.js:38   渲染时 `${who}：${body}`，旧形状（无
 **修法**：`handleReply` 开头 `const askedAt = Number(state.askedAt) || 0; if (!(askedAt > 0 && now() - askedAt < reAskAfterMs)) return { handled: false, reason: 'no-open-ask' };`；`maybeAsk` 空列表原因按 `state.items.length` 报 `deferred`/`nothing-pending`；`t()` 改 async-aware；补 `askedAt=0`、超 24h、25h 重问、`deferred` 用例（39 passed）。全量 `test-audit` 216/216 exit 0。只改 `src/bridge/stage-pending.js`、`src/bridge.js` 注释与测试，不 bump rev；桥接 16:45 重启加载。
 
 **注意**：自动回执「N 条过几天再问你」仍不入她的会话/`recentMessages`；真实问询后她答「再看看」仍会拼这句（本次只堵误触发，回执落账未动）。
+
+## #194 自动挑 DSH profile 撞上 acp 空壳：providers 为空，看图退回已过期的 dashscope（2026-12-21）
+
+**现象**：12-21 下午「小回音看图全挂」。`bridge.log` 每张入站图片都是 `[media] 看图跳过(dashscope)：供应商冷却中`、`入站图片转文字为空`（最后一条 18:00:12），QQ 图片描述为空；单测全绿。
+
+**根因**：`src/vision-providers.js` 的 `findProfileDir()` 列出 `~/.dsh/profiles` 下所有带 `cordis.patch.yml` 的目录，按 `readdir` 顺序取了第一个——`acp` 壳（217B 最小 patch，没有 `modelProviders`）。桥接没带 `DSH_PROFILE`，于是 `loadProviders()` 得到空 providers，媒体模块退回旧常量 `dashscope`，而它的 `DASHSCOPE_API_KEY` 已过期 → 每张图 401/冷却 → 跳过。旧单测/模拟都显式传了 `desktop` profile，没覆盖「同目录多个 profile、先撞空壳」。
+
+**修法**：`findProfileDir` 自动挑时优先返回 `parseProviderConfig(patch).length > 0` 的目录，否则第一个有 patch 的目录，无候选返回 `''`；显式 `profile`/`DSH_PROFILE` 仍优先（不偷换）。`test-vision-providers.mjs` 加无 providers 的 `aaa-shell` 用例与显式指定用例。
+
+**验证**：`test-vision-providers` **37 passed**；`test-audit` **216/216 exit 0**；`test:regressions` **19 PASS**；真实视觉 API 冒烟（ideastead/deepseek-v4.1-flash-1214）HTTP 200 且 OCR 正确；18:01:42 控制台重启桥接，18:02:53 拉起新 pid `73812`。真实入站图片到达待复核。
+
+**判据**：单测绿但真实看图全挂时，先看桥接进程有没有 `DSH_PROFILE`、`profiles/` 下是否混着壳 profile；日志里 `看图跳过(dashscope)` 就是退回旧常量的信号。

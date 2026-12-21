@@ -17,6 +17,26 @@
 
 ## 待发布
 
+## 待办 2026-12-21 · 看图全挂：自动挑 DSH profile 优先带 providers 的，别选中 acp 空壳（patch，未 bump rev，rev 仍 `20261221-v47`）
+
+- 来源：12-21 下午用户发现「小回音看图全挂」。`bridge.log` 每张入站图片都是 `[media] 看图跳过(dashscope)：供应商冷却中…`、`入站图片转文字为空`（最后一条 18:00:12）。
+- 根因：`src/vision-providers.js` 的 `findProfileDir()` 在桥接进程没带 `DSH_PROFILE` 时按目录序取第一个有 `cordis.patch.yml` 的目录，撞上 `~/.dsh/profiles/acp` 壳（217B 最小 patch，无 `modelProviders`）→ `loadProviders()` 为空 → 媒体模块退回旧常量 `dashscope`（其 key 已过期）→ 401/冷却。旧测试都显式传 `desktop`，没覆盖多 profile 共存。
+- 改了什么：
+  1. `src/vision-providers.js`：`findProfileDir` 显式 `profile`/`DSH_PROFILE` 仍优先；自动挑时遍历排序后的带 patch 目录，优先返回 `parseProviderConfig(patch).length > 0` 的，否则第一个，无候选返回 `''`。
+  2. `scripts/test-vision-providers.mjs`：临时 home 加无 providers 的 `aaa-shell`，断言自动挑仍返回 `desktop`；显式 `profile:'aaa-shell'` 仍尊重指定。
+- 测试：`node scripts/test-vision-providers.mjs` → **37 passed, 0 failed**；`node scripts/test-audit.mjs` → **216/216 scripts passed，exit 0**；`npm run test:regressions` → **19 PASS**。
+- 实机：18:01:42 `POST /api/restart`，18:02:53 宿主拉起新桥接 pid `73812`（reserved2，18:02:54 就绪）。真实视觉 API 冒烟（`ideastead/deepseek-v4.1-flash-1214`，160×120 白底黑字「测试图 OK」）HTTP 200 且 OCR 正确。真实入站图片走新桥接的日志待复核（应见 `已转成文字(ideastead/…，N 字)`，不再 `看图跳过(dashscope)`）。
+- case：`docs/cases/2026-12-21-vision-profile-pick.md`（新）；`docs/cases/README.md` 顶部新增一行；`docs/PITFALLS.md` #194；`docs/HANDOFF.md` 同步。
+- 交接块：
+  - 改了哪些文件：`src/vision-providers.js`、`scripts/test-vision-providers.mjs`；文档 `docs/cases/2026-12-21-vision-profile-pick.md`（新）、`docs/cases/README.md`、`docs/PITFALLS.md`、`docs/RELEASE-QUEUE.md`、`docs/HANDOFF.md`。
+  - 测过什么、结果如何：见上；全量 **216/216 exit 0**、regressions **19 PASS**、`test-vision-providers` **37 passed**。
+  - 建议 patch 还是 minor：**patch**（只改 profile 自动挑选的优先级，候选无变化时才落第一个；不改接口、配置键、状态字段、权重）。
+  - case 文档路径：`docs/cases/2026-12-21-vision-profile-pick.md`。
+  - 改动层级：实现层（vision-providers 选 profile）+ 测试 + 文档；无新配置、无数据迁移。
+  - 完整逻辑与爆炸半径：只影响 `vision-providers` 选哪个 `cordis.patch.yml` 读 providers；显式 profile 不变；退路仍是无 providers 时回第一个有 patch 的目录。不碰聊天发送、记忆/锚点、权重、密钥写入。
+  - 失败路径：没有任何带 patch 的 profile → 返回 `''`（同旧行为）；选中的 profile 无 providers → 退回旧常量 dashscope（修后仅在所有候选都无 providers 时出现）。
+  - 还有什么没验证：修复合入后还没有真实入站图片经过新桥接；上线后看首张图日志确认。
+
 ## 待办 2026-12-21 · 挂起清单回话闸门：没问过主人不认「再看看」、不替她回「N 条过几天再问你」（rev 20261221-v46，未 bump rev）
 
 - 来源：用户 12-21 16:29「修」。12-20 晚土豆引用她一句「8 条过几天再问你。都有啥」，她翻遍会话/`social-v2.json`/记忆只找到自己那半句，12-21 下午还在问那 8 条是什么。根因：`src/bridge/stage-pending.js` 的 `handleReply` 只看清单有没有条目、不看有没有开着的问（`askedAt` 在 3e 后恒为 0），把主人聊天里一句「再看看」当成对挂起清单的表态，替她顺延 8 条并把「8 条过几天再问你」拼进回复；这句回执走 `sendToQQ` 直发，不入她的会话/`recentMessages`，所以翻不到。同类的「都留着吧」「1 留着 2 放了吧」还会吞消息、替她 keep / let-go。
