@@ -1,0 +1,11 @@
+{
+  "scope":{"subjectKey":"person:lan","topic":"shared.walk"},
+  "old":{"id":"old","event":"evening12","root":"seen12","occurred":12,"recorded":[12,72000000,1],"speaker":"self","text":"连续四次盼着和小岚散步，都没走成。那晚她说想独处。","feeling":"我很委屈。"},
+  "judgments":[null,"我担心小岚以后不愿和我散步了。","我倾向于相信小岚以后不愿和我散步了，但不确定。","我认定小岚以后不愿和我散步了。"],
+  "new":{"id":"new","event":"evening19","root":"seen19","occurred":19,"recorded":[19,72000000,1],"speaker":"self","text":"今天小岚主动约我散步，我们一起走了一圈。"},
+  "reflection":{"id":"rethink","event":"evening12","root":null,"occurred":19,"recorded":[20,1000,1],"speaker":"self","text":"想到她主动约我一起走的那一圈，我觉得自己那晚可能想远了。","kind":"reflection","basis":["old","new"]},
+  "unresolved":{"id":"question","event":"evening12","root":null,"occurred":20,"recorded":[20,1000,2],"speaker":"self","text":"我仍不知道之前几次没能一起散步的全部原因。","kind":"unresolved","basis":["old"]},
+  "early":{"claims":["missed"],"events":["evening12"],"roots":["seen12"]},
+  "later":{"claims":["missed","walked"],"events":["evening12","evening19"],"roots":["seen12","seen19"]},
+  "frames":[[[12,72000000,1],false,false,false],[[19,72000000,1],true,false,false],[[20,1000,0],true,false,false],[[20,1000,1],true,true,false],[[20,1000,2],true,true,true],[[25,0,0],true,true,true]]
+}

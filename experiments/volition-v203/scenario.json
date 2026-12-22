@@ -1,0 +1,10 @@
+{
+  "scope":{"subjectKey":"person:lan","topic":"shared.walk"},
+  "base":["old","new"],
+  "notes":[
+    {"operationId":"rethink","subjectKey":"person:lan","topic":"shared.walk","eventId":"evening12","rootId":null,"claimId":null,"sourceType":"original","speakerKey":"self","visibility":"private","assertionKind":"interpretation","direction":0,"link":["reinterpret","old"],"occurredDay":19,"recordedDay":20,"millis":1000,"ordinal":1,"text":"想到她主动约我一起走的那一圈，我觉得自己那晚可能想远了。"},
+    {"operationId":"question","subjectKey":"person:lan","topic":"shared.walk","eventId":"evening12","rootId":null,"claimId":null,"sourceType":"original","speakerKey":"self","visibility":"private","assertionKind":"interpretation","direction":0,"link":["reinterpret","old"],"occurredDay":20,"recordedDay":20,"millis":1000,"ordinal":2,"text":"我仍不知道之前几次没能一起散步的全部原因。"}
+  ],
+  "roles":{"rethink":{"kind":"reflection","basis":["old","new"]},"question":{"kind":"unresolved","basis":["old"]}},
+  "times":[[12,72000000,1],[19,72000000,1],[20,1000,0],[20,1000,1],[20,1000,2],[25,0,0]]
+}
