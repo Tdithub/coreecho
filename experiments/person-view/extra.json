@@ -1,0 +1,74 @@
+{
+  "scope": {
+    "subjectKey": "person:sample",
+    "topic": "reliability.appointment"
+  },
+  "rows": [
+    {
+      "subjectKey": "person:sample",
+      "topic": "reliability.appointment",
+      "operationId": "one",
+      "claimId": "miss",
+      "eventId": "appointment",
+      "rootId": "log",
+      "speakerKey": "self",
+      "sourceType": "verification",
+      "assertionKind": "verified",
+      "claimStatus": "supported",
+      "direction": -1,
+      "visibility": "private",
+      "text": "虚构约定未见甲",
+      "interpretation": "我当时以为他忘了",
+      "affect": "失望",
+      "occurredDay": 1,
+      "recordedDay": 1,
+      "millis": 50,
+      "ordinal": 1
+    },
+    {
+      "subjectKey": "person:sample",
+      "topic": "reliability.appointment",
+      "operationId": "two",
+      "eventId": "speech",
+      "claimId": "said",
+      "rootId": "log",
+      "speakerKey": "person:B",
+      "sourceType": "original",
+      "assertionKind": "report",
+      "claimStatus": "supported",
+      "allegation": {
+        "eventId": "appointment",
+        "claimId": "miss",
+        "occurredDay": 1,
+        "claimStatus": "pending"
+      },
+      "direction": 0,
+      "visibility": "private",
+      "text": "乙转述同一记录",
+      "occurredDay": 1,
+      "recordedDay": 2,
+      "millis": 40,
+      "ordinal": 1
+    }
+  ],
+  "expected": {
+    "before": [
+      "miss"
+    ],
+    "after": [],
+    "rawCount": 2,
+    "affects": [
+      [
+        "one",
+        "失望"
+      ]
+    ],
+    "interpretations": [
+      [
+        "one",
+        1,
+        "我当时以为他忘了"
+      ]
+    ]
+  }
+}

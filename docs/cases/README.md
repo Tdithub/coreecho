@@ -6,6 +6,7 @@
 
 | 日期 | 案例 | 一句话 | 版本 |
 | --- | --- | --- | --- |
+| 2026-12-22 | [历史感受和解释不能随当前判断消失](2026-12-22-history-eligibility.md) | 按记录时点恢复历史资格，单独验证错指与重启 | M2.3.1 离线候选 |
 | 2026-12-22 | [人物认知研究分支](2026-12-22-person-view-research.md) | 从冻结包导入离线原型；分开验证普通补充关系与真正的连续纠正 | 研究，未发布 |
 | 2026-12-21 | [人物认知 M0 离线验收](CE-M0-ACCEPT-041.md) | 核对事实身份而非仅计数；26 项通过，仅准入 M1 离线开发 | M0.4.1 |
 | 2026-12-21 | [看图全挂：自动挑 DSH profile 选中了 acp 空壳](2026-12-21-vision-profile-pick.md) | 桥接没带 `DSH_PROFILE` 时 `findProfileDir` 按目录序先撞上有 `cordis.patch.yml` 的 `acp` 壳（无 providers），媒体模块退回已过期的 `dashscope`，每张图 401/冷却 → `看图跳过`、转文字为空。修法：自动挑优先返回 `parseProviderConfig(patch).length > 0` 的目录（显式 profile 仍优先）；`test-vision-providers` 补壳 profile 用例 **37 passed**、全量 **216/216**、regressions **19 PASS**；真实视觉 API 冒烟 200 + OCR 正确；18:02:53 新桥接 pid `73812` 生效，真实入站图待复核 | 未发布（rev `20261221-v47`） |

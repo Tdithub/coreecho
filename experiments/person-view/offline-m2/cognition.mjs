@@ -18,7 +18,7 @@ function correctionView(rows,accepted,query){
     if(r.assertionKind==='report'&&!isCorrection(r)&&!firstReport.has(r.rootId))firstReport.set(r.rootId,i);
   });
   const eligible=(root,id)=>!firstReport.has(root)||rank.get(id)<firstReport.get(root);
-  if(firstReport.size&&rows.some(r=>isCorrection(r)||r.assertionKind==='interpretation')){
+  if(firstReport.size&&rows.some(r=>isCorrection(r)||r.assertionKind==='interpretation'||r.affect||r.interpretation)){
     const prior=rows.filter(r=>!isCorrection(r)&&r.assertionKind==='verified'&&
       firstReport.has(r.rootId)&&eligible(r.rootId,r.operationId));
     // Validate the original lineage too: rejected or broken pages are not
@@ -113,7 +113,9 @@ export function createView(inputs,{subjectKey,topic}){
     const priorSources=new Map();
     for(const r of rows){
       if(historical.has(r.operationId)||approved.has(r.operationId))priorSources.set(r.operationId,r);
-      if(accepted.has(r.operationId)){
+      // Experience belongs to the eligible original at recording time. A
+      // copied diary may inherit its fields but is not a second experience.
+      if(historical.has(r.operationId)&&r.derivedFrom==null){
         if(r.affect)historicalAffects.push([r.operationId,r.affect]);
         if(r.interpretation)interpretationHistory.push([r.operationId,r.recordedDay,r.interpretation]);
       }else if(r.assertionKind==='interpretation'){

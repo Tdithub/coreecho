@@ -14,6 +14,8 @@ const cases=[
   ['未来信息','unified','const decision=model.at(asOf);','const decision=model.at(31);','M2-E08','counts'],
   ['派生泄露','unified','visible.at(asOf).facts.map(f=>({text:f.sources[0].text}))','visible.at(asOf).facts.map(f=>({text:f.sources[0].text})).concat(model.at(asOf).interpretationHistory)','M2-E10','因家事才改变看法'],
   ['重启使用旧结果','restart','model.at(d).decision','model.at(cutoff).decision','E08 重启前已有 201 页','deep-equal'],
+  ['末态过滤历史','cognition','if(historical.has(r.operationId)&&r.derivedFrom==null){','if(accepted.has(r.operationId)){','H01','historical affect identity'],
+  ['无条件收录历史','cognition','if(historical.has(r.operationId)&&r.derivedFrom==null){','if(true){','H05','historical affect identity'],
 ];
 for(const [name,unit,match,replace,pattern,signature] of cases){
   const tmp=mkdtempSync(join(tmpdir(),'ce-mutant-'));
@@ -21,8 +23,12 @@ for(const [name,unit,match,replace,pattern,signature] of cases){
   const file=join(tmp,'offline-m2',unit+'.mjs');
   const src=readFileSync(file,'utf8');assert.equal(src.split(match).length,2);
   writeFileSync(file,src.replace(match,replace));
-  const suite=unit==='restart'?'replay':'unified';
-  const r=spawnSync(process.execPath,['--test','--test-reporter=spec',`--test-name-pattern=${pattern}`,`offline-m2/${suite}.test.mjs`],{cwd:tmp,encoding:'utf8',timeout:20000});
+  const history=pattern.startsWith('H');
+  if(history)for(const name of ['history-eligibility.test.mjs','extra.json','strict.mjs','incremental.mjs','mixed.mjs','viewpoint.mjs']){
+    cpSync(join(base,name),join(tmp,name));
+  }
+  const suite=history?'history-eligibility.test.mjs':`offline-m2/${unit==='restart'?'replay':'unified'}.test.mjs`;
+  const r=spawnSync(process.execPath,['--test','--test-reporter=spec',`--test-name-pattern=${pattern}`,suite],{cwd:tmp,encoding:'utf8',timeout:20000});
   assert.equal(r.status,1,name);
   assert.ok(r.stdout.includes('ERR_ASSERTION')&&r.stdout.includes(signature)&&r.stdout.includes('fail 1'),r.stdout);
   console.log(`DETECTED ${name} | ${pattern} | ${signature}`);

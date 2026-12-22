@@ -7,12 +7,12 @@
 - [M0.4.1 基线](../../docs/cases/CE-M0-ACCEPT-041.md)已在基线提交中。`m0-042/` 保留勘误候选原文与独立样例，不替换原验收。旧勘误材料有历史口径，M2 中已采用更严格的关联错指整次拒绝。
 - [M1.5.1](offline-m1-151/README.md) 是仅追加、历史回看和回退实验，不是生产存储选型。`check-v1.mjs` 只使用模拟文件系统。
 - M2 [首轮](CE-M2-ACCEPT-01.md)、[第二轮](CE-M2-ACCEPT-02.md)限定离线通过；第三轮从 [关系范围](LINK-SCOPE.md) 反向查阅 [局部更新](LOCAL-UPDATE.md)、[混合历史](MIXED.md) 和 [检查点](CHECKPOINT.md)。旧文档的路径及数据属于当时版本，当前复跑以本页为准。
-- `ARCHIVES.sha256` 对应外部历史包；`BASELINE.sha256` 仅用于 `ec42581d` 的导入快照，原清单不随代码变动。`PREFIX.sha256` 用于本轮实验快照。归档中的历史耗时不作验收阈值。
+- `ARCHIVES.sha256` 对应外部历史包；`BASELINE.sha256` 对应 `ec42581d` 的导入快照，`PREFIX.sha256` 对应 `3f2a2457`，两份原清单不改动。`HISTORY.sha256` 用于 M2.3.1。归档中的历史耗时不作验收阈值。
 
 ## 在本目录复验
 
 ```sh
-sha256sum -c PREFIX.sha256
+sha256sum -c HISTORY.sha256
 node --test m0-042/scripts/test-m042.mjs
 node --test offline-m1-151/*.test.mjs
 node offline-m1-151/check-v1.mjs ../..
@@ -22,6 +22,10 @@ node --max-old-space-size=384 verify-mixed.mjs
 ```
 
 在完整仓库根目录另跑 `TZ=Asia/Shanghai npm run test:audit`。目录内的历史协议、来源标注和模拟授权不可直接用于真实回复。异常时核对摘要与 Node 版本；不要用运行输出覆盖预期。没有启用 M3。
+
+## 历史资格补验（M2.3.1 / prefix-2）
+
+`node --test history-eligibility.test.mjs` 单跑 H01–H07 和 E03 错指双向对照。原始样例 `extra.json` 不变。旧缓存须用可信摘要和原始行重建，公开凭据另行提供。`node mutations.mjs` 还会在临时副本中分别恢复末态过滤和无条件收录，两者必须由 H01 和 H05 的身份断言检出。见[原因、边界与验证](../../docs/cases/2026-12-22-history-eligibility.md)。
 
 ## 时间前缀复核（prefix-1）
 
