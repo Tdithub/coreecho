@@ -1,0 +1,14 @@
+{
+  "base":"0e97bd714cb067b736cd7c0df178df6a89d244d90653ba654a71c989920c3747",
+  "route":{"session":"s1","visitor":"person:A","person":"person:A","confirmed":true,"scene":"group","privacy":"public","audience":"room:1"},
+  "privateRoute":{"session":"s2","visitor":"person:A","person":"person:A","confirmed":true,"scene":"direct","privacy":"private","audience":"person:A"},
+  "request":{"id":"r1","subject":"person:A","topic":"reliability.appointment","pageId":"alpha","cutoff":[3,10,1]},
+  "issued":10,"expires":20,
+  "public":{"kind":"historical-observation","day":1,"text":"公园签到"},
+  "private":{"kind":"historical-observation","day":1,"text":"私信确认"},
+  "denied":{"ok":false,"code":"DENIED"},
+  "publicFields":["kind","day","text"],
+  "denialFields":["ok","code"],
+  "logAllowlist":["ALLOWED","DENIED"],
+  "forbidden":["legacy","diagnostic","audit","personView","visitor","session","subject","rootId","source","alpha","person:","room:","私密","私信确认","合成改期","失望","内部异常标记"]
+}
