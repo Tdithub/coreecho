@@ -1,0 +1,5 @@
+{"kind":"split","n":200,"buildMs":53.57,"extendMs":18.52,"coldMs":46.32,"reusedRows":144,"rebuiltRows":37,"count":181,"peakMiB":99.7734375}
+{"kind":"dense","n":200,"buildMs":290.65,"extendMs":180.22,"coldMs":208.47,"reusedRows":0,"rebuiltRows":181,"count":181,"peakMiB":108.7109375}
+{"kind":"split","n":1000,"buildMs":234.5,"extendMs":52.59,"coldMs":246.6,"reusedRows":864,"rebuiltRows":37,"count":901,"peakMiB":111.203125}
+{"kind":"dense","n":1000,"buildMs":5608.59,"extendMs":5049.94,"coldMs":5147.44,"reusedRows":0,"rebuiltRows":901,"count":901,"peakMiB":215.19140625}
+{"kind":"dense","n":10000,"status":"TIMEOUT","budgetMs":25000}

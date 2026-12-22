@@ -1,0 +1,21 @@
+{
+  "decision":"CE-M0-ERRATA-042", "version":"0.2", "scope":["person:A","reliability.appointment","ec1"],
+  "rows":[
+    {"id":"c1","day":1,"occurred":1,"claim":"A","root":"rc1","effect":-1,"text":"甲未经协商失约","affect":"失望","nickname":"小林"},
+    {"id":"c2","day":2,"occurred":1,"claim":"A","root":"rc1","effect":-1,"text":"甲没商量就没来","derived":"c1"},
+    {"id":"c3","day":3,"occurred":1,"claim":"A","root":"rc1","effect":-1,"text":"那次他爽约了","derived":"c1"},
+    {"id":"c4","day":3,"occurred":1,"claim":"B","root":"rc2","effect":-1,"text":"另外承诺的预约信息未发"}
+  ],
+  "fix":{"id":"c5","day":5,"occurred":1,"claim":"C","root":"rc3","effect":0,"text":"双方已提前确认改期","kind":"direct","source":"verification","verified":true,"basis":"核对原始改期记录","targets":["A"],"link":"c1"},
+  "late":{"id":"c6","day":6,"occurred":1,"claim":"A","root":"rc1","effect":-1,"text":"再次提及当时失约","derived":"c1"},
+  "before":{"corrected":[],"negative":["A","B"],"positive":[],"activeSources":["c1","c2","c3","c4"],"supported":["A","B"],"roots":["rc1","rc2"]},
+  "after":{"corrected":["A"],"negative":["B"],"positive":[],"activeSources":["c4"],"supported":["B","C"],"roots":["rc1","rc2","rc3"]},
+  "tests":[
+    ["a",{"targets":[]},"NO_TARGETS"], ["b",{"targets":["absent"]},"UNKNOWN_TARGET"],
+    ["c",{"targets":["A","absent"]},"UNKNOWN_TARGET"], ["d",{"subject":"person:C","nickname":"小林"},"WRONG_SCOPE"],
+    ["e",{"topic":"technical"},"WRONG_SCOPE"], ["f",{"event":"ec2"},"WRONG_SCOPE"],
+    ["g",{"kind":"report"},"UNVERIFIED"], ["g",{"kind":"reflection"},"UNVERIFIED"],
+    ["h",{"link":null},"APPLIED"], ["i",{"link":"c4"},"LINK_MISMATCH"],
+    ["j",{},"APPLIED"], ["k",{},"NOT_YET_VISIBLE"], ["l",{},"APPLIED"]
+  ]
+}

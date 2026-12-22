@@ -1,0 +1,8 @@
+{"kind":"split","n":200,"buildMs":45.72,"extendMs":11.08,"coldMs":36.86,"compareMs":361.96,"reusedRows":162,"rebuiltRows":19,"count":181,"links":1,"peakMiB":97.8203125}
+{"kind":"dense","n":200,"buildMs":48.47,"extendMs":8.54,"coldMs":38.44,"compareMs":295.87,"reusedRows":162,"rebuiltRows":19,"count":181,"links":1,"peakMiB":103.1953125}
+{"kind":"split","n":1000,"buildMs":205.11,"extendMs":23.67,"coldMs":187.63,"compareMs":161.16,"reusedRows":882,"rebuiltRows":19,"count":901,"links":1,"peakMiB":118.78515625}
+{"kind":"dense","n":1000,"buildMs":194.77,"extendMs":32.86,"coldMs":176.61,"compareMs":160.52,"reusedRows":882,"rebuiltRows":19,"count":901,"links":1,"peakMiB":119.9296875}
+{"kind":"dense","n":10000,"buildMs":1663.63,"extendMs":224.71,"coldMs":1542.61,"compareMs":9075.68,"reusedRows":8982,"rebuiltRows":19,"count":9001,"links":1,"peakMiB":360.43359375}
+{"kind":"linked","n":200,"buildMs":46.98,"extendMs":9.37,"coldMs":39.35,"compareMs":306.13,"reusedRows":162,"rebuiltRows":19,"count":181,"links":20,"peakMiB":109.19921875}
+{"kind":"linked","n":1000,"buildMs":186,"extendMs":24.61,"coldMs":174.89,"compareMs":152.9,"reusedRows":882,"rebuiltRows":19,"count":901,"links":100,"peakMiB":118.30078125}
+{"kind":"linked","n":10000,"buildMs":1653.31,"extendMs":243.29,"coldMs":1685.1,"compareMs":9159.51,"reusedRows":8982,"rebuiltRows":19,"count":9001,"links":1000,"peakMiB":364.04296875}

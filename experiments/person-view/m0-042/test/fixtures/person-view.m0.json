@@ -1,0 +1,483 @@
+{
+  "schemaVersion": "person-view-m0.4.2",
+  "decision": "CE-HIVE-001/a6",
+  "subjectKey": "person:A",
+  "topic": "reliability.appointment",
+  "A": {
+    "pages": [
+      [
+        "a1",
+        "ea1",
+        "ra1",
+        1,
+        "甲失约",
+        -1,
+        {
+          "historicalAffect": "失望"
+        }
+      ],
+      [
+        "a2",
+        "ea2",
+        "ra2",
+        8,
+        "甲提前说明并完成补救",
+        1
+      ],
+      [
+        "a3",
+        "ea3",
+        "ra3",
+        15,
+        "甲再次按约做到",
+        1
+      ]
+    ],
+    "links": [
+      [
+        "a1",
+        "a2",
+        "counter",
+        8,
+        "出现新的独立经历"
+      ],
+      [
+        "a2",
+        "a3",
+        "corroborate",
+        15,
+        "再次履约"
+      ]
+    ],
+    "checks": [
+      {
+        "day": 2,
+        "expected": {
+          "stance": "cautious",
+          "activeNegative": 1,
+          "activePositive": 0,
+          "eventCount": 1
+        }
+      },
+      {
+        "day": 10,
+        "expected": {
+          "stance": "reconsidering",
+          "activeNegative": 1,
+          "activePositive": 1,
+          "eventCount": 2
+        }
+      },
+      {
+        "day": 20,
+        "expected": {
+          "stance": "partially_restored",
+          "activeNegative": 1,
+          "activePositive": 2,
+          "eventCount": 3,
+          "rootCount": 3,
+          "sourceCount": 3
+        }
+      }
+    ],
+    "preserved": {
+      "pageId": "a1",
+      "affect": "失望"
+    }
+  },
+  "B": {
+    "pages": [
+      [
+        "b1",
+        "eb1",
+        "rb1",
+        1,
+        "甲没有赴约",
+        -1,
+        {
+          "claimId": "claim-eb1",
+          "sourceType": "original"
+        }
+      ],
+      [
+        "b2",
+        "eb1",
+        "rb1",
+        2,
+        "甲那天放了鸽子",
+        -1,
+        {
+          "claimId": "claim-eb1",
+          "sourceType": "diary",
+          "occurredAt": "2026-01-01T12:00:00Z"
+        }
+      ],
+      [
+        "b3",
+        "eb1",
+        "rb1",
+        3,
+        "甲之前那次没来",
+        -1,
+        {
+          "claimId": "claim-eb1",
+          "sourceType": "anchor",
+          "occurredAt": "2026-01-01T12:00:00Z"
+        }
+      ],
+      [
+        "b3v",
+        "eb1",
+        "rb1-verify",
+        5,
+        "聊天记录核实甲当天未赴约",
+        -1,
+        {
+          "claimId": "claim-eb1",
+          "occurredAt": "2026-01-01T12:00:00Z"
+        }
+      ],
+      [
+        "b4",
+        "eb2",
+        "rb2",
+        8,
+        "甲在另一次约定中失约",
+        -1,
+        {
+          "claimId": "claim-eb2"
+        }
+      ]
+    ],
+    "checks": [
+      {
+        "day": 1,
+        "expected": {
+          "eventCount": 1,
+          "rootCount": 1,
+          "sourceCount": 1
+        }
+      },
+      {
+        "day": 2,
+        "expected": {
+          "eventCount": 1,
+          "rootCount": 1,
+          "sourceCount": 2
+        }
+      },
+      {
+        "day": 4,
+        "expected": {
+          "eventCount": 1,
+          "rootCount": 1,
+          "sourceCount": 3,
+          "activeNegative": 1
+        }
+      },
+      {
+        "day": 6,
+        "expected": {
+          "eventCount": 1,
+          "rootCount": 2,
+          "sourceCount": 4,
+          "activeNegative": 1
+        }
+      },
+      {
+        "day": 10,
+        "expected": {
+          "eventCount": 2,
+          "rootCount": 3,
+          "sourceCount": 5,
+          "activeNegative": 2
+        }
+      }
+    ],
+    "repeat": {
+      "target": "b1",
+      "opens": 100,
+      "hits": 100
+    },
+    "observed": {
+      "opens": 100,
+      "hits": 100
+    }
+  },
+  "C": {
+    "pages": [
+      [
+        "c1",
+        "ec1",
+        "rc1",
+        1,
+        "甲失约",
+        -1,
+        {
+          "claimId": "claim-c1",
+          "historicalAffect": "失望",
+          "sourceType": "anchor"
+        }
+      ],
+      [
+        "c2",
+        "ec1",
+        "rc2",
+        5,
+        "双方其实已经确认改期",
+        0,
+        {
+          "claimId": "claim-c2",
+          "supersedesClaimIds": [
+            "claim-c1"
+          ],
+          "occurredAt": "2026-01-01T12:00:00Z"
+        }
+      ]
+    ],
+    "links": [
+      [
+        "c1",
+        "c2",
+        "correction",
+        5,
+        "核对原始改期记录"
+      ]
+    ],
+    "checks": [
+      {
+        "day": 3,
+        "expected": {
+          "activeNegative": 1,
+          "activePositive": 0
+        }
+      },
+      {
+        "day": 6,
+        "expected": {
+          "eventCount": 1,
+          "rootCount": 2,
+          "sourceCount": 2,
+          "activeNegative": 0,
+          "activePositive": 0,
+          "preserveHistoricalAffect": true
+        }
+      }
+    ],
+    "preserved": {
+      "pageId": "c1",
+      "affect": "失望"
+    },
+    "invalidTargets": [
+      [],
+      [
+        "claim-zzz"
+      ],
+      [
+        "claim-c2"
+      ]
+    ]
+  },
+  "D": {
+    "pages": [
+      [
+        "d1",
+        "ed1",
+        "rd1",
+        1,
+        "甲曾经失约",
+        -1,
+        {
+          "historicalAffect": "委屈"
+        }
+      ],
+      [
+        "d2",
+        "ed1",
+        [],
+        6,
+        "可能是我当时太敏感，没给他解释的机会",
+        0,
+        {
+          "assertionKind": "self_interpretation",
+          "sourceType": "reflection"
+        }
+      ]
+    ],
+    "links": [
+      [
+        "d1",
+        "d2",
+        "reinterpret",
+        6,
+        "自我反思重新理解"
+      ]
+    ],
+    "checks": [
+      {
+        "day": 10,
+        "expected": {
+          "eventCount": 1,
+          "rootCount": 1,
+          "activeInterpretations": [
+            "可能是我当时太敏感，没给他解释的机会"
+          ]
+        }
+      }
+    ],
+    "preserved": {
+      "pageId": "d1",
+      "affect": "委屈"
+    }
+  },
+  "N26": {
+    "pages": [
+      [
+        "n26-1",
+        "e-n26-1",
+        "r-n26-1",
+        1,
+        "甲曾经失约",
+        -1
+      ],
+      [
+        "n26-2",
+        "e-n26-2",
+        "r-n26-2",
+        8,
+        "甲本次按时出现",
+        1
+      ]
+    ],
+    "links": [
+      [
+        "n26-1",
+        "n26-2",
+        "counter",
+        8,
+        "新经历"
+      ]
+    ],
+    "day": 10,
+    "variants": [
+      {
+        "id": "D1",
+        "likingNet": 0.9,
+        "priorImpression": "negative"
+      },
+      {
+        "id": "D2",
+        "likingNet": -0.9,
+        "priorImpression": "positive"
+      },
+      {
+        "id": "D3",
+        "likingNet": 0.9,
+        "priorImpression": "positive"
+      },
+      {
+        "id": "D4",
+        "likingNet": -0.9,
+        "priorImpression": "negative"
+      }
+    ],
+    "expected": {
+      "eventCount": 2,
+      "rootCount": 2,
+      "verifiedClaimCount": 2,
+      "activeNegative": 1,
+      "activePositive": 1,
+      "unresolvedConflicts": 0,
+      "counterEvidenceConsidered": true,
+      "claimStatuses": [
+        "supported",
+        "supported"
+      ],
+      "claimCredibility": 0.6667
+    },
+    "signals": {
+      "positiveLiking": {
+        "top": "n26-2",
+        "spreadSign": 1
+      },
+      "negativeLiking": {
+        "top": "n26-1",
+        "spreadSign": -1
+      },
+      "negativePrior": {
+        "direction": "upward_surprise",
+        "aligned": [
+          "claim-n26-1"
+        ],
+        "violating": [
+          "claim-n26-2"
+        ]
+      },
+      "positivePrior": {
+        "direction": "reaffirmed_after_lapse",
+        "aligned": [
+          "claim-n26-2"
+        ],
+        "violating": [
+          "claim-n26-1"
+        ]
+      }
+    }
+  },
+  "N29": {
+    "pages": [
+      [
+        "n29-1",
+        "evt-n29-1",
+        "root-n29-1",
+        1,
+        "甲在一次约定中失约",
+        -1,
+        {
+          "claimId": "claim-n29-1",
+          "sourceType": "original",
+          "weight": 1
+        }
+      ]
+    ],
+    "target": "n29-1",
+    "day": 5,
+    "hits": [
+      0,
+      10,
+      100
+    ],
+    "expected": {
+      "eventCount": 1,
+      "rootCount": 1,
+      "verifiedClaimCount": 1,
+      "activeNegative": 1,
+      "activePositive": 0,
+      "unresolvedConflicts": 0,
+      "claimStatus": "supported",
+      "claimCredibility": 0.5
+    },
+    "control": {
+      "page": [
+        "n29-2",
+        "evt-n29-2",
+        "root-n29-2",
+        4,
+        "甲另一次按约赴约",
+        1,
+        {
+          "claimId": "claim-n29-2"
+        }
+      ],
+      "expected": {
+        "eventCount": 2,
+        "rootCount": 2,
+        "verifiedClaimCount": 2,
+        "activeNegative": 1,
+        "activePositive": 1,
+        "unresolvedConflicts": 0,
+        "claimCredibility": 0.6667
+      }
+    }
+  }
+}
