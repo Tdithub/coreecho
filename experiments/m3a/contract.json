@@ -1,0 +1,26 @@
+{
+  "scope":{"subjectKey":"person:A","topic":"reliability.appointment"},
+  "write":{"id":"alpha","title":"约定甲","body":"01234567890123456789私密","memberIds":["memory:1"],"persons":["person:other"],"scene":"direct","sourceText":"不能由调用者授予","at":9,"dir":"ignored"},
+  "page":{"id":"alpha","title":"约定甲","body":"01234567890123456789私密","memberIds":["memory:1"],"persons":["person:other"],"scene":"direct","period":"","tags":[],"relation":"","at":1767225600000,"sourceText":"","chars":22,"affect":null},
+  "group":{"confirmed":true,"person":"person:A","scene":"group","privacy":"public","audience":"room:1","cutoff":[3,10,1]},
+  "direct":{"confirmed":true,"person":"person:A","scene":"direct","privacy":"private","audience":"person:A","cutoff":[3,10,1]},
+  "rows":[
+    {"subjectKey":"person:A","topic":"reliability.appointment","operationId":"meet","eventId":"park","claimId":"present","rootId":"log","speakerKey":"person:A","sourceType":"verification","assertionKind":"verified","claimStatus":"supported","visibility":"public","direction":0,"text":"公园签到","occurredDay":1,"recordedDay":1,"millis":10,"ordinal":1},
+    {"subjectKey":"person:A","topic":"reliability.appointment","operationId":"note","eventId":"mail","claimId":"sent","rootId":"inbox","speakerKey":"person:B","sourceType":"original","assertionKind":"verified","claimStatus":"supported","visibility":"private","direction":0,"text":"私信确认","occurredDay":1,"recordedDay":1,"millis":11,"ordinal":1},
+    {"subjectKey":"person:A","topic":"reliability.appointment","operationId":"miss","eventId":"hike","claimId":"absent","rootId":"check","speakerKey":"person:B","sourceType":"verification","assertionKind":"verified","claimStatus":"supported","visibility":"private","direction":-1,"text":"虚构缺席","affect":"失望","occurredDay":1,"recordedDay":1,"millis":12,"ordinal":1},
+    {"subjectKey":"person:A","topic":"reliability.appointment","operationId":"fix","eventId":"hike","claimId":"moved","rootId":"ticket","speakerKey":"person:B","sourceType":"verification","assertionKind":"verified","claimStatus":"supported","visibility":"private","direction":0,"text":"合成改期","reason":"凭证复查","link":["correction","miss"],"supersedesClaimIds":["absent"],"occurredDay":1,"recordedDay":3,"millis":10,"ordinal":1}
+  ],
+  "authorEntries":[{"subjectKey":"person:A","topic":"reliability.appointment","id":"v1","previous":null,"author":"self","recordedDay":2,"millis":0,"ordinal":1,"text":"先问清时间","reason":"当天没见到","refs":[{"subjectKey":"person:A","topic":"reliability.appointment","eventId":"hike","claimId":"absent","operationId":"miss","rootId":"check"}]}],
+  "releases":[
+    {"scene":"group","audience":"room:1","kind":"dated-observation","recordedDay":2,"millis":10,"ordinal":1,"source":{"subjectKey":"person:A","topic":"reliability.appointment","operationId":"meet","eventId":"park","claimId":"present","rootId":"log","speakerKey":"person:A","sourceType":"verification","assertionKind":"verified","claimStatus":"supported","visibility":"public","direction":0,"text":"公园签到","occurredDay":1,"recordedDay":1,"millis":10,"ordinal":1}},
+    {"scene":"direct","audience":"person:A","kind":"dated-observation","recordedDay":2,"millis":10,"ordinal":2,"source":{"subjectKey":"person:A","topic":"reliability.appointment","operationId":"note","eventId":"mail","claimId":"sent","rootId":"inbox","speakerKey":"person:B","sourceType":"original","assertionKind":"verified","claimStatus":"supported","visibility":"private","direction":0,"text":"私信确认","occurredDay":1,"recordedDay":1,"millis":11,"ordinal":1}}
+  ],
+  "expected":{
+    "write":{"ok":true,"result":{"id":"alpha","title":"约定甲","chars":22,"pages":1,"updated":false},"meta":{}},
+    "open":{"ok":true,"result":{"title":"约定甲","text":"01234567890123456789","offset":0,"nextOffset":20,"totalChars":22,"sourceChars":0,"hasSource":false,"openCount":1,"revived":false},"meta":{}},
+    "public":[{"kind":"historical-observation","day":1,"text":"公园签到"}],
+    "private":[{"kind":"historical-observation","day":1,"text":"私信确认"}],
+    "orderA":["meet","fix","miss","note"],"orderB":["fix","miss","note","meet"],
+    "before":["absent","present","sent"],"after":["moved","present","sent"]
+  }
+}
