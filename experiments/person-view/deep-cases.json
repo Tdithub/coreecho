@@ -1,0 +1,21 @@
+{
+  "scope":{"subjectKey":"person:lab","topic":"reliability.appointment"},
+  "event":"appointment",
+  "inputRule":"All records occur on January 1 and are recorded in day 1, ms 10, ordinal i. p0 is a negative direct observation. For i=1..256, pi is a neutral verified correction with fresh claim ci, root ri, reason receipt-i and exact target c(i-1) linked to p(i-1).",
+  "depth":256,
+  "checkpoints":[
+    [0,"c0",1,1,0], [1,"c1",0,2,1], [2,"c2",0,3,2],
+    [31,"c31",0,32,31], [64,"c64",0,65,64], [127,"c127",0,128,127],
+    [128,"c128",0,129,128], [255,"c255",0,256,255], [256,"c256",0,257,256]
+  ],
+  "endInvariant":"Only c256 remains supported. Exactly p0 through p255 are inactive. Every audit edge i is APPLIED to c(i-1); no earlier claim is reinstated.",
+  "invalidAt257":[
+    ["close-to-start","c0",["c256"],"p256","CLAIM_REUSE"],
+    ["close-to-middle","c128",["c256"],"p256","CLAIM_REUSE"],
+    ["self","c257",["c257"],"p256","SELF"],
+    ["mixed","c257",["c256","absent"],"p256","UNKNOWN_TARGET"],
+    ["misdirected","c257",["c256"],"p1","LINK_MISMATCH"]
+  ],
+  "gap":{"missing":128,"lastSupported":"c127","inactiveCount":127,"rejectedCount":128,"afterInsert":"c256"},
+  "opinion":{"writtenAfter":2,"during":"authored","after":"needs_review","withdrawn":"p2","laterText":"先核对最后一份凭据，再安排下一次约定。"}
+}

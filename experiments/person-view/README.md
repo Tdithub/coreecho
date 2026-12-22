@@ -22,3 +22,7 @@ node --max-old-space-size=384 verify-mixed.mjs
 ```
 
 在完整仓库根目录另跑 `TZ=Asia/Shanghai npm run test:audit`。目录内的历史协议、来源标注和模拟授权不可直接用于真实回复。异常时核对摘要与 Node 版本；不要用运行输出覆盖预期。没有启用 M3。
+
+## 真正的纠正链（增补实验）
+
+`node --test deep-chain.test.mjs` 单独运行 8 项，已包含在上面的 M2 通配符中。先冻结 [deep-cases.json](deep-cases.json)，再编写测试，脚本启动时核验 SHA-256。九个截面检查同一事件连续 256 次实际撤销；若缺第 128 环，则第 127 环仍有效，后续 128 次申请均因无目标拒绝。只有补齐原始记录，才能在新批次重新计算；旧批次不改写。这是功能测试，不是万层纠正性能结论。
