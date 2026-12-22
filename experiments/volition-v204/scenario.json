@@ -1,0 +1,12 @@
+{
+  "scope":{"subjectKey":"person:lan","topic":"shared.walk"},
+  "target":{"question":"question","event":"meeting12","day":12,"time":"20:00","positive":"present","negative":"absent"},
+  "cases":{"self":["lan"],"relay":["retold"],"disputed":["lan","contrary"],"checked":["lan","contrary","log"],"silent":[]},
+  "clocks":[[20,1000,1],[20,1000,2],[21,36000000,1],[22,36000000,1],[23,36000000,0],[23,36000000,1]],
+  "records":[
+    {"subjectKey":"person:lan","topic":"shared.walk","operationId":"lan","eventId":"speechLan","claimId":"saidLan","rootId":"messageLan","speakerKey":"person:lan","sourceType":"original","assertionKind":"report","claimStatus":"supported","direction":0,"visibility":"private","occurredDay":21,"recordedDay":21,"millis":36000000,"ordinal":1,"text":"12 日晚八点我在参加值班会，所以没法和你散步。","allegation":{"eventId":"meeting12","occurredDay":12,"claimId":"present","claimStatus":"pending"}},
+    {"subjectKey":"person:lan","topic":"shared.walk","operationId":"retold","eventId":"speechRelay","claimId":"saidRelay","rootId":"messageLan","speakerKey":"person:friend","sourceType":"original","assertionKind":"report","claimStatus":"supported","direction":0,"visibility":"private","occurredDay":22,"recordedDay":22,"millis":36000000,"ordinal":1,"text":"我转述小岚的话：她 12 日晚八点在参加值班会，所以没法散步。","allegation":{"eventId":"meeting12","occurredDay":12,"claimId":"present","claimStatus":"pending"}},
+    {"subjectKey":"person:lan","topic":"shared.walk","operationId":"contrary","eventId":"speechOther","claimId":"saidOther","rootId":"messageOther","speakerKey":"person:other","sourceType":"original","assertionKind":"report","claimStatus":"supported","direction":0,"visibility":"private","occurredDay":22,"recordedDay":22,"millis":36000000,"ordinal":1,"text":"我听说小岚 12 日晚八点没参加那场值班会。","allegation":{"eventId":"meeting12","occurredDay":12,"claimId":"absent","claimStatus":"pending"}},
+    {"subjectKey":"person:lan","topic":"shared.walk","operationId":"log","eventId":"meeting12","claimId":"present","rootId":"attendance12","speakerKey":"self","sourceType":"verification","assertionKind":"verified","claimStatus":"supported","direction":0,"visibility":"private","occurredDay":12,"recordedDay":23,"millis":36000000,"ordinal":1,"text":"独立参会记录确认小岚在 12 日晚八点参加了该场值班会。"}
+  ]
+}

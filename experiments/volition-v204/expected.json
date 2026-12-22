@@ -1,0 +1,28 @@
+{
+  "question":"我仍不知道之前几次没能一起散步的全部原因。",
+  "judgment":"我担心小岚以后不愿和我散步了。",
+  "claims":["missed","walked"],"roots":["seen12","seen19"],
+  "checkedClaims":["missed","present","walked"],"checkedRoots":["attendance12","seen12","seen19"],
+  "statements":{
+    "lan":["person:lan","messageLan","present",[21,36000000,1],"12 日晚八点我在参加值班会，所以没法和你散步。"],
+    "retold":["person:friend","messageLan","present",[22,36000000,1],"我转述小岚的话：她 12 日晚八点在参加值班会，所以没法散步。"],
+    "contrary":["person:other","messageOther","absent",[22,36000000,1],"我听说小岚 12 日晚八点没参加那场值班会。"]
+  },
+  "verification":{"id":"log","event":"meeting12","claim":"present","root":"attendance12","occurred":12,"recorded":[23,36000000,1],"text":"独立参会记录确认小岚在 12 日晚八点参加了该场值班会。"},
+  "clocks":[[20,1000,1],[20,1000,2],[21,36000000,1],[22,36000000,1],[23,36000000,0],[23,36000000,1]],
+  "states":{
+    "before":null,
+    "none":{"detail":"unknown","reports":[],"pending":[],"checks":[]},
+    "self":{"detail":"unverified","reports":["lan"],"pending":["present"],"checks":[["pending","unverified"]]},
+    "relay":{"detail":"unverified","reports":["retold"],"pending":["present"],"checks":[["pending","unverified"]]},
+    "conflict":{"detail":"disputed","reports":["lan","contrary"],"pending":["absent","present"],"checks":[["pending","unverified"],["pending","unverified"]]},
+    "verified":{"detail":"verified","reports":["lan","contrary"],"pending":["absent"],"checks":[["supported","matches"],["pending","inconsistent"]]}
+  },
+  "timeline":{
+    "self":["before","none","self","self","self","self"],
+    "relay":["before","none","none","relay","relay","relay"],
+    "disputed":["before","none","self","conflict","conflict","conflict"],
+    "checked":["before","none","self","conflict","conflict","verified"],
+    "silent":["before","none","none","none","none","none"]
+  }
+}
