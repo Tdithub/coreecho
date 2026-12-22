@@ -1,0 +1,5 @@
+[
+  {"subjectKey":"person:lan","topic":"shared.walk","operationId":"old","eventId":"evening12","claimId":"missed","rootId":"seen12","speakerKey":"self","sourceType":"original","assertionKind":"verified","claimStatus":"supported","direction":0,"visibility":"private","occurredDay":12,"recordedDay":12,"millis":72000000,"ordinal":1,"text":"连续四次盼着和小岚散步，都没走成。那晚她说想独处。","affect":"我很委屈。"},
+  {"subjectKey":"person:lan","topic":"shared.walk","operationId":"new","eventId":"evening19","claimId":"walked","rootId":"seen19","speakerKey":"self","sourceType":"original","assertionKind":"verified","claimStatus":"supported","direction":0,"visibility":"private","occurredDay":19,"recordedDay":19,"millis":72000000,"ordinal":1,"text":"今天小岚主动约我散步，我们一起走了一圈。"},
+  {"subjectKey":"person:lan","topic":"shared.walk","operationId":"review","eventId":"evening12","claimId":null,"rootId":null,"speakerKey":"self","sourceType":"original","assertionKind":"interpretation","direction":0,"visibility":"private","occurredDay":20,"recordedDay":20,"millis":1000,"ordinal":1,"text":"现在回头看，我仍不知道前几次的全部原因。","link":["reinterpret","old"]}
+]
