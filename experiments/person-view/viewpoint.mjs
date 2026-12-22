@@ -56,7 +56,7 @@ export function viewpoint({rows,scope,authorEntries=[],releases=[]}){
 
   function review(...cutoff){
     cutoff=checked(cutoff);
-    const {decision}=base.asOf(...cutoff);
+    const {decision,revisions}=base.asOf(...cutoff);
     const accepted=[],rejected=[],seen=new Map();
     let lastTime=null,knownRoots=new Set();
     for(const v of versions){
@@ -92,12 +92,17 @@ export function viewpoint({rows,scope,authorEntries=[],releases=[]}){
     const last=accepted.at(-1);
     const basis=inspectBasis(decision,last?.refs??[]);
     const invalid=last?lookup(decision,last.refs):[];
-    const state=!last?'unwritten':invalid.length?'needs_review':'authored';
+    // Review status belongs to an author version, not a read session. A later
+    // return of evidence cannot erase a gap in its support since authorship.
+    const gap=last&&revisions.find(r=>cmp(when(r),when(last))>0&&last.refs.some(ref=>
+      !r.to.accepted.some(f=>f.eventId===ref.eventId&&f.claimId===ref.claimId&&f.rootIds.includes(ref.rootId))));
+    const state=!last?'unwritten':invalid.length||gap?'needs_review':'authored';
     // A new source page alone is not new evidence. Compare against the roots
     // already known when the latest accepted opinion was written.
     const changed=last?decision.facts.filter(f=>f.sources.some(r=>
       cmp(when(r),when(last))>0&&!r.derivedFrom&&!knownRoots.has(r.rootId))) : [];
     return structuredClone({state,current:state==='authored'?last:null,history:accepted,invalid,basis,
+      reviewSince:gap?when(gap):null,
       newEvidence:changed.map(f=>[f.eventId,f.claimId]),rejected,decision});
   }
 
@@ -110,7 +115,8 @@ export function viewpoint({rows,scope,authorEntries=[],releases=[]}){
       (scene==='direct'&&privacy==='private'&&person===audience)))return [];
     const safe=[];
     for(const source of history){
-      if(cmp(when(source),cutoff)>0||source.derivedFrom||source.link||source.supersedesClaimIds||
+      if(cmp(when(source),cutoff)>0||source.derivedFrom!=null||source.link!=null||Object.hasOwn(source,'supersedesClaimIds')||
+         ![source.eventId,source.claimId,source.rootId,source.speakerKey].every(text)||
          !Number.isInteger(source.occurredDay)||source.occurredDay<1||source.occurredDay>source.recordedDay||
          !text(source.text)||source.unknownOccurredAt||source.interpretation||
          source.assertionKind!=='verified'||source.claimStatus!=='supported'||source.direction!==0||

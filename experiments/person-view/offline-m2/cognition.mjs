@@ -10,11 +10,27 @@ const isCorrection=r=>Object.hasOwn(r,'supersedesClaimIds')||r.link?.[0]==='corr
 
 function correctionView(rows,accepted,query){
   const removed=new Set(),audit=[],approved=new Set();
-  const reportRoots=new Set(rows.filter(r=>r.assertionKind==='report').map(r=>r.rootId));
+  // Reconstruct target eligibility at each correction, not at query end.
+  // Rows were sorted by the caller, including millisecond and ordinal ties.
+  const firstReport=new Map(),rank=new Map(),historical=new Set(accepted);
+  rows.forEach((r,i)=>{
+    rank.set(r.operationId,i);
+    if(r.assertionKind==='report'&&!isCorrection(r)&&!firstReport.has(r.rootId))firstReport.set(r.rootId,i);
+  });
+  const eligible=(root,id)=>!firstReport.has(root)||rank.get(id)<firstReport.get(root);
+  if(firstReport.size&&rows.some(r=>isCorrection(r)||r.assertionKind==='interpretation')){
+    const prior=rows.filter(r=>!isCorrection(r)&&r.assertionKind==='verified'&&
+      firstReport.has(r.rootId)&&eligible(r.rootId,r.operationId));
+    // Validate the original lineage too: rejected or broken pages are not
+    // made eligible just because they predate a later statement.
+    if(prior.length)for(const fact of replay(prior,query).facts){
+      for(const src of fact.sources)historical.add(src.operationId);
+    }
+  }
   const knownPages=new Map();
   const groups=new Map();
   for(const r of rows){
-    if(!isCorrection(r)&&!accepted.has(r.operationId))continue;
+    if(!isCorrection(r)&&!historical.has(r.operationId))continue;
     if(!groups.has(r.eventId))groups.set(r.eventId,[]);
     const correction=isCorrection(r);
     const entry={id:r.operationId,subject:r.subjectKey,topic:r.topic,event:r.eventId,claim:r.claimId,
@@ -28,8 +44,8 @@ function correctionView(rows,accepted,query){
       }
       const validLink=r.link==null||(Array.isArray(r.link)&&r.link.length===2&&r.link[0]==='correction'&&valid(r.link[1]));
       Object.assign(entry,{kind:'direct',source:r.sourceType,basis:r.reason,
-        verified:r.assertionKind==='verified' && r.claimStatus==='supported' && !r.derivedFrom && validLink &&
-          !reportRoots.has(r.rootId) && valid(r.text) && valid(r.speakerKey),
+        verified:r.assertionKind==='verified' && r.claimStatus==='supported' && r.derivedFrom==null && validLink &&
+          eligible(r.rootId,r.operationId) && valid(r.text) && valid(r.speakerKey),
         link:r.link?.[1],targets:r.supersedesClaimIds});
     }
     groups.get(r.eventId).push(entry);
@@ -37,14 +53,15 @@ function correctionView(rows,accepted,query){
   }
   for(const [event,entries] of groups){
     if(!entries.some(r=>r.type==='correction'))continue;
-    const result=project([query.subjectKey,query.topic,event],entries,query.asOf);
+    const result=project([query.subjectKey,query.topic,event],entries,query.asOf,
+      (target,op)=>eligible(target.root,op.id));
     for(const item of result.audit){
       audit.push(item);
       if(item.status==='APPLIED')approved.add(item.record.id);
     }
     for(const claim of result.summary.corrected)removed.add(JSON.stringify([event,claim]));
   }
-  return {removed,approved,audit};
+  return {removed,approved,audit,historical,eligible};
 }
 
 export function appointmentView(facts,topic){
@@ -86,22 +103,23 @@ export function createView(inputs,{subjectKey,topic}){
     const base=rows.filter(r=>!isCorrection(r)&&r.assertionKind!=='interpretation');
     const history=replay(base,query);
     const accepted=new Set(history.facts.flatMap(f=>f.sources.map(s=>s.operationId)));
-    const {removed,approved,audit}=correctionView(rows,accepted,query);
+    const {removed,approved,audit,historical,eligible}=correctionView(rows,accepted,query);
     const sources=base.filter(r=>r.assertionKind==='report'||(accepted.has(r.operationId)&&!removed.has(identity(r))));
     // Approval is historical. A later verification can supersede this verification too.
     const approvedRows=rows.filter(r=>approved.has(r.operationId));
     const active=replay([...sources,...approvedRows.filter(r=>!removed.has(identity(r)))],query);
     const facts=active.facts.filter(f=>f.status==='supported');
-    const interpretationHistory=[],historicalAffects=[],rejected=[...history.rejected];
+    const interpretationHistory=[],historicalAffects=[],rejected=[...history.rejected,...active.rejected];
+    const priorSources=new Map();
     for(const r of rows){
+      if(historical.has(r.operationId)||approved.has(r.operationId))priorSources.set(r.operationId,r);
       if(accepted.has(r.operationId)){
         if(r.affect)historicalAffects.push([r.operationId,r.affect]);
         if(r.interpretation)interpretationHistory.push([r.operationId,r.recordedDay,r.interpretation]);
       }else if(r.assertionKind==='interpretation'){
-        const source=seen.get(r.link?.[1]);
-        if(isCorrection(r)||r.link?.[0]!=='reinterpret'||!source||
-           !(accepted.has(source.operationId)||approved.has(source.operationId))||
-           source.eventId!==r.eventId||source.recordedDay>r.recordedDay||r.direction!==0||
+        const source=priorSources.get(r.link?.[1]);
+        if(isCorrection(r)||!Array.isArray(r.link)||r.link.length!==2||r.link[0]!=='reinterpret'||!source||
+           !eligible(source.rootId,r.operationId)||source.eventId!==r.eventId||source.recordedDay>r.recordedDay||r.direction!==0||
            r.rootId!==null||r.claimId!==null||!valid(r.text)){
           rejected.push([r.operationId,'INVALID_REFLECTION']);continue;
         }
@@ -115,7 +133,7 @@ export function createView(inputs,{subjectKey,topic}){
     const events=[...new Set(allFacts.map(f=>f.eventId))].sort();
     const roots=[...new Set(allFacts.flatMap(f=>f.rootIds))].sort();
     const allegations=active.allegations.map(a=>removed.has(identity(a))?{...a,status:'corrected'}:a);
-    const inactive=rows.filter(r=>(accepted.has(r.operationId)||approved.has(r.operationId))&&removed.has(identity(r)));
+    const inactive=rows.filter(r=>(historical.has(r.operationId)||approved.has(r.operationId))&&removed.has(identity(r)));
     return structuredClone({facts,events,roots,eventCount:events.length,rootCount:roots.length,
       statements:active.statements,verifiedStatementCount:active.verifiedStatementCount,
       verifiedAppointmentEventCount:active.verifiedAppointmentEventCount,allegations,

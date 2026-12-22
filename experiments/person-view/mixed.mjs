@@ -63,8 +63,9 @@ export function reopen(bytes,digest,scope,registry=[]){
   if(!isDeepStrictEqual(data.scope,scope))throw Error('CACHE_SCOPE');
   // A v2 component could straddle multiple v3 groups. Its state indices are
   // not safe to relocate even when all the underlying operations still exist.
-  if(data.version===2)return mixed(data.rows,scope,registry,{interval:data.interval});
+  if(data.version===2||(data.version===3&&data.rules===undefined))return mixed(data.rows,scope,registry,{interval:data.interval});
   if(data.version!==3)throw Error('CACHE_VERSION');
+  if(data.rules!=='prefix-1')throw Error('CACHE_RULES');
   return build(data.rows,scope,registry,{interval:data.interval},data);
 }
 
@@ -167,7 +168,7 @@ function build(input,{subjectKey,topic},registry,{interval=64},cache=null,prior=
     const pending=[];
     let a=0;
     for(const r of local.rows){
-      if(r.assertionKind!=='report'||r.supersedesClaimIds!==undefined||r.link?.[0]==='correction')continue;
+      if(r.assertionKind!=='report'||Object.hasOwn(r,'supersedesClaimIds')||r.link?.[0]==='correction')continue;
       const allegation=after.allegations[a++];
       if(allegation?.status==='pending')pending.push([rank.get(r.operationId),allegation]);
     }
@@ -266,7 +267,7 @@ function build(input,{subjectKey,topic},registry,{interval=64},cache=null,prior=
     while(n<rows.length&&compare(position(rows[n]),cutoff)<=0)n++;
     return {...readCurrent(day,ms,ordinal),revisions:structuredClone([...iterate(0,n)])};
   }
-  function encode(){return serialize({version:3,scope,interval,rows:raw,pool,changes,points,attempts})}
+  function encode(){return serialize({version:3,rules:'prefix-1',scope,interval,rows:raw,pool,changes,points,attempts})}
   function extend(extra){
     for(const r of extra)if(r.subjectKey!==subjectKey||r.topic!==topic)throw Error('WRONG_SCOPE');
     const hits=new Map(events.filter(r=>r.action==='recall').map((r,i)=>[r.operationId,attempts[i].hit]));

@@ -10,7 +10,7 @@
 
 ## 0. 一眼看现在（研究分支，2026-12-22）
 
-`research/person-view-m2` 以本地 `7c9cd338` 为起点。M0 勘误、M1 离线存储与 M2 混合回放已集中到[实验目录](../experiments/person-view/README.md)。[验证与交接](cases/2026-12-22-person-view-research.md)仅适用于合成数据。M2 整体待审，M3 与推送未启动。以下是原主线历史快照，不是本次运行状态。
+`research/person-view-m2` 以本地 `7c9cd338` 为起点。M0 勘误、M1 离线存储与 M2 混合回放已集中到[实验目录](../experiments/person-view/README.md)。[验证与交接](cases/2026-12-22-person-view-research.md)仅适用于合成数据。向同名研究分支推送 `ec42581d` 时本地 HTTPS 认证不可用，未推送成功。后续时间前缀修订仅在本地，未申请推送。M2 整体待审，M3 未启动。以下是原主线历史快照，不是本次运行状态。
 
 ### 主线快照：2026-12-21 18:06
 
