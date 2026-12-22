@@ -481,7 +481,8 @@ function roomPromptLine() {
 }
 function digestPromptLine() {
   const now = Date.now();
-  if (now - __digestCache.at < 600000) return __digestCache.text;
+  const today = localDayStart(now);
+  if (__digestCache.at >= today && now - __digestCache.at < 600000) return __digestCache.text;
     // [localpatch:digest-format] 分成「昨天 / 这周」两行，别糊成一句
     const segs = [];
     const dailyDigest = latestDaily(2);
@@ -489,14 +490,15 @@ function digestPromptLine() {
     if (daily.length) {
       // [localpatch:text-repair] 先整形再拼：原来直接 join + slice(0,110)，既不压重复、
       // 又可能把半句话从中截断。repairPromptText 会压掉三连重复、折标点、断在句读处。
-      const body = repairPromptText(daily.join("；"), { maxChars: 110 });
+      const body = repairPromptText(daily.join("；").replace(/\[表情\d+\]/g, '[表情]'), { maxChars: 110 });
       if (body.dropped > 0) {
         // 可观测：dropped>0 说明上游 daily 生成器又吐了坏文本（不是本层的锅）
         log(`【昨天】整形：压掉 ${body.dropped} 段重复（${daily.join("；").length} → ${body.chars} 字）`);
       }
-      // [localpatch:digest-stamp] 抬头带那天：`【昨天 · 2026-12-10】`——
-      //   与记忆卡 / 锚点同一口径（时间由我们写，正文照旧是那边生成的散文）。
-      const head = dailyDigest.period ? `【昨天 · ${dailyDigest.period}】` : "【昨天】";
+      // [localpatch:digest-stamp] mtime 只管新鲜度。外部日报可能迟到，只有本地零点前一天才叫昨天。
+      const { period } = dailyDigest;
+      const label = period === localDayKey(today - 1) ? '昨天' : '日摘要';
+      const head = period ? `【${label} · ${period}】` : '【日摘要】';
       if (body.text) segs.push(head + body.text + (body.truncated ? "" : "。"));
     }
     // [localpatch:diary-md] 定位文档 §四5：「这周 / 这个月」退役。
@@ -5664,7 +5666,7 @@ async function main() {
           hasWorld: p.includes('【此刻】'),
           hasSelf: p.includes('【我眼中的自己】'),
           hasMood: p.includes('【此刻的心气】'),
-          hasDigest: p.includes('【这周】') || p.includes('【昨天】'),
+          hasDigest: /【(?:这周|昨天|日摘要)(?: · [^】\n]+)?】/.test(p),
           hasLeaf: p.includes('【最近常干的】'),
           hasRoom: p.includes('【你的房间】'),
           // [localpatch:live-memory] 即时记忆块是否进了提示词

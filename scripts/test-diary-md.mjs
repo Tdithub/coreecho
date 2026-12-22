@@ -142,6 +142,26 @@ test('双向守卫：QQ 与 DSH 都注入，但共用 notes.js 那套场景规�
   assert.doesNotMatch(bridge, /diaryPromptLine\(\) \+/, '公开日记只走一处（notesLine），别再拼一遍');
 });
 
+test('日报以内容日期为准，跨本地午夜不沿用昨天，编号表情只留占位', async () => {
+  const { bridgeHarness } = await import('./audit-bridge-harness.mjs');
+  let now = +new Date(2026, 0, 1, 23, 59);
+  const h = await bridgeHarness({
+    globals: { Date: class extends Date { static now() { return now; } } },
+    files: {
+      'home/.dsh/coreecho/characters/char-mw5te5m9/memory/digests/2026-01-01-daily.json': {
+        period: '2025-12-31', line: '跨年[表情176]和[表情2]，还有[编号3]',
+      },
+    },
+  });
+  try {
+    h.setMode('reserved2');
+    const prompt = () => h.buildWakePromptV2('group:456', 'question');
+    assert.ok(prompt().includes('【昨天 · 2025-12-31】跨年[表情]和[表情]；还有[编号3]'));
+    now += 120000;
+    assert.ok(prompt().includes('【日摘要 · 2025-12-31】跨年[表情]和[表情]'));
+  } finally { await h.close(); }
+});
+
 test('守卫：模板垃圾行不得当摘要念出来', () => {
   const bridge = fs.readFileSync(new URL('../src/bridge.js', import.meta.url), 'utf8');
   // 实机踩到：digests/2026-12-08-daily.json 的 line 是「这一天发生了什么（40 字内…）」这种格式要求

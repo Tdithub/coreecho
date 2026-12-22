@@ -135,7 +135,10 @@ export const SCENARIOS = [
 export async function capture() {
   const out = {};
   for (const s of SCENARIOS) {
-    const h = await bridgeHarness({ config: s.config, files: s.files });
+    // 固定在日报夹具次日；不能让「昨天」随跑测试的日期漂移。
+    const h = await bridgeHarness({ config: s.config, files: s.files,
+      globals: { Date: class extends Date { static now() { return +new Date(2026, 10, 21, 12); } } },
+    });
     try {
       h.setMode('reserved2');
       const raw = h.buildWakePromptV2(s.key, s.reason);
