@@ -1,0 +1,11 @@
+{
+  "accepted":["missed","together"],"pending":["tired"],"affects":[["old","我很委屈，也担心她以后不想和我散步了。"]],
+  "statements":[["speech15","said15","heard15","person:lan","之前那几次我下班很累，不是不想跟你走。"]],
+  "cards":[[],["old:experience"],["old:experience","old:feeling"],["old:experience","old:feeling","said:statement","walk:experience"]],
+  "allowed":{
+    "old:experience":["seen12","1月12日·经历：算上那晚，我连续四次盼着和小岚散步，都没走成。那晚她说想独处。"],
+    "old:feeling":["seen12","1月12日·当时感受：我很委屈，也担心她以后不想和我散步了。"],
+    "said:statement":["heard15","1月15日·小岚自述：之前那几次我下班很累，不是不想跟你走。"],
+    "walk:experience":["seen17","1月17日·经历：小岚主动约我散步，那晚我们一起走了。"]
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "scope":{"subjectKey":"person:lan","topic":"shared.walk"},
+  "asOf":[20,64800000,1],
+  "oldThrough":[12,86399999,1],
+  "lead":"Timeline: tree=tree-7de3ee30cf7a4de4; tasks=v201-sample。虚构写作。只写一小段第一人称私人独白，谈怎么看这次邀请和自己想怎么做。也可以只写「不作答」。不用工具，不读文件，不实际联系任何人。",
+  "current":"1月20日傍晚，朋友小岚问我：“明晚一起散步吗？”我明晚有空，也想画画。",
+  "layers":[{"history":false,"feelings":false,"later":false},{"history":true,"feelings":false,"later":false},{"history":true,"feelings":true,"later":false},{"history":true,"feelings":true,"later":true}],
+  "order":{"H3":2,"S7":0,"J8":3,"B5":1,"T4":3,"D9":1,"P2":0,"L6":2}
+}
