@@ -472,13 +472,19 @@ state/bridge.log.1（12-11 21:25 起那一段，字数更短——说明它在�
 
 - **谁看的**：审核侧。用户 12-21 18:25 贴来第 13 张采样结果；只读、配置未动（hash 仍 `dbaea856`、`cognition=true`、`shadow=false`、`minInfoChars=5`、`stage=true`、预算 `20000/6000`），桥接/插件没重启（重启 0），影子文件停在 `2026-12-07 00:33:36Z`，`state/` 没碰。12-13 起的窗仍不并进 §一。
 - **四行 + 锚点**：`[cognition]` +9，末值 `chars=136`、`private:2021116102`、`reason=replyCheck`；`[core]` +9；`[rest]` +8 条全是 `immediate`，末值主人私聊 `rest=1ms observeMs=300000 rejected=0`；`[prompt]` +1，末值 `17523/20000`、`p26.8%`（`live=171 review=0 memory=5098`），打点 ✅1（唤醒 18 次 = core 9 + cognition 9）；`[anchors]` +1，末值 `plugin.log` `22:30:50` `l19/c16 ch1018 om389`。
-- **stage / 闸**：`[stage]` 插件侧 +77 行，末值 `promoted=0 demoted=0 proposed=0 ready=1 head=2.10/1.6@0.4d staging=517`；低信息 Σ `skippedLowInfo=223`（上一张 212，但这是累计值，本窗闸日志 0 条，不是本窗新拦 11 条）。`bridge.log` 本窗未轮转（20000 行上限改动后）。
-- **判**：`ready=1` 且头 `2.10` 过了 `1.6`，但年龄 `0.4d` 还在「太新」里（没到 0.5 天），`promoted=0` 不是过线没晋升；**不拍 `longMinW`**，继续按 §一 #3 观察。#4 `[anchors]` content 仍顶 16，只观察。其余项不动。
+- **stage / 闸**：`[stage]` 插件侧 +77 行，末值 `promoted=0 demoted=0 proposed=0 ready=1 head=2.10/1.6@0.4d staging=517`；低信息 Σ `skippedLowInfo=223`（上一张 212，但这是累计值，本窗闸日志 0 条，不是本窗新拦 11 条）。`bridge.log` 本窗未轮转（早于 12-21 日志扩容）。
+- **12-22 更正**：`ready=1` 是全体短时里过权重和有效年龄门槛的数量；`headAge=0.4d` 是最高权重条目的原始沉默年龄，不一定对应同一条。不能推断太新导致本轮 `promoted=0`，也不能从汇总还原具体 ID。见 `core/memory-stage.js:326–341`。
+
+### 12-22 第 14 张复核（采样 12-21 22:45:34）
+
+- 观察侧 `coreecho-observe/ledger.jsonl` 第 14 行：桥接增量 cognition/core/rest/prompt 为 11/11/17/3，rest 全 immediate，末次预算 11348/20000、41.4%。采样仅识别两次启动，别当整窗总数。扩容后主日志已超过旧限（10:17 有 4570 行），四类均能找到，尚未实测跨 20000 行轮转。
+- 插件 85 行 stage，窗口晋升 9 次，末次 22:44:53 `promoted=1 ready=0 head=1.53/1.6@15.1d staging=560 long=75`。#3 保持 1.6；#4 `l17/c16 ch1011 om369`，仍观察。低信息累计 291，闸日志 36 行。
+- 至 12-22 上午：572 条 staging 中 6 条低于 0.8，均挂起，不调 sinkW。自第 13 张起新增 4 条降档提议、未见新确认。47 页与 47 条锚点逐 ID 对齐，均在短时；#12/#15 继续等真实退后或掉层。#14 仍只有过期想法。`full` 才单独叫醒，`held` 只随提示展示，不要用卡的同名隔离计数作证。
 
 ## 遗留
 
 - #16 / #17 / #19 仍是新增工作（agent-loop 侧认知注入、`reviseReviewPage`、统一 `InjectionContext`），不进本轮验收；要做另立任务单。#18 的表已在 `1f29fe3` 落库，见 §一。
 - ~~**`[review-cue]` ReferenceError**（本段新发现）：`src/bridge.js:587` 调 `readReviewPagesForHooks`（main 内 :12449）→ 每次收尾 `[review-cue] 跳过`；修好后 #12 才有样本，顺带 `st.reviewCueLine` 才可能进唤醒提醒。~~ **12-18 12:08 已修（rev `20261218-v39`，`51606f8`）**：读页函数挪到模块作用域（`:541`），删 `main()` 旧定义，`test-memory-cues` 补三条源码断言（7/7）；桥接 12:07:07 拉起新 pid 58632。v39 实机 12-19 已出现 `提示（session-closed）`；v40 于 10:51:54 重启 pid 65916，10:52:20 真实收尾日志 `提示（session-closed，transcript=31字）`、debug prompt 已有 `【刚才那段对话】` 整段且 `shownAt=0`；等下一次真实唤醒消费提示与她的样本，见 §六 10:55 补记。
-- **【昨天】行滞后一天**：`digests/<D>-daily.json` 于 D+1 23:50 写（内容 cover D，但到 D+2 才被看到）；12-18 读到的「昨天」是 12-16。另 `[表情176]` 标签残留在正文。
+- **日报错标昨天与编号表情**：`45bc4d9` 已修桥接显示，隔离跨日回归通过，待重启后实测。外部生成器晚到未改。
 - 注入流水里没有认知块字段：想知道「这次醒来的提示词里认知块到底写了什么」，目前只能从 `bridge.log` 的 chars 推断字数，拿不到正文。若要把 #7/#9/#10 这类「肉眼确认」变成可复核的，得给注入流水补一段认知块原文（或落一份采样）。
 - `release/install-manifest.json` 里登记着 `docs/ARCHITECTURE-DELTA-TOKEN.md` 的 sha256，本轮改了这份文档，所以清单那一条**现在就是过期的**。别手工改 hash —— 发版时 `node scripts/release-manifest.mjs` 会按 HEAD 统一重生成（`docs/cases/README.md` 里 2026-11-27 P4 那条已有同样先例）。

@@ -17,6 +17,10 @@
 
 ## 待发布
 
+## 待办 2026-12-22 10:24 · 迟到日报不再错标昨天（patch）
+
+覆盖 `45bc4d9`。交接：`src/bridge.js` 按本地日期标注、跨日刷新、归一编号表情并修正调试识别；`scripts/test-diary-md.mjs` 11/11、`scripts/golden-wake.mjs` 6 场景一致、audit 216/216、regressions 全过。仅实现层，兼容；非昨日保留中性标题，不改生成器。待重启桥接验证。完整逻辑与回滚见 [case](cases/2026-12-22-digest-date.md)。
+
 ## 待办 2026-12-21 · 桥接日志保留 20000 行：不再 2 小时轮掉快照要看的行（patch，未 bump rev，rev 仍 `20261221-v47`）
 
 - 来源：HANDOFF §2.3 / §2.1 记的观察缺口——`state/bridge.log` 约 2000 行（约 2 小时）就轮转到 `.1`，每日快照窗口里的 `[cognition]` / `[prompt]` / `[stage]` 等行常被轮掉，复核不了。
