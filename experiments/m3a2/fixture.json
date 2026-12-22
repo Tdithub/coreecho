@@ -1,0 +1,26 @@
+{
+  "config":{
+    "now":10,
+    "route":{"session":"s","person":"person:A","confirmed":true,"scene":"group","audience":"room:1","privacy":"public"},
+    "scope":{"subjectKey":"person:A","topic":"outing"},
+    "page":{"id":"alpha","body":"合成手记：只在蓝屋见过","subjectKey":"person:A","topic":"outing"},
+    "rows":[
+      {"operationId":"p","eventId":"walk","claimId":"in","rootId":"book","subjectKey":"person:A","topic":"outing","speakerKey":"self","text":"公园签到","direction":0,"assertionKind":"verified","claimStatus":"supported","sourceType":"original","visibility":"public","occurredDay":1,"recordedDay":1,"millis":1,"ordinal":1},
+      {"operationId":"q","eventId":"fair","claimId":"open","rootId":"poster","subjectKey":"person:A","topic":"outing","speakerKey":"self","text":"展览开放","direction":0,"assertionKind":"verified","claimStatus":"supported","sourceType":"verification","visibility":"public","occurredDay":1,"recordedDay":1,"millis":2,"ordinal":1},
+      {"operationId":"z","eventId":"visit","claimId":"where","rootId":"memo","subjectKey":"person:A","topic":"outing","speakerKey":"self","text":"蓝屋","direction":0,"assertionKind":"verified","claimStatus":"supported","sourceType":"original","visibility":"private","occurredDay":1,"recordedDay":1,"millis":3,"ordinal":1}
+    ],
+    "releases":[
+      {"kind":"dated-observation","scene":"group","audience":"room:1","recordedDay":2,"millis":0,"ordinal":1,"source":{"operationId":"p","eventId":"walk","claimId":"in","rootId":"book","subjectKey":"person:A","topic":"outing","speakerKey":"self","text":"公园签到","direction":0,"assertionKind":"verified","claimStatus":"supported","sourceType":"original","visibility":"public","occurredDay":1,"recordedDay":1,"millis":1,"ordinal":1}},
+      {"kind":"dated-observation","scene":"group","audience":"room:1","recordedDay":2,"millis":0,"ordinal":2,"source":{"operationId":"q","eventId":"fair","claimId":"open","rootId":"poster","subjectKey":"person:A","topic":"outing","speakerKey":"self","text":"展览开放","direction":0,"assertionKind":"verified","claimStatus":"supported","sourceType":"verification","visibility":"public","occurredDay":1,"recordedDay":1,"millis":2,"ordinal":1}}
+    ],
+    "sentences":[{"sources":["p"],"text":"公园签到。"},{"sources":["q"],"text":"展览开放。"},{"sources":["p","q"],"text":"公园签到，展览开放。"}],
+    "sensitive":["蓝屋","海棠巷","唯一一间有蓝门的屋子"]
+  },
+  "request":{"id":"request","grantId":"grant","deadline":25,"cutoff":[2,1,0],"pageId":"alpha","subjectKey":"person:A","topic":"outing","session":"s","person":"person:A","audience":"room:1"},
+  "grant":{"id":"grant","issued":10,"expires":30,"pageId":"alpha","subjectKey":"person:A","topic":"outing","session":"s","person":"person:A","scene":"group","privacy":"public","audience":"room:1","sources":["p","q"]},
+  "draft":{"sources":["p"],"text":"公园签到。"},
+  "pair":{"sources":["p","q"],"text":"公园签到，展览开放。"},
+  "expected":{"kind":"historical-observation","day":1,"text":"公园签到。"},
+  "combined":{"kind":"historical-observation","day":1,"text":"公园签到，展览开放。"},
+  "denied":{"ok":false,"code":"DENIED"}
+}
