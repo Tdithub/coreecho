@@ -17,6 +17,10 @@
 
 ## 待发布
 
+## 待办 2026-12-22 10:37 · 观察台账轮转漏计修复 + 日报实机加载（patch）
+
+覆盖 `45bc4d9`（日报修复已通过控制台重启，10:34:07 新桥接加载）及观察工具独立目录 `C:\Users\Muxi\coreecho-observe\snapshot.mjs`（该目录不在 coreecho Git 仓库，需按部署方式同步，不能当作本仓库提交）。观察工具原先只用 size < offset 判断轮转，旧偏移 239622、新文件 441163 时静默跳过前半段；现增加 bridge/plugin 文件头 4096B 指纹，头变或文件变短均从 0 读取并写 uncertainty。`--selfcheck` 5/5；隔离替换日志夹具检测轮转并从 0 读 7002B 通过。第14窗口旧台账 11/11/17/3 经旧卷+新卷复核应为 32/32/43/8。完整逻辑与残余见 [case](cases/2026-12-22-observe-offset-rotation.md)。
+
 ## 待办 2026-12-22 10:24 · 迟到日报不再错标昨天（patch）
 
 覆盖 `45bc4d9`。交接：`src/bridge.js` 按本地日期标注、跨日刷新、归一编号表情并修正调试识别；`scripts/test-diary-md.mjs` 11/11、`scripts/golden-wake.mjs` 6 场景一致、audit 216/216、regressions 全过。仅实现层，兼容；非昨日保留中性标题，不改生成器。待重启桥接验证。完整逻辑与回滚见 [case](cases/2026-12-22-digest-date.md)。

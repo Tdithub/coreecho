@@ -6,6 +6,7 @@
 
 | 日期 | 案例 | 一句话 | 版本 |
 | --- | --- | --- | --- |
+| 2026-12-22 | [观察台账轮转指纹修复](2026-12-22-observe-offset-rotation.md) | 观察工具用文件头指纹识别轮转，避免 size-only 静默漏计；第14窗复核为 32/32/43/8 | 未发布 |
 | 2026-12-22 | [日报错标昨天](2026-12-22-digest-date.md) | 按内容日期判断昨天，缓存不过午夜，编号表情归一 | 未发布 |
 | 2026-12-21 | [看图全挂：自动挑 DSH profile 选中了 acp 空壳](2026-12-21-vision-profile-pick.md) | 桥接没带 `DSH_PROFILE` 时 `findProfileDir` 按目录序先撞上有 `cordis.patch.yml` 的 `acp` 壳（无 providers），媒体模块退回已过期的 `dashscope`，每张图 401/冷却 → `看图跳过`、转文字为空。修法：自动挑优先返回 `parseProviderConfig(patch).length > 0` 的目录（显式 profile 仍优先）；`test-vision-providers` 补壳 profile 用例 **37 passed**、全量 **216/216**、regressions **19 PASS**；真实视觉 API 冒烟 200 + OCR 正确；18:02:53 新桥接 pid `73812` 生效，真实入站图待复核 | 未发布（rev `20261221-v47`） |
 | 2026-12-21 | [挂起清单的回话闸门：没问过主人就不认「再看看」，也不替她回「8 条过几天再问你」](2026-12-21-stage-pending-reply-gate.md) | 12-20 晚她回了一句「8 条过几天再问你」，次日自己翻不到那 8 条是什么。根因：`stage-pending.handleReply` 只看关键词、不看有没有开着的问——3e 后桥接不再攒批问主人，`askedAt` 恒 0，主人聊天里一句「再看看」「都留着吧」「1 留着 2 放了吧」就被当成对挂起清单的表态：吞消息、替她 keep/let-go/postpone，并回「N 条过几天再问你」（这句走 `sendToQQ` 不入她的会话/`recentMessages`，所以翻不到）。修法：`handleReply` 开头加闸门，只有 `askedAt>0` 且在 `reAskAfterMs`（24h）窗口内才认表态，否则 `handled:false, reason:'no-open-ask'`；`maybeAsk` 全顺延时改报 `deferred`。`test-stage-pending` 的 `t()` 改 async-aware（原先不 await、异步用例互抢 state 假绿），补 `askedAt=0`/超 24h/重问窗口/`deferred` 用例，**39 passed**；全量 `test-audit` **216/216，exit 0**；只改 `src/bridge/` + 测试，不 bump rev；桥接 16:45 重启加载 | 未发布（rev `20261221-v46`） |
