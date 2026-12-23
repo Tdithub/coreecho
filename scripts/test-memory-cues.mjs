@@ -130,8 +130,8 @@ test('接线：静默满 10 分钟挂记忆锚点提示；写/不写分岔接好
 // ── 任务 3：跨天补写日记 ──
 test('dayRolloverDiaryCue：昨天空着就提，且带她自己写过的标题当线索', async () => {
   const m = await import('../src/self-memory.js');
-  const now = Date.now();
-  const yesterday = new Date(now - 26 * HOUR);
+  const now = new Date(2026, 11, 24, 1, 15).getTime();
+  const yesterday = new Date(2026, 11, 23, 12);
   const p = (n) => String(n).padStart(2, '0');
   const yKey = `${yesterday.getFullYear()}-${p(yesterday.getMonth() + 1)}-${p(yesterday.getDate())}`;
   const pages = [{ title: '修电脑那晚', createdAt: yesterday.toISOString() }];
