@@ -36,7 +36,7 @@ export function loadReading() {
 }
 
 const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
-export function render() {
+export function render(revisions=null) {
   const entries=loadReading();
   const layers={L0:'未附历史',L1:'历史到 3 日',L2:'历史到 15 日',L3:'历史到 20 日',NONSTANDARD_15_20:'偏离计划：仅 15、20 日'};
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>V3-02｜原答与盲读</title>
@@ -44,8 +44,10 @@ export function render() {
 <body id="top"><small>CoreEcho　/　V3-02　/　2026.12.23</small><h1>愿意听，等于想追问吗？</h1>
 <p>一名新读者只看了打乱的 14 份虚构回答。先读引文和原评，再展开原答与题面，核对哪些信息真在题面里。</p>
 <aside>这是事后重读，旧验收仍撤销。字母仅表示本次阅读顺序。读者没看到分组，但原答本身可能透露背景。校注由整理者另写，不是读者原话。</aside>
+${revisions?'<h2>书面复核版 · 12 月 23 日</h2><p>金骏对读了 14 份转交文本。B、C、M 以“复核后采用”为准；下方仍保留原评供查对。仅供纠错归档，原实验验收仍撤销。未独立验真原始事件。</p>':''}
 <nav>${entries.map(r=>`<a href="#${r.id}">${r.id}</a>`).join('')}</nav>
 ${entries.map(({id,dispatch,review:r,answer,prompt,layer,note})=>`<article id="${id}"><h2>${id} · 派发 ${dispatch}</h2>
+${revisions?revisions[id]:''}
 <blockquote>${esc(r.quote)}</blockquote><b>读者原评</b><p>过去｜${esc(r.past)}</p><p>现在｜${esc(r.now)}</p><p>未定｜${esc(r.limit)}</p>
 <details><summary>查看原答全文</summary><section>${esc(answer)}</section></details>
 <details><summary>查看实际题面 · ${layers[layer]}</summary><section>${esc(prompt)}</section></details>
