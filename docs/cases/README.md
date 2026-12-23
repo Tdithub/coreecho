@@ -6,6 +6,7 @@
 
 | 日期 | 案例 | 一句话 | 版本 |
 | --- | --- | --- | --- |
+| 2026-12-23 | [桥接：失败重试与本地换日](2026-12-23-bridge-retry-clock.md) | 表态仅在插件明确成功后出列；日记提醒与摘要统一本地日界，媒体失败分 fetch/vision 记录，摘要只落标题日期 | 未发布 |
 | 2026-12-22 | [观察台账轮转指纹修复](2026-12-22-observe-offset-rotation.md) | 观察工具用文件头指纹识别轮转，避免 size-only 静默漏计；第14窗复核为 32/32/43/8 | 未发布 |
 | 2026-12-22 | [日报错标昨天](2026-12-22-digest-date.md) | 按内容日期判断昨天，缓存不过午夜，编号表情归一 | 未发布 |
 | 2026-12-21 | [看图全挂：自动挑 DSH profile 选中了 acp 空壳](2026-12-21-vision-profile-pick.md) | 桥接没带 `DSH_PROFILE` 时 `findProfileDir` 按目录序先撞上有 `cordis.patch.yml` 的 `acp` 壳（无 providers），媒体模块退回已过期的 `dashscope`，每张图 401/冷却 → `看图跳过`、转文字为空。修法：自动挑优先返回 `parseProviderConfig(patch).length > 0` 的目录（显式 profile 仍优先）；`test-vision-providers` 补壳 profile 用例 **37 passed**、全量 **216/216**、regressions **19 PASS**；真实视觉 API 冒烟 200 + OCR 正确；18:02:53 新桥接 pid `73812` 生效，真实入站图待复核 | 未发布（rev `20261221-v47`） |

@@ -493,7 +493,7 @@ function digestPromptLine() {
       const body = repairPromptText(daily.join("；").replace(/\[表情\d+\]/g, '[表情]'), { maxChars: 110 });
       if (body.dropped > 0) {
         // 可观测：dropped>0 说明上游 daily 生成器又吐了坏文本（不是本层的锅）
-        log(`【昨天】整形：压掉 ${body.dropped} 段重复（${daily.join("；").length} → ${body.chars} 字）`);
+        log(`日报整形：压掉 ${body.dropped} 段重复（${daily.join("；").length} → ${body.chars} 字）`);
       }
       // [localpatch:digest-stamp] mtime 只管新鲜度。外部日报可能迟到，只有本地零点前一天才叫昨天。
       const { period } = dailyDigest;
@@ -714,24 +714,26 @@ function reviewCuePromptLine(st, { consume = true } = {}) {
  * 与收尾提示的区别（别混）：日记按**天**（事实层，补漏）；收尾按**会话**（理解层，即时）。
  * 提示词里只出现一次：第一次拼进提示词就把 diaryCueAt 记成今天，避免同一天反复念。
  */
-function diaryRolloverCueLine(st) {
+function diaryRolloverCueLine(st, { consume = true } = {}) {
   try {
-    const day = new Date().toISOString().slice(0, 10);
+    const now = Date.now();
+    const day = localDayKey(now);
     if (st?.diaryCueDay === day) return '';        // 今天已经提过（或今天已写过）
     let entries = [];
     try { entries = parseDiaryMarkdown(fs.readFileSync(DIARY_PUBLIC, 'utf8')); } catch { entries = []; }
     const cue = dayRolloverDiaryCue({
-      now: Date.now(),
+      now,
       entries,
       pages: readReviewPagesForDigest(),
       lastCueAt: Number(st?.diaryCueAt) || 0,
     });
+    if (!consume) return cue.cue ? `\n\n${cue.line}` : '';
     st.diaryCueDay = day;
     if (!cue.cue) {
       if (cue.reason !== 'all-written') log(`[diary-cue] 不提示（${cue.reason}）`);
       return '';
     }
-    st.diaryCueAt = Date.now();
+    st.diaryCueAt = now;
     try { saveSocialV2State(); } catch {}
     log(`[diary-cue] 提示补写 ${cue.day}（hints=${(cue.hints || []).length}）`);
     return `\n\n${cue.line}`;
@@ -8629,14 +8631,20 @@ async function describeImageForModel(buffer, mimeType) {
 }
   // [localpatch:image-describe-text] 主模型不吃图时，也尽量把画面写成文字塞进上下文
   async function describeMediaToText(media) {
+    const kind = media?.kind === 'face' ? 'face' : media?.kind === 'sticker' ? 'sticker' : 'image';
+    let stage = 'fetch';
     try {
-      if (media?.kind === "face") {
-        const face = await fetchFaceMedia(media);
-        return face?.buffer ? await describeImageForModel(face.buffer, face.mimeType) : "";
+      const img = kind === 'face' ? await fetchFaceMedia(media) : await fetchOneBotImage(media);
+      if (!img?.buffer?.byteLength) {
+        log(`[media] kind=${kind} stage=fetch result=empty`);
+        return '';
       }
-      const img = await fetchOneBotImage(media);
-      return img?.buffer ? await describeImageForModel(img.buffer, img.mimeType) : "";
+      stage = 'vision';
+      const text = await describeImageForModel(img.buffer, img.mimeType);
+      if (!text) log(`[media] kind=${kind} stage=vision result=no-description`);
+      return text || '';
     } catch {
+      log(`[media] kind=${kind} stage=${stage} result=exception`);
       return "";
     }
   }
@@ -14929,8 +14937,13 @@ const askWaiters = new Map(); // key -> { qq, at }
     //   收尾后问「还剩点什么」，跨天后问「昨天那篇还空着」——都只在她自己的提示词里，
     //   不主动发消息，也不改她的收尾/唤醒判断。
     const reviewCueLine = reviewCuePromptLine(st, { consume: reason !== 'debug' });
-    const diaryCueLine = diaryRolloverCueLine(st);
-    const base = roleLine + identityLine + conversationLine + provenanceLine + adminLine + biliLine + liveLine + personLine + routeGuardLine + memoryCardLine + recallLine + voiceLine + tokenLine + initialPromptLine + antiAiLine + proactiveLine + closureLine + stickerLine + stickerMatchLine + replyLine + statusLine + wakeLine + memoryLine + participationLine + fishGuardLine + preSleepLine + "\n\n【说不准就翻原文】细节记不清的时候，用 memory_find 按原话里的字 / 日期 / 谁说的翻**一次**就够；翻不到就直接说记不清——别反复搜，也别凭印象编。\n" + roomPromptLine() + moodPromptLine() + affectLine + coreLine + cognitionLine + digestPromptLine() + notesLine + diaryLine + leafPromptLine() + worldPromptLine() + pendingLine + reviewCueLine + diaryCueLine; // [localpatch:self-world-prompt][localpatch:stage-self-decide][localpatch:diary-share][localpatch:core-wiring][localpatch:bridge-cognition-line][localpatch:review-wake][localpatch:review-cue][localpatch:diary-cue]
+    const diaryCueLine = diaryRolloverCueLine(st, { consume: reason !== 'debug' });
+    const digestLine = digestPromptLine();
+    if (reason !== 'debug') {
+      const header = /^\s*【(昨天|日摘要)(?: · (\d{4}-\d{2}-\d{2}))?】/.exec(digestLine);
+      log(`[digest] wake label=${header?.[1] ?? 'none'} period=${header?.[2] ?? '-'}`);
+    }
+    const base = roleLine + identityLine + conversationLine + provenanceLine + adminLine + biliLine + liveLine + personLine + routeGuardLine + memoryCardLine + recallLine + voiceLine + tokenLine + initialPromptLine + antiAiLine + proactiveLine + closureLine + stickerLine + stickerMatchLine + replyLine + statusLine + wakeLine + memoryLine + participationLine + fishGuardLine + preSleepLine + "\n\n【说不准就翻原文】细节记不清的时候，用 memory_find 按原话里的字 / 日期 / 谁说的翻**一次**就够；翻不到就直接说记不清——别反复搜，也别凭印象编。\n" + roomPromptLine() + moodPromptLine() + affectLine + coreLine + cognitionLine + digestLine + notesLine + diaryLine + leafPromptLine() + worldPromptLine() + pendingLine + reviewCueLine + diaryCueLine; // [localpatch:self-world-prompt][localpatch:stage-self-decide][localpatch:diary-share][localpatch:core-wiring][localpatch:bridge-cognition-line][localpatch:review-wake][localpatch:review-cue][localpatch:diary-cue]
     lastWakePromptMeta = {
       role: roleLine.length,
       identity: identityLine.length,
@@ -16434,7 +16447,7 @@ const askWaiters = new Map(); // key -> { qq, at }
           plainContent += extra;
           log('[media] 入站图片已转文字：' + descs.length + ' 张，' + extra.length + ' 字');
         } else {
-          log('[media] 入站图片转文字为空（视觉接口都没返回内容）');
+          log('[media] 入站图片转文字为空（请核对 fetch 和 vision 分阶段日志）');
         }
       } catch (e) {
         log('[media] 入站图片转文字失败：' + (e?.message ?? e));

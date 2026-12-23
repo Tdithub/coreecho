@@ -545,24 +545,24 @@ export function createStagePending(deps = {}) {
     const pick = classifyReply(text, state.items);
     if (!pick.keep.length && !pick.letGo.length && !pick.postpone.length) return { handled: false };
     const results = { keep: 0, letGo: 0, postpone: 0, failed: 0, limit: 0 };
-    for (const id of pick.keep) {
-      try {
-        const r = await applyAction?.('keep', { id });
-        if (r?.ok === false) results.failed += 1; else results.keep += 1;
-      } catch { results.failed += 1; }
-    }
-    for (const id of pick.letGo) {
-      try {
-        const r = await applyAction?.('let-go', { id, mode: 'down' });
-        if (r?.ok === false) results.failed += 1; else results.letGo += 1;
-      } catch { results.failed += 1; }
+    const settled = new Set();
+    for (const key of ['keep', 'letGo']) {
+      for (const id of new Set(pick[key])) {
+        try {
+          const r = key === 'keep' ? await applyAction?.('keep', { id })
+            : await applyAction?.('let-go', { id, mode: 'down' });
+          if (r?.ok !== true) { results.failed++; continue; }
+          results[key]++;
+          settled.add(String(id));
+        } catch { results.failed++; }
+      }
     }
     const defer = new Map();
     for (const id of pick.postpone) {
       try {
         const r = await applyAction?.('postpone', { id, days: 3 });
-        if (r?.ok === false) {
-          if (r.code === 'POSTPONE_LIMIT') results.limit += 1; else results.failed += 1;
+        if (r?.ok !== true) {
+          if (r?.code === 'POSTPONE_LIMIT') results.limit += 1; else results.failed += 1;
         } else {
           results.postpone += 1;
           // core 给的 daysLeft 是「含这次顺延」的总剩余天数；钳在 0.5~30 天后作为本地的再问时间。
@@ -571,23 +571,23 @@ export function createStagePending(deps = {}) {
         }
       } catch { results.failed += 1; }
     }
-    const settled = new Set([...pick.keep, ...pick.letGo].map(String));
     const remain = state.items
       .filter((it) => !settled.has(String(it.id)))
       .map((it) => (defer.has(String(it.id)) ? { ...it, deferUntil: defer.get(String(it.id)) } : it));
     // 推过的条目要从「问过」账里摘掉：否则到点后 collectPending 仍按旧 pendingSince 判"问过"，再也不问。
     const asked = { ...state.asked };
     for (const id of defer.keys()) delete asked[id];
-    writeState({ ...state, asked, items: remain, askedAt: remain.length ? state.askedAt : 0 });
+    const stateSaved = writeState({ ...state, asked, items: remain, askedAt: remain.length ? state.askedAt : 0 });
     const bits = [];
     if (results.keep) bits.push(`留住了 ${results.keep} 条`);
     if (results.letGo) bits.push(`放下了 ${results.letGo} 条`);
     if (results.postpone) bits.push(`${results.postpone} 条过几天再问你`);
     if (results.limit) bits.push(`${results.limit} 条已经推过两次了，这回得给个准话`);
-    if (results.failed) bits.push(`${results.failed} 条没弄成（插件那头没响应）`);
+    if (results.failed) bits.push(`${results.failed} 条未确认成功，请核对后按以下新编号重试：\n${renderPendingAsk(remain)}`);
+    if (!stateSaved) bits.push('本地待答状态没写进去；刚才成功项可能已执行，请先核对记忆再答，暂勿重试');
     const reply = bits.length ? `${bits.join('，')}。` : '';
     try { appendBridgeLog?.(`[stage-pending] 表态落地：keep=${results.keep} letGo=${results.letGo} postpone=${results.postpone} limit=${results.limit} failed=${results.failed}`); } catch {}
-    return { handled: true, reply, keep: results.keep, letGo: results.letGo, postpone: results.postpone };
+    return { handled: true, reply, keep: results.keep, letGo: results.letGo, postpone: results.postpone, stateSaved };
   }
 
   return Object.freeze({ maybeAsk, handleReply, refresh, cached, promptBlock, markShown, _file: file });

@@ -289,6 +289,7 @@ const tests = [
   'test-memory-stage-demotions.mjs',
   // [localpatch:stage-pending] 3e 降档触发侧：攒批提议（优先插件 pending 查询，失败回退事件流）→ 她表态 → keep/let-go。
   'test-stage-pending.mjs',
+  'test-bridge-retry-clock.mjs',
   // [localpatch:stage-self-decide] 清单进没进提示词：从唤醒提示词反查（闭包里够不着 / 坏文件 / 超 max）。
   'test-stage-prompt.mjs',
   // [localpatch:anchor-retire] 掉层提示要覆盖「散记 + 锚点」两侧：整理稿退后以前是静默的。
