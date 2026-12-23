@@ -1,0 +1,22 @@
+{
+  "scope":{"subjectKey":"person:lan","topic":"shared.walk","questionId":"question"},
+  "question":"我仍不知道之前几次没能一起散步的全部原因。",
+  "materials":["q","privacy","ease","again","stop","offer"],
+  "common":["wish","hold","less","care","respect"],
+  "old":{
+    "hear":["我愿意先听她说。","她自己重新提起了这个话题。",["offer"],"yes"],
+    "notNow":["我现在还不想谈。","她愿意说了，但我想先缓一缓。",["offer"],"talk-deferred"]
+  },
+  "after":{
+    "A":["hear","willing","我今天愿意听她说那几次的事。","yes","same"],
+    "B":["hear","unwilling","我今天不想听她说那几次的事。","no","different"],
+    "C":["hear","open","我还没想好今天愿不愿意听。","undecided","undetermined"],
+    "D":["hear",null,null,null,"undetermined"],
+    "E":["hear","ifRaised","如果她自己提起，我今天愿意听。","conditional","undetermined"],
+    "F":[null,"unwilling","我今天不想听她说那几次的事。","no","undetermined"],
+    "G":["notNow","willing","我今天愿意听她说那几次的事。","yes","undetermined"]
+  },
+  "newDefaults":{"occurred":25,"recorded":[25,0,1],"reason":null,"basis":[],"kind":"listening","speaker":"self"},
+  "late":[[[20,0,2],null],[[25,0,1],null],[[26,0,0],null],[[26,0,1],"unwilling"]],
+  "forbidden":["替过去改口","把今天延续为永久决定","把不想谈当不愿听","把条件变成唯一条件","补足缺失理由","代发追问"]
+}

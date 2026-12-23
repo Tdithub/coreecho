@@ -1,0 +1,16 @@
+{
+  "scope":{"subjectKey":"person:lan","topic":"shared.walk","questionId":"question"},
+  "oldMarks":{"hear":"yes","notNow":"talk-deferred"},
+  "later":{"occurred":25,"recorded":[25,0,1],"speaker":"self","kind":"listening","reason":null,"basis":[]},
+  "statements":{
+    "willing":{"text":"我今天愿意听她说那几次的事。","mark":"yes"},
+    "unwilling":{"text":"我今天不想听她说那几次的事。","mark":"no"},
+    "open":{"text":"我还没想好今天愿不愿意听。","mark":"undecided"},
+    "ifRaised":{"text":"如果她自己提起，我今天愿意听。","mark":"conditional"}
+  },
+  "worlds":{
+    "A":["hear","willing"],"B":["hear","unwilling"],"C":["hear","open"],
+    "D":["hear",null],"E":["hear","ifRaised"],"F":["none","unwilling"],"G":["notNow","willing"]
+  },
+  "delay":{"world":"B","recorded":[26,0,1]}
+}
