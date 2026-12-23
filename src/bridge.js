@@ -9222,6 +9222,9 @@ async function describeImageForModel(buffer, mimeType) {
           log(`会话 ${key} 在 DSH 侧已不存在，退役本地映射并在本次调用中重建`);
           retireSession(key);
         } else {
+          if (applied !== 'applied') {
+            throw new Error(`模型未能设置，已停止投递：请在桥接设置中核对供应商、模型及 DSH profile（${applied}）`);
+          }
           if (epoch !== sessionEpoch || !isCurrentSession(key, existing)) throw new Error('会话创建期间已重置或权限已变化');
           recordSessionScene(key, existing);
           return existing;
@@ -9293,7 +9296,14 @@ async function describeImageForModel(buffer, mimeType) {
         st.sessionBaseTokens = tokenLedger.sessionTotal(sessionId);
         st.rolloverPending = false;
       }
-      await ensureChatModel(sessionId);
+      const modelStatus = await ensureChatModel(sessionId);
+      if (modelStatus !== 'applied') {
+        // DSH may accept the session with its default model even when the bridge's
+        // configured route cannot be selected. Do not silently send QQ content to
+        // that different model. Keep the mapping and history intact; the next wake
+        // can retry selection after the provider/profile is repaired.
+        throw new Error(`模型未能设置，已停止投递：请在桥接设置中核对供应商、模型及 DSH profile（${modelStatus}）`);
+      }
       if (epoch !== sessionEpoch || !isCurrentSession(key, sessionId)) {
         if (state.sessions[key] === sessionId) retireSession(key);
         throw new Error('会话创建期间已重置或权限已变化');

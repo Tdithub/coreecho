@@ -77,6 +77,19 @@ await test('reset during model selection cannot return a detached session', asyn
   await assert.rejects(h.ensureSession('private:123'));
   assert.equal(h.state.sessions['private:123'], undefined);
 });
+await test('existing session with unavailable configured model fails closed', async (h) => {
+  const sid = await h.ensureSession('private:123');
+  h.cfg.dsh.model = 'unavailable-fixture-model';
+  h.api.sessions.selectModel = async () => ({ result: { ok: false, error: { code: 'MODEL_UNAVAILABLE', message: 'Select an available model before sending a message.' } } });
+  await assert.rejects(h.ensureSession('private:123'), /模型未能设置，已停止投递/);
+  assert.equal(h.state.sessions['private:123'], sid, 'preserve history and mapping for recovery');
+});
+await test('new session is never prompted when configured model cannot be selected', async (h) => {
+  h.api.sessions.selectModel = async () => ({ result: { ok: false, error: { code: 'MODEL_UNAVAILABLE', message: 'Select an available model before sending a message.' } } });
+  await assert.rejects(h.ensureSession('private:123'), /模型未能设置，已停止投递/);
+  assert.equal(h.calls.prompts.length, 0);
+  assert.equal(h.state.sessions['private:123'], 'fixture-1', 'preserve accepted DSH session for later recovery');
+});
 await test('malformed HTTP request targets return 400 without hanging', async (h) => {
   const server = h.startConsoleServer();
   if (!server.listening) await new Promise((resolve) => server.once('listening', resolve));

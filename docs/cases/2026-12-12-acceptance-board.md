@@ -2,6 +2,8 @@
 
 > 12-23 增量：12-22 13:06、17:19 实降 2+1，17:27 实升 1（插件 stage 日志）；另 8 条 proposed 不能并入。日志轮转已通过临时盘边界验证；[重试、跨夜及诊断](2026-12-23-bridge-retry-clock.md) 离线用例通过。profile 恢复并重启后已有真实摘要标记 `日摘要 / 2026-12-20`，旧 00:26 标题仍不可回溯；图片与挂起失败重试待自然样本。
 
+> 12-23 19:54 模型诊断增量：`qq_send_message` 与 `qq_close_conversation` 工具回执均成功，空响应错误在其后。此前真实日志已出现同类 `ideastead` 无适配器和模型目录 404；本次 setup 前后 profile 备份的 provider keys 一致（`custom-openai`, `custom-glm`），但默认模型 `custom-openai/gpt-5.6-sol` 与 CoreEcho 固定配置 `ideastead/deepseek-v4.1-flash-1214` 分歧。桥接新增选模失败阻断，防止静默用默认模型；真实 provider 修复待核实，未自动换模型或重启。
+
 > 这是**看板**，不是案例复盘：它回答「19 张票现在各自落在哪、证据在哪一行、下一步等什么」。
 > 结论看 §一；口径和证据看 §〇/§二；这两天该干什么看 §四；交接看 §六。
 > 前一份相关文档是 [`2026-12-11-power-on-checklist.md`](2026-12-11-power-on-checklist.md)（通电检查单），两者口径冲突处**以本份为准**，理由见 §三。
