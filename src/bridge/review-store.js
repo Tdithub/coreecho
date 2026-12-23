@@ -24,8 +24,11 @@ export const recentReviewPages = pages => pages.slice(-REVIEW_STORE_MAX_PAGES);
  * @param {object} o.core   core/review-anchor.js 的导出（判据住 core）
  * @param {string} o.memoryDir 当前角色记忆目录（activeMemoryPaths().dir）
  * @param {(msg:string)=>void} [o.log]
+ * @param {()=>typeof import('node:sqlite').DatabaseSync} [o.getDatabaseSync] 仅在需要写入时加载
  */
-export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } = {}) {
+export function createReviewStore({ fs, path, core = {}, memoryDir = '', log,
+  getDatabaseSync = () => process.getBuiltinModule('node:sqlite')?.DatabaseSync,
+} = {}) {
   const {
     normalizeReviewPage,
     normalizeReviewConfig,
@@ -41,7 +44,6 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
 
   const dirOf = (dir) => String(dir ?? memoryDir ?? '');
   const fileOf = (dir) => path.join(dirOf(dir), REVIEW_STORE_FILE);
-  const lockOf = (dir) => `${fileOf(dir)}.lock`;
 
   const failure = (code, error, hint) => ({ ok: false, code, error, hint, reason: `${error}；${hint}` });
   const outside = () => failure('REVIEW_OUTSIDE_WINDOW', '不能改写窗口外的历史页', '请先核对历史页编号，不要重复写入');
@@ -52,36 +54,57 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
   const notFound = () => withReason('not-found', 'REVIEW_NOT_FOUND', '找不到这篇记忆锚点', '请核对可见页的完整编号或标题');
   const validIdType = id => typeof id === 'string' || Number.isSafeInteger(id);
 
-  // 在读册前独占同目录锁。慢写者也可能仍存活，不按锁龄接管。
-  function withBookLock(dir, fn) {
-    const lock = lockOf(dir);
-    try {
-      fs.mkdirSync(path.dirname(lock), { recursive: true });
-      let wait;
-      for (let attempt = 0; ; attempt++) {
-        try {
-          fs.mkdirSync(lock, { mode: 0o700 });
-          break;
-        } catch (e) {
-          if (e?.code !== 'EEXIST') throw e;
-          if (attempt >= 6) return failure('REVIEW_BUSY', '整理册写入繁忙，本次未保存', '请稍后重试；持续繁忙时先停用全部写入端并检查遗留锁');
-          wait ??= new Int32Array(new SharedArrayBuffer(4));
-          Atomics.wait(wait, 0, 0, 20);
-        }
-      }
-    } catch {
-      return failure('REVIEW_LOCK_FAILED', '无法建立整理稿写入锁', '请检查目录与写权限后重试');
+  // 只用 SQLite 的本地进程锁。守卫始终为空，不建表、不写正文、不删除或替换。
+  function checkGuard(guard, required) {
+    const stat = fs.lstatSync(guard, { throwIfNoEntry: false });
+    if ((!stat && required) || (stat && (!stat.isFile() || stat.size !== 0 || stat.nlink !== 1))) {
+      throw new Error('unexpected guard');
     }
-    let result;
+    for (const suffix of ['-journal', '-wal', '-shm']) {
+      if (fs.lstatSync(guard + suffix, { throwIfNoEntry: false })) throw new Error('unexpected side file');
+    }
+    return stat;
+  }
+
+  function withBookLock(dir, fn) {
+    const file = fileOf(dir);
+    const guard = `${file}.guard.sqlite`;
+    const legacy = () => fs.lstatSync(`${file}.lock`, { throwIfNoEntry: false });
+    const busy = hint => failure('REVIEW_BUSY', '整理册写入繁忙，本次未保存', hint);
+    let db, locked = false, result;
     try {
+      try {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        const legacyHint = '请先停用全部写入端，核对旧锁后再重试';
+        if (legacy()) return busy(legacyHint);
+        const DatabaseSync = getDatabaseSync();
+        const before = checkGuard(guard, false);
+        db = new DatabaseSync(guard);
+        db.exec('PRAGMA busy_timeout=120');
+        // 即使没有表，默认事务也会产生磁盘日志，强退后会与异常侧文件混淆。
+        if (db.prepare('PRAGMA journal_mode=MEMORY').get()?.journal_mode !== 'memory') {
+          throw new Error('in-memory journal unavailable');
+        }
+        db.exec('BEGIN IMMEDIATE');
+        locked = true;
+        const current = checkGuard(guard, true);
+        if (before && (current.dev !== before.dev || current.ino !== before.ino)) throw new Error('guard changed');
+        if (legacy()) return busy(legacyHint);
+      } catch (e) {
+        if (e?.code === 'ERR_SQLITE_ERROR' && e.errcode === 5) return busy('请稍后重试');
+        return failure('REVIEW_LOCK_FAILED', '无法建立整理册写入保护', '请检查 Node 的 SQLite 支持、目录权限及守卫文件，勿直接删除');
+      }
       result = fn();
       return result;
     } finally {
-      try { fs.rmdirSync(lock); } catch {
+      let releaseFailed = false;
+      try { if (locked) db.exec('ROLLBACK'); } catch { releaseFailed = true; }
+      try { db?.close(); } catch { releaseFailed = true; }
+      if (releaseFailed) {
         // 已经提交的写入不能报成失败，否则调用方重试可能重复新增。
-        const warning = '整理册锁未释放，请先核对本次结果，停用全部写入端后检查遗留锁';
+        const warning = '整理册写入保护释放异常，请核对本次结果，不要重复提交';
         if (result) result.warning = warning;
-        log?.(`[review-store] ${warning}`);
+        try { log?.(`[review-store] ${warning}`); } catch { /* 日志故障不改变提交结果。 */ }
       }
     }
   }

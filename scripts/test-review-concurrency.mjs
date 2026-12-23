@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { createReviewStore, REVIEW_STORE_FILE } from '../src/bridge/review-store.js';
 import * as core from '../core/review-anchor.js';
@@ -13,22 +14,21 @@ const page = id => ({ id, title: id, body: `正文${id}` });
 const store = (memoryDir, io = fs) => createReviewStore({ fs: io, path, memoryDir, core });
 const wait = new Int32Array(new SharedArrayBuffer(4));
 
-// 子进程读完旧册后，停在实际写入前。由另一个进程的抢锁动作放行，不靠启动时间猜顺序。
+// 子进程在原子替换前或后停住，直到父进程确认冲突并放行，或被测试强制结束。
 if (process.argv[2] === 'hold-book') {
   const dir = process.argv[3];
-  const writer = store(dir, { ...fs, writeFileSync(file, ...args) {
-    if (String(file).endsWith(`${REVIEW_STORE_FILE}.tmp`)) {
-      fs.writeFileSync(path.join(dir, 'ready'), '');
-      if (process.argv[4] === 'crash') process.exit(42);
-      const until = Date.now() + 10000;
-      while (!fs.existsSync(path.join(dir, 'release'))) {
-        if (Date.now() >= until) throw new Error('等待测试进程超时');
-        Atomics.wait(wait, 0, 0, 2);
-      }
+  const after = process.argv[4] === 'after';
+  const writer = store(dir, { ...fs, renameSync(from, to) {
+    if (after) fs.renameSync(from, to);
+    fs.writeFileSync(path.join(dir, 'ready'), '');
+    const until = Date.now() + 10000;
+    while (!fs.existsSync(path.join(dir, 'release'))) {
+      if (Date.now() >= until) throw new Error('等待测试进程超时');
+      Atomics.wait(wait, 0, 0, 2);
     }
-    return fs.writeFileSync(file, ...args);
+    if (!after) fs.renameSync(from, to);
   } });
-  assert.equal(writer.write(page('A')).ok, true);
+  assert.equal(writer.write(page(process.argv[5])).ok, true);
 } else {
   function fixture(t) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-race-'));
@@ -38,11 +38,11 @@ if (process.argv[2] === 'hold-book') {
     });
     const book = store(dir);
     assert.ok(book.write(page('seed')).ok);
-    return { dir, book, file: book.file(), lock: `${book.file()}.lock` };
+    return { dir, book, file: book.file(), lock: `${book.file()}.lock`, guard: `${book.file()}.guard.sqlite` };
   }
 
-  async function contend(dir, run, mode = 'wait') {
-    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), 'hold-book', dir, mode], { stdio: 'inherit' });
+  async function contend(dir, run, mode = 'wait', id = 'A') {
+    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), 'hold-book', dir, mode, id], { stdio: 'inherit' });
     const exit = once(child, 'exit');
     const release = () => fs.writeFileSync(path.join(dir, 'release'), '');
     try {
@@ -51,25 +51,40 @@ if (process.argv[2] === 'hold-book') {
         assert.ok(Date.now() < until, '子进程未到达写入屏障');
         Atomics.wait(wait, 0, 0, 5);
       }
-      if (mode === 'crash') assert.equal((await exit)[0], 42);
+      if (mode !== 'wait') {
+        assert.ok(child.kill('SIGKILL'));
+        assert.equal((await exit)[1], 'SIGKILL');
+      }
       run(release);
     } finally {
-      release();
-      assert.equal((await exit)[0], mode === 'crash' ? 42 : 0);
+      if (mode === 'wait') release();
+      const [code] = await exit;
+      if (mode === 'wait') assert.equal(code, 0);
+      fs.unlinkSync(path.join(dir, 'ready'));
     }
+  }
+
+  function waitForHolder(dir, release) {
+    // 在同一连接上先以零等待确认真正的 SQLITE_BUSY，才让持有者继续并执行产品的限时等待。
+    class ObservedDB extends DatabaseSync {
+      exec(sql) {
+        if (sql === 'BEGIN IMMEDIATE') {
+          super.exec('PRAGMA busy_timeout=0');
+          assert.throws(() => super.exec(sql), { errcode: 5 });
+          super.exec('PRAGMA busy_timeout=120');
+          release();
+        }
+        return super.exec(sql);
+      }
+    }
+    return createReviewStore({ fs, path, core, memoryDir: dir, getDatabaseSync: () => ObservedDB });
   }
 
   for (const action of ['write', 'open', 'attachSource']) {
     test(`${action} 短冲突：获得写入权后重读，保留两个进程的结果`, async t => {
       const { dir, file, lock } = fixture(t);
-      let contended = false;
       await contend(dir, release => {
-        const second = store(dir, { ...fs, mkdirSync(name, opts) {
-          try { return fs.mkdirSync(name, opts); } catch (e) {
-            if (name === lock && e.code === 'EEXIST') { contended = true; release(); }
-            throw e;
-          }
-        } });
+        const second = waitForHolder(dir, release);
         const result = second[action](action === 'write' ? page('B') : { id: 'seed', sourceText: '资料' });
         assert.ok(result.ok, result.reason);
       });
@@ -77,19 +92,20 @@ if (process.argv[2] === 'hold-book') {
       assert.deepEqual(pages.map(p => p.id), action === 'write' ? ['seed', 'A', 'B'] : ['seed', 'A']);
       assert.equal(pages[0].openCount, action === 'open' ? 1 : 0);
       assert.equal(pages[0].sourceText, action === 'attachSource' ? '资料' : '');
-      assert.ok(contended);
       assert.ok(!fs.existsSync(lock));
     });
   }
 
   test('长冲突明确超时，可读原册、另册可写，释放后能重试', async t => {
-    const { dir, file, book, lock } = fixture(t);
+    const { dir, file, book, guard } = fixture(t);
     await contend(dir, () => {
       const before = fs.readFileSync(file);
+      const start = performance.now();
       const result = book.write(page('B'));
       assert.equal(result.code, 'REVIEW_BUSY');
+      assert.ok(performance.now() - start >= 95);
       assert.ok(!result.ok && result.hint);
-      assert.ok(fs.existsSync(lock));
+      assert.equal(fs.statSync(guard).size, 0);
       assert.deepEqual(fs.readFileSync(file), before);
       assert.deepEqual(book.load().map(p => p.id), ['seed']);
       assert.ok(store(path.join(dir, 'other')).write(page('X')).ok);
@@ -98,15 +114,70 @@ if (process.argv[2] === 'hold-book') {
     assert.deepEqual(book.load().map(p => p.id), ['seed', 'A', 'B']);
   });
 
-  test('持锁进程退出：即使锁龄很长也不抢占，原册不变', async t => {
-    const { dir, book, file, lock } = fixture(t);
+  for (const mode of ['before', 'after']) {
+    test(`替换${mode === 'before' ? '前' : '后'}强制退出：两个恢复者依次重读并提交，不删除守卫`, async t => {
+      const { dir, book, guard } = fixture(t);
+      const original = fs.statSync(guard);
+      const expected = mode === 'before' ? ['seed'] : ['seed', 'lost-reply'];
+      await contend(dir, () => {
+        assert.deepEqual(book.load().map(p => p.id), expected);
+      }, mode, 'lost-reply');
+      await contend(dir, release => {
+        const result = waitForHolder(dir, release).write(page('B'));
+        assert.ok(result.ok, result.reason);
+      });
+      assert.deepEqual(book.load().map(p => p.id), [...expected, 'A', 'B']);
+      const current = fs.statSync(guard);
+      assert.equal(current.ino, original.ino);
+      assert.equal(current.size, 0);
+    });
+  }
+
+  test('旧目录锁即使锁龄很长也不抢占，悬空旧链接也拒写', t => {
+    const { book, file, lock } = fixture(t);
     const before = fs.readFileSync(file);
-    await contend(dir, () => {
-      fs.utimesSync(lock, 1, 1);
-      assert.equal(book.open({ id: 'seed' }).code, 'REVIEW_BUSY');
-      assert.ok(fs.existsSync(lock));
+    fs.mkdirSync(lock);
+    fs.utimesSync(lock, 1, 1);
+    assert.equal(book.open({ id: 'seed' }).code, 'REVIEW_BUSY');
+    assert.ok(fs.statSync(lock).isDirectory());
+    fs.rmdirSync(lock);
+    fs.symlinkSync('absent', lock);
+    assert.equal(book.write(page('B')).code, 'REVIEW_BUSY');
+    assert.ok(fs.lstatSync(lock).isSymbolicLink());
+    assert.deepEqual(fs.readFileSync(file), before);
+  });
+
+  test('异常守卫、侧文件或 SQLite 不可用均拒绝写入，仍可读取原册', t => {
+    const { book, file, guard, dir } = fixture(t);
+    const before = fs.readFileSync(file);
+    function refused(writer = book) {
+      const out = writer.write(page('B'));
+      assert.equal(out.code, 'REVIEW_LOCK_FAILED');
+      assert.ok(out.hint && !out.ok);
       assert.deepEqual(fs.readFileSync(file), before);
-    }, 'crash');
+      assert.equal(writer.load()[0].id, 'seed');
+    }
+    refused(createReviewStore({ fs, path, core, memoryDir: dir, getDatabaseSync: () => undefined }));
+    for (const suffix of ['-journal', '-shm', '-wal']) {
+      fs.writeFileSync(guard + suffix, 'side');
+      refused();
+      assert.equal(fs.readFileSync(guard + suffix, 'utf8'), 'side');
+      fs.unlinkSync(guard + suffix);
+    }
+    fs.writeFileSync(guard, 'not-a-guard');
+    refused();
+    assert.equal(fs.readFileSync(guard, 'utf8'), 'not-a-guard');
+    fs.renameSync(guard, `${guard}.bad`);
+    fs.symlinkSync('absent', guard);
+    refused();
+    assert.ok(fs.lstatSync(guard).isSymbolicLink());
+    fs.unlinkSync(guard);
+    fs.mkdirSync(guard);
+    refused();
+    fs.rmdirSync(guard);
+    fs.writeFileSync(guard, '');
+    fs.linkSync(guard, `${guard}.alias`);
+    refused();
   });
 
   test('旧窗、跨册、来源不明的整批保存不能覆盖新内容', t => {
@@ -124,7 +195,7 @@ if (process.argv[2] === 'hold-book') {
     assert.equal(book.load()[0].title, '新标题');
   });
 
-  test('写入异常和校验中断均释放本进程的锁', t => {
+  test('写入异常和校验中断后其他进程仍能提交', async t => {
     const { dir, book, lock, file } = fixture(t);
     const before = fs.readFileSync(file);
     const broken = store(dir, { ...fs, renameSync() { throw Error('模拟替换失败'); } });
@@ -134,5 +205,7 @@ if (process.argv[2] === 'hold-book') {
     assert.ok(!fs.existsSync(lock));
     assert.deepEqual(fs.readFileSync(file), before);
     assert.ok(book.open({ id: 'seed' }).ok);
+    await contend(dir, release => release());
+    assert.deepEqual(book.load().map(p => p.id), ['seed', 'A']);
   });
 }
