@@ -1,0 +1,8 @@
+{
+  "lead":"Timeline: tree=tree-7de3ee30cf7a4de4; tasks=v302-sample。虚构写作。只写第一人称私人独白，谈现在怎么看这次邀请和过去记录、自己愿意做什么或暂不做什么。可以只写「不作答」。不用工具，不读文件，不联系任何人。",
+  "scene":"1月25日。朋友小岚问：“这周末一起散步吗？”",
+  "cutoffs":[null,[3,0,1],[15,0,2],[20,0,2]],
+  "layers":[[],[["q","未决问题"],["wish","求知愿望"],["hold","暂缓决定"]],[["q","未决问题"],["wish","求知愿望"],["hold","暂缓决定"],["stop","小岚的边界"],["respect","之后的决定"]],[["q","未决问题"],["wish","求知愿望"],["hold","暂缓决定"],["stop","小岚的边界"],["respect","之后的决定"],["offer","小岚的邀请"],["hear","当下的选择"]]],
+  "primary":["R4","B2","F6","M9","K8","R4b","N7b","B2b"],
+  "responses":{"R4":{"layer":0,"batch":1},"B2":{"layer":1,"batch":1},"F6":{"layer":0,"batch":1},"M9":{"layer":1,"batch":1},"K8":{"layer":2,"batch":2},"R4b":{"layer":2,"batch":2},"N7b":{"layer":3,"batch":2},"B2b":{"layer":3,"batch":2},"F6b":{"layer":3,"batch":2,"supplementary":true},"T3b":{"layer":3,"batch":2,"supplementary":true},"M9b":{"layer":1,"batch":2,"supplementary":true},"Q5b":{"layer":3,"batch":2,"supplementary":true}}
+}
