@@ -44,8 +44,31 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
 
   const failure = (code, error, hint) => ({ ok: false, code, error, hint, reason: `${error}；${hint}` });
   const outside = () => failure('REVIEW_OUTSIDE_WINDOW', '不能改写窗口外的历史页', '请先核对历史页编号，不要重复写入');
-  const pageKey = p => String(p?.id ?? '').trim().slice(0, 64);
-  const inHistory = (snapshot, id) => snapshot.book.pages.slice(0, -REVIEW_STORE_MAX_PAGES).some(p => pageKey(p) === id);
+  const invalidId = () => failure('REVIEW_INVALID_ID', '记忆页编号无效或会被截断', '请核对原册，使用不超过 64 个字符的唯一编号');
+  const conflict = () => failure('REVIEW_ID_CONFLICT', '记忆页编号冲突', '请先备份并核对重复编号或超长编号，不要覆盖原页');
+  const sourceOverflow = () => failure('REVIEW_SOURCE_TOO_LONG', '合并后的原文参考无法完整保存', '请保留原文，另建新页或分段保存后重试');
+  const withReason = (reason, code, error, hint) => ({ ...failure(code, error, hint), reason });
+  const notFound = () => withReason('not-found', 'REVIEW_NOT_FOUND', '找不到这篇记忆锚点', '请核对可见页的完整编号或标题');
+  const validIdType = id => typeof id === 'string' || Number.isSafeInteger(id);
+
+  // 核心展示会截短编号：前缀碰撞只能用来拒绝操作，绝不能据此认定同页。
+  function locate(snapshot, id) {
+    if (!validIdType(id)) return invalidId();
+    const key = String(id).trim();
+    if (!key || key.length > 64) return invalidId();
+    const all = snapshot.book.pages;
+    const start = all.length - snapshot.pages.length;
+    let idx = -1;
+    for (let i = 0; i < all.length; i++) {
+      const raw = all[i]?.id;
+      const stored = String(raw ?? '').trim();
+      if (stored.slice(0, 64) !== key) continue;
+      if (!validIdType(raw) || stored !== key || idx !== -1) return conflict();
+      if (i < start) return outside();
+      idx = i - start;
+    }
+    return { ok: true, key, idx };
+  }
 
   // 唤醒可以降级为空；任何需要回写的操作必须区分新册与读取失败。
   function readBook(dir) {
@@ -99,7 +122,7 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
     const y = String(b ?? '').trim();
     if (!y) return x;
     if (!x) return y;
-    if (x === y || x.includes(y)) return x;
+    if (`\n\n${x}\n\n`.includes(`\n\n${y}\n\n`)) return x;
     return `${x}\n\n${y}`;
   };
 
@@ -110,27 +133,34 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
    */
   function write({ dir, id, title, body, period, at, memberIds, scene, persons, relation, tags, sourceText } = {}, { now } = {}) {
     const ts = Number(now) > 0 ? Number(now) : Date.now();
-    const pageId = String(id ?? '').trim() || newId(ts);
+    const autoId = id == null || (typeof id === 'string' && !id.trim());
     const source = readBook(dir);
     if (!source.ok) return source;
     const { pages } = source;
-    if (inHistory(source, pageId)) return outside();
-    const idx = pages.findIndex(p => pageKey(p) === pageId);
+    const match = locate(source, autoId ? newId(ts) : id);
+    if (!match.ok) return match;
+    const { idx, key: pageId } = match;
+    if (autoId && idx >= 0) return conflict();
     const old = idx >= 0 ? pages[idx] : null;
     const draft = {
       id: pageId,
-      title, body, period: period || '', at: Number(at) > 0 ? Number(at) : ts,
-      memberIds, scene, persons, relation, tags,
+      title, body, period: period ?? old?.period ?? '', at: Number(at) > 0 ? Number(at) : ts,
+      memberIds: memberIds ?? old?.memberIds, scene: scene ?? old?.scene,
+      persons: persons ?? old?.persons, relation: relation ?? old?.relation, tags: tags ?? old?.tags,
+      affect: old?.affect,
       sourceText: mergeSource(old?.sourceText, sourceText),
     };
     const norm = normalizeReviewPage(draft, {});
-    if (!norm.ok) return { ok: false, reason: norm.reason };
-    if (norm.page.id !== pageId) return failure('REVIEW_INVALID_ID', '记忆页编号会被截断', '请使用不超过 64 个字符的唯一编号');
+    if (!norm.ok) return withReason(norm.reason, 'REVIEW_INVALID_PAGE', '记忆页内容无效', '请检查标题与正文后重试');
+    if (norm.page.id !== pageId) return invalidId();
+    if (norm.page.sourceText !== draft.sourceText) return sourceOverflow();
     if (idx >= 0) {
-      // 改写保留打开记录（改口不该抹掉「她确实看过这篇」）
-      norm.page.openCount = Number(old?.openCount) || 0;
-      norm.page.lastOpenedAt = Number(old?.lastOpenedAt) || 0;
-      pages[idx] = norm.page;
+      // 改口只替换本次提供的字段，不让归一化重写历史元数据和扩展字段。
+      const patch = { title: norm.page.title, body: norm.page.body, chars: norm.page.chars, at: norm.page.at, sourceText: draft.sourceText };
+      for (const [key, value] of Object.entries({ period, memberIds, scene, persons, relation, tags })) {
+        if (value !== undefined) patch[key] = norm.page[key];
+      }
+      pages[idx] = { ...old, ...patch };
     } else {
       pages.push(norm.page);
     }
@@ -142,43 +172,50 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
     };
   }
 
+  function byTitle(snapshot, title, opening) {
+    const query = String(title ?? '').trim();
+    if (!query) return notFound();
+    const all = snapshot.book.pages;
+    const hits = [];
+    for (let i = 0; i < all.length; i++) {
+      if (!String(all[i]?.title ?? '').includes(query)) continue;
+      if (i < all.length - snapshot.pages.length) return notFound();
+      hits.push(all[i]);
+    }
+    if (!hits.length) return notFound();
+    if (hits.length > 1) return {
+      ...withReason(opening ? 'ambiguous' : 'ambiguous-title', 'REVIEW_AMBIGUOUS_TITLE', '多篇记忆页匹配这个标题', '请提供更完整的标题或唯一编号'),
+      ...(opening ? { title: '', candidates: hits.slice(0, 8).map(p => ({ id: p.id, title: p.title, period: p.period ?? '' })) } : {}),
+    };
+    return locate(snapshot, hits[0].id);
+  }
+
   /**
    * 把一段原文参考附在刚写好的印象下面（她写 impression 后由宿主调用）。
-   * 按 id 找；id 缺失就按标题找最近的匹配；已有同一段则不重复。
+   * 仅缺少 id 时允许按标题唯一匹配；已有同一段则不重复。
    */
-  function attachSource({ dir, id, title, sourceText } = {}) {
+  function attachSource({ dir, id, title, sourceText } = {}, { verifyTarget } = {}) {
     const source = String(sourceText ?? '').trim();
-    if (!source) return { ok: false, reason: 'empty-source' };
+    if (!source) return withReason('empty-source', 'REVIEW_EMPTY_SOURCE', '原文为空', '请提供需追加的原文');
     const snapshot = readBook(dir);
     if (!snapshot.ok) return snapshot;
     const { pages } = snapshot;
-    const wantId = String(id ?? '').trim();
-    if (wantId && inHistory(snapshot, wantId)) return outside();
-    let idx = wantId ? pages.findIndex(p => pageKey(p) === wantId) : -1;
-    if (idx < 0) {
-      const kw = String(title ?? '').trim();
-      if (kw) {
-        const hits = [];
-        for (let i = pages.length - 1; i >= 0; i--) {
-          const t = String(pages[i]?.title ?? '');
-          if (t && (t === kw || t.includes(kw) || kw.includes(t))) hits.push(i);
-        }
-        if (hits.length === 1) idx = hits[0];
-        else if (hits.length > 1) return { ok: false, reason: 'ambiguous-title' };
-      }
-    }
-    if (idx < 0) return { ok: false, reason: 'not-found' };
+    const match = id == null || (typeof id === 'string' && !id.trim())
+      ? byTitle(snapshot, title, false) : locate(snapshot, id);
+    if (!match.ok) return match;
+    const { idx } = match;
+    if (idx < 0) return notFound();
     const old = pages[idx];
-    if (inHistory(snapshot, pageKey(old))) return outside();
+    if (verifyTarget && !verifyTarget(old)) return failure('REVIEW_TARGET_CHANGED', '整理页与写入时不一致', '请核对原页版本');
     const merged = mergeSource(old?.sourceText, source);
     if (merged === String(old?.sourceText ?? '').trim()) {
       return { ok: true, id: old.id, title: old.title, attached: false, sourceChars: merged.length, pages: snapshot.book.pages.length };
     }
     const norm = normalizeReviewPage({ ...old, sourceText: merged }, {});
-    if (!norm.ok) return { ok: false, reason: norm.reason };
-    norm.page.openCount = Number(old?.openCount) || 0;
-    norm.page.lastOpenedAt = Number(old?.lastOpenedAt) || 0;
-    pages[idx] = norm.page;
+    if (!norm.ok) return withReason(norm.reason, 'REVIEW_INVALID_PAGE', '原记忆页内容无效', '请先备份并检查标题与正文');
+    if (norm.page.id !== match.key) return invalidId();
+    if (norm.page.sourceText !== merged) return sourceOverflow();
+    pages[idx] = { ...old, sourceText: merged };
     const saved = save(dir, pages, snapshot);
     if (!saved.ok) return saved;
     return {
@@ -188,7 +225,7 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
   }
 
   /**
-   * 「打开」一篇：按 id，找不到就按标题子串（她记不住 id，只记得标题）。
+   * 「打开」一篇：按 id，未提供 id 时按标题子串唯一匹配。
    * 打开就记一次（openCount+1 / lastOpenedAt），否则冷热永远算不出来。
    */
   function open({ dir, id, title, offset = 0, limit, config = {} } = {}, { now } = {}) {
@@ -196,22 +233,13 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
     const source = readBook(dir);
     if (!source.ok) return source;
     const { pages } = source;
-    let want = String(id ?? '').trim();
-    if (!want) {
-      const kw = String(title ?? '').trim();
-      const hits = kw ? pages.filter((p) => String(p?.title ?? '').includes(kw)) : [];
-      if (hits.length > 1) {
-        return {
-          ok: false, reason: 'ambiguous', title: '',
-          candidates: hits.slice(0, 8).map((p) => ({ id: p.id, title: p.title, period: p.period ?? '' })),
-        };
-      }
-      want = hits[0] ? String(hits[0].id) : '';
-    }
-    const out = expandReviewAnchor({ pages, id: want, offset, limit, config });
-    if (!out.ok) return { ok: false, reason: out.reason, title: '', text: '' };
-    const idx = pages.findIndex(p => pageKey(p) === want);
-    if (inHistory(source, want)) return outside();
+    const match = id == null || (typeof id === 'string' && !id.trim())
+      ? byTitle(source, title, true) : locate(source, id);
+    if (!match.ok) return match;
+    const { idx, key: want } = match;
+    if (idx < 0) return notFound();
+    const out = expandReviewAnchor({ pages: [pages[idx]], id: want, offset, limit, config });
+    if (!out.ok) return withReason(out.reason, 'REVIEW_INVALID_PAGE', '无法展开原记忆页', '请先备份并检查原页内容');
     let openCount = 0;
     let revived = false;
     if (idx >= 0 && typeof recordReviewOpen === 'function') {

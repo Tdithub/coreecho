@@ -6775,7 +6775,7 @@ async function main() {
                 'disabled': '二代模式已关闭',
                 'not-allowed': '当前会话不在允许范围内',
               }[out?.reason] || '整理轮未启动';
-              sendJson({ ok: false, error: out?.error ? `整理轮未启动：${out.error}` : reasonText, code: 'REVIEW_START_FAILED', reason: out?.reason || '' }, 409);
+              sendJson({ ok: false, error: out?.error ? `整理轮未启动：${out.error}` : reasonText, code: out?.code || 'REVIEW_START_FAILED', hint: out?.hint, reason: out?.reason || '' }, 409);
               return;
             }
             sendJson(out, 200);
@@ -9806,6 +9806,8 @@ async function describeImageForModel(buffer, mimeType) {
             reviewCursorAt: Number(val.reviewCursorAt) || 0,
             // [localpatch:memory-choice] 记忆锚点分岔的冻结原文也要跨重启保留，不能重启就丢。
             memoryChoiceAt: Number(val.memoryChoiceAt) || 0,
+            reviewAttachmentPending: Number(val.memoryChoiceAt) > 0 ? val.reviewAttachmentPending || null : null,
+            reviewAttachmentHolds: Array.isArray(val.reviewAttachmentHolds) ? val.reviewAttachmentHolds : [],
             memoryChoiceRaw: (Array.isArray(val.memoryChoiceRaw) ? val.memoryChoiceRaw : [])
               .filter((x) => x && typeof x === 'object')
               .slice(-2000),
@@ -9990,14 +9992,14 @@ async function describeImageForModel(buffer, mimeType) {
     blocked.push(speech);
     return true;
   }
-  /** 写印象成功后把冻结的整段原文附到那篇页下面；失败只记日志，不影响分岔落定。 */
-  function attachReviewSourceV2(key, { id, title, transcript } = {}) {
+  /** 页和原文是两次写入；只有原文也完整保存后才能释放冻结材料。 */
+  function attachReviewSourceV2(key, { id, title, transcript, verifyTarget } = {}) {
     const source = String(transcript ?? '').trim();
     if (!source) return { ok: false, reason: 'empty-source' };
     try {
       const dir = activeMemoryPaths().dir;
       const store = createReviewStore({ fs, path, core: reviewAnchor, memoryDir: dir, log });
-      const out = store.attachSource({ dir, id, title, sourceText: source });
+      const out = store.attachSource({ dir, id, title, sourceText: source }, { verifyTarget });
       if (out.ok) {
         log(`[memory-hold] ${key} 原文参考（${out.sourceChars} 字）已附在印象「${out.title}」下面`);
       } else {
@@ -10009,31 +10011,66 @@ async function describeImageForModel(buffer, mimeType) {
       return { ok: false, reason: 'error' };
     }
   }
-  /** review_write 成功：先把冻结的原文附到印象下面，再把分岔落定到「写了」。 */
+  function finishReviewAttachmentV2(key, st, receipt = null, args = {}) {
+    const target = st.reviewAttachmentPending;
+    // 打开计数和幂等补存不改变页身份；重试不得从当前页面反推原版本。
+    const verifyTarget = page => {
+      const version = crypto.createHash('sha256').update(JSON.stringify([
+        page.id, page.title, page.body, page.at, page.memberIds, page.period, page.scene, page.persons, page.relation, page.tags,
+      ])).digest('hex');
+      if (!receipt) return target.version === version;
+      if (receipt.title !== page.title || (receipt.chars != null && receipt.chars !== page.body?.length)) return false;
+      if (args.id != null && String(args.id).trim() && String(args.id).trim() !== target.id) return false;
+      const body = args.body ?? args.text;
+      if (body != null && String(body).trim() !== page.body) return false;
+      target.version = version;
+      return true;
+    };
+    const out = target?.id && target.dir === activeMemoryPaths().dir && (receipt || target.version)
+      ? attachReviewSourceV2(key, { id: target.id, transcript: st.reviewCueTranscript, verifyTarget })
+      : { ok: false, code: 'REVIEW_TARGET_UNKNOWN', hint: '请核对原角色和整理页编号' };
+    if (!out.ok) {
+      const code = out.code || 'REVIEW_ATTACH_FAILED';
+      const retryable = target?.version && ['REVIEW_SAVE_FAILED', 'REVIEW_READ_FAILED'].includes(code);
+      if (!retryable) {
+        // 无法安全重试的材料单独留存，不堵住下一段，也不得转入普通记忆。
+        (st.reviewAttachmentHolds ??= []).push({ target, code, at: st.memoryChoiceAt,
+          transcript: st.reviewCueTranscript, raw: st.memoryChoiceRaw });
+        st.reviewAttachmentPending = null;
+        clearReviewChoiceV2(key, st);
+      }
+      const persisted = saveSocialV2State();
+      const hint = (retryable ? '请检查权限与磁盘空间后用 review_start 重试原页' : '请人工核对待处理原文与原页，不会自动改挂')
+        + (persisted ? '' : '；状态未持久化，仅在内存保留，请勿重启');
+      const error = `整理页已写，原文未附上（${code}）。${hint}`;
+      log(`[memory-hold] ${key} ${error}`);
+      noteDegradation('review-attachment-pending', error);
+      return { ok: false, reason: retryable ? 'attachment-pending' : 'attachment-held', code, hint, error, persisted };
+    }
+    st.reviewAttachmentPending = null;
+    const persisted = resolveMemoryChoiceV2(key, st, { written: true, reason: 'review-write' });
+    if (typeof callPluginMemoryAction === 'function') {
+      void callPluginMemoryAction('maintain')
+        .then((res) => { if (res?.ok === false) log(`[memory-hold] ${key} 锚点同步失败，等下一轮维护：${res.error || res.code || '未知'}`); })
+        .catch((error) => log(`[memory-hold] ${key} 锚点同步异常，等下一轮维护：${error?.message ?? error}`));
+    }
+    if (!persisted) return { ok: false, reason: 'state-save', code: 'REVIEW_STATE_FAILED',
+      error: '原文已附上，但状态未持久化，请勿重启', hint: '检查磁盘空间与写权限，不要重复写页' };
+    return { ok: true };
+  }
+
   function completeReviewWriteV2(key, sessionId, callId, resultBlock) {
     const st = socialV2.conversations.get(key);
-    if (!st || !isMemoryChoicePendingV2(st)) return false;
+    if (!st || !isMemoryChoicePendingV2(st) || st.reviewAttachmentPending) return false;
     const recordedArgs = reviewWriteCallArgs.get(sessionId)?.get(String(callId)) ?? {};
-    let resultData = {};
-    try {
-      const parsed = JSON.parse(String(resultBlock?.text ?? ''));
-      if (parsed && typeof parsed === 'object') resultData = parsed;
-    } catch { resultData = {}; }
-    const pageId = String(resultData.id ?? recordedArgs.id ?? '').trim();
-    const pageTitle = String(resultData.title ?? recordedArgs.title ?? '').trim();
-    if (pageId || pageTitle) {
-      attachReviewSourceV2(key, { id: pageId, title: pageTitle, transcript: st.reviewCueTranscript });
-      // [localpatch:review-anchor-memory] 刚写完的锚点要马上变成短时记忆里的那条标题记录，
-      //   不等插件 60s 的定时维护；attach 先落盘，插件维护读到的页面才完整。失败由下一轮兜底。
-      if (typeof callPluginMemoryAction === 'function') {
-        void callPluginMemoryAction('maintain')
-          .then((res) => { if (res?.ok === false) log(`[memory-hold] ${key} 锚点同步失败，等下一轮维护：${res.error || res.code || '未知'}`); })
-          .catch((error) => log(`[memory-hold] ${key} 锚点同步异常，等下一轮维护：${error?.message ?? error}`));
-      }
-    } else {
-      log(`[memory-hold] ${key} 写了记忆锚点但拿不到标题/id，原文参考没附上`);
-    }
-    return resolveMemoryChoiceV2(key, st, { written: true, reason: 'review-write' });
+    const resultData = parseReviewWriteArgs(resultBlock?.text);
+    const id = resultData.id ?? recordedArgs.id;
+    // 不能把同名页或下一次写页的回执当作本次原文的归宿。
+    st.reviewAttachmentPending = {
+      id: typeof id === 'string' || Number.isSafeInteger(id) ? String(id).trim() : '',
+      dir: recordedArgs.reviewMemoryDir ?? activeMemoryPaths().dir,
+    };
+    return finishReviewAttachmentV2(key, st, resultData, recordedArgs).ok;
   }
   function writeOrdinaryMemoryV2(key, st, items, label = '') {
     const list = Array.isArray(items) ? items.slice(-2000) : [];
@@ -10060,10 +10097,7 @@ async function describeImageForModel(buffer, mimeType) {
     }
     return { wrote, failed: failed.length };
   }
-  function resolveMemoryChoiceV2(key, st, { written = false, reason = '' } = {}) {
-    const at = Number(st?.memoryChoiceAt) || 0;
-    if (!st || !at) return false;
-    const raw = Array.isArray(st.memoryChoiceRaw) ? st.memoryChoiceRaw.slice(-2000) : [];
+  function clearReviewChoiceV2(key, st) {
     st.memoryChoiceAt = 0;
     st.memoryChoiceRaw = [];
     // 分岔一落定，这条一次性提示就退休：不管写没写，都不该在下一次唤醒里再摆一遍。
@@ -10071,18 +10105,20 @@ async function describeImageForModel(buffer, mimeType) {
     st.reviewCueShownAt = 0;
     st.reviewCueLine = '';
     st.reviewCueTranscript = '';
+    if (st.pendingMemory?.length && !socialV2.memoryHoldTimers.get(key)) scheduleMemoryHoldTimerV2(key);
+  }
+  function resolveMemoryChoiceV2(key, st, { written = false, reason = '' } = {}) {
+    if (!isMemoryChoicePendingV2(st) || st.reviewAttachmentPending) return false;
+    const raw = Array.isArray(st.memoryChoiceRaw) ? st.memoryChoiceRaw.slice(-2000) : [];
+    clearReviewChoiceV2(key, st);
     let wrote = 0;
     if (!written) {
       const out = writeOrdinaryMemoryV2(key, st, raw, 'choice');
       wrote = out.wrote;
     }
-    saveSocialV2State();
+    const saved = saveSocialV2State();
     log(`[memory-hold] ${key} 记忆锚点分岔（${reason || 'resolve'}）：${written ? '写了锚点，原文留在锚点页下面作参考、不进感时记忆' : '没写锚点，原文进感时记忆'}（原文 ${raw.length} 条${wrote ? `，入 inbox ${wrote} 条` : ''}）`);
-    // 分岔期间新到的消息还在 pendingMemory 里；落定后按静默计时接下一段，不能丢。
-    if (Array.isArray(st.pendingMemory) && st.pendingMemory.length && !socialV2.memoryHoldTimers.get(key)) {
-      scheduleMemoryHoldTimerV2(key);
-    }
-    return true;
+    return saved;
   }
   function maybeResolveMemoryChoiceAtTurnEndV2(key) {
     const st = socialV2.conversations.get(key);
@@ -10223,6 +10259,10 @@ async function describeImageForModel(buffer, mimeType) {
     if (isReviewRoundActiveV2(st)) return { ok: false, reason: 'review-busy' };
     const sessionId = String(opts.sessionId || state.sessions[key] || '');
     if (!sessionId || !isCurrentSession(key, sessionId)) return { ok: false, reason: 'no-session' };
+    if (st.reviewAttachmentPending) {
+      const retry = finishReviewAttachmentV2(key, st);
+      return retry.ok ? { ok: true, attachmentRetried: true, sessionId, message: '原文已补存，未另开整理轮' } : retry;
+    }
     const hasChoice = isMemoryChoicePendingV2(st);
     const hasCue = isReviewCuePendingV2(st);
     if (normSource === 'memory-idle') {
@@ -10397,6 +10437,8 @@ async function describeImageForModel(buffer, mimeType) {
           reviewCursorAt: Number(st.reviewCursorAt) || 0,
           // [localpatch:memory-choice] 分岔冻结的原文与落定时间；重启后仍可续上她写/不写的选择。
           memoryChoiceAt: Number(st.memoryChoiceAt) || 0,
+          reviewAttachmentPending: st.reviewAttachmentPending || undefined,
+          reviewAttachmentHolds: st.reviewAttachmentHolds?.length ? st.reviewAttachmentHolds : undefined,
           memoryChoiceRaw: Array.isArray(st.memoryChoiceRaw) ? st.memoryChoiceRaw.slice(-2000) : [],
           // [localpatch:review-round] 整理轮状态要跨重启保留：默认内存持久，卡片路由不改会话。
           reviewRoundAt: Number(st.reviewRoundAt) || 0,
@@ -10413,8 +10455,11 @@ async function describeImageForModel(buffer, mimeType) {
         };
       }
       atomicWriteJson(SOCIAL_V2_FILE, obj);
+      return true;
     } catch (error) {
       log('保存 socialV2 状态失败:', error?.message ?? error);
+      noteDegradation('social-state-write-failed', '状态未持久化，请检查磁盘空间和写权限，恢复前不要重启', 0);
+      return false;
     }
   }
 
@@ -17456,7 +17501,7 @@ const askWaiters = new Map(); // key -> { qq, at }
                     argMap = new Map();
                     reviewWriteCallArgs.set(frame.sessionId, argMap);
                   }
-                  argMap.set(String(callId), parseReviewWriteArgs(frame.event.data?.arguments ?? frame.event.data?.input ?? frame.event.data));
+                  argMap.set(String(callId), { ...parseReviewWriteArgs(frame.event.data?.arguments ?? frame.event.data?.input ?? frame.event.data), reviewMemoryDir: activeMemoryPaths().dir });
                 }
               }
             }

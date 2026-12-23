@@ -351,5 +351,132 @@ await test('长会话：消息超过 recentMessages 窗口，静默 flush 的整
   assert.equal(st.reviewDialogue.length, 0, '静默 flush 读完清空本段缓冲，下一段重新累积');
 }, { config: { review: { enabled: true } } });
 
+await test('页已写而原文保存失败：跨回合保留，重新整理只补原页，不进普通记忆', async (h) => {
+  const key = 'private:123';
+  h.setPresets(['standard']);
+  h.setReady(true);
+  const sid = await h.ensureSession(key);
+  const st = seedChat(h);
+  expireMemoryHold(h);
+  h.buildWakePromptV2(key, 'memory-idle');
+  const transcript = st.reviewCueTranscript;
+  assert.ok(transcript);
+  const dir = path.join(h.temp, 'dsh', 'coreecho', 'memory');
+  const store = createReviewStore({ fs, path, memoryDir: dir, core: reviewAnchor });
+  const page = { id: 'rv-original', title: '整理', body: '正文' };
+  assert.equal(store.write(page).ok, true);
+  const tmp = `${store.file()}.tmp`;
+  fs.mkdirSync(tmp);
+  const receipt = { text: JSON.stringify({ id: page.id, title: page.title, chars: 2, pages: 1, updated: false }) };
+  h.reviewWriteCallArgs.set(sid, new Map([['call', page]]));
+  assert.equal(h.completeReviewWriteV2(key, sid, 'call', receipt), false);
+  assert.equal(h.maybeResolveMemoryChoiceAtTurnEndV2(key), false);
+  assert.equal(h.resolveMemoryChoiceV2(key, st, { written: false, reason: 'review-round-turn-end' }), false);
+  assert.equal(st.reviewCueTranscript, transcript);
+  assert.equal(st.memoryChoiceRaw.length, 3);
+  const saved = JSON.parse(fs.readFileSync(path.join(h.temp, 'state', 'social-v2.json'), 'utf8')).conversations[key];
+  assert.equal(saved.reviewAttachmentPending.id, page.id);
+  assert.equal(saved.reviewCueTranscript, transcript);
+  assert.ok(saved.reviewAttachmentPending.version);
+  for (const edit of [{ body: '改写' }, { title: '改名' }, { at: 1 }, {}]) {
+    const original = store.load()[0];
+    const book = { pages: [{ ...original, ...edit }] };
+    const restarted = await bridgeHarness({
+      config: { socialV2: { agentPreset: 'standard' } },
+      globals: { activeMemoryPaths: () => ({ dir }) },
+      files: { 'state/social-v2.json': { conversations: { [key]: saved } } },
+    });
+    try {
+      restarted.setMode('reserved2');
+      restarted.setReady(true);
+      restarted.setPresets(['standard']);
+      await restarted.ensureSession(key);
+      const current = restarted.getSocialV2State(key);
+      const before = fs.readFileSync(store.file());
+      fs.writeFileSync(store.file(), JSON.stringify(book));
+      try {
+        const result = await restarted.startReviewRoundV2(key, 'self');
+        if (Object.keys(edit).length) {
+          assert.equal(result.code, 'REVIEW_TARGET_CHANGED');
+          assert.equal(current.reviewAttachmentHolds[0].transcript, transcript);
+          assert.equal(restarted.isMemoryChoicePendingV2(current), false);
+          assert.equal(fs.readFileSync(store.file(), 'utf8'), JSON.stringify(book));
+        } else {
+          assert.equal(result.code, 'REVIEW_SAVE_FAILED');
+          assert.equal(current.reviewCueTranscript, transcript);
+          fs.rmdirSync(tmp);
+          try {
+            assert.equal((await restarted.startReviewRoundV2(key, 'self')).attachmentRetried, true);
+            assert.equal(store.load()[0].sourceText, transcript);
+          } finally { fs.mkdirSync(tmp); }
+        }
+        assert.equal(inboxRaw(restarted), '');
+      } finally { fs.writeFileSync(store.file(), before); }
+    } finally { await restarted.close(); }
+  }
+  assert.equal((await h.startReviewRoundV2(key, 'self')).ok, false);
+  fs.rmdirSync(tmp);
+  assert.equal(store.write({ ...page, id: 'other' }).ok, true);
+  assert.equal(h.completeReviewWriteV2(key, sid, 'another', { text: '{"id":"other"}' }), false);
+  const retry = await h.startReviewRoundV2(key, 'self');
+  assert.equal(retry.attachmentRetried, true, JSON.stringify(retry));
+  assert.equal(h.isMemoryChoicePendingV2(st), false);
+  assert.equal(store.load()[0].sourceText, transcript);
+  assert.equal(store.load()[1].sourceText, '');
+  assert.equal(inboxRaw(h), '');
+  assert.equal(h.calls.sent.length, 0);
+}, { config: { review: { enabled: true }, socialV2: { agentPreset: 'standard' } } });
+
+await test('无编号、原文超限连续两次转待核对，下一段仍能整理', async h => {
+  const key = 'private:123';
+  h.setReady(true);
+  h.setPresets(['standard']);
+  const sid = await h.ensureSession(key);
+  const st = h.getSocialV2State(key);
+  const store = createReviewStore({ fs, path, memoryDir: path.join(h.temp, 'dsh', 'coreecho', 'memory'), core: reviewAnchor });
+  assert.ok(store.write({ id: 'r', title: '标题', body: '正文', sourceText: '甲'.repeat(200000) }).ok);
+  const before = fs.readFileSync(store.file());
+  for (const [id, text] of [['', '一'], ['r', '二']]) {
+    Object.assign(st, { memoryChoiceAt: Date.now(), reviewCueTranscript: text, memoryChoiceRaw: [{ text }] });
+    assert.equal(h.completeReviewWriteV2(key, sid, 'c', { text: JSON.stringify({ id, title: '标题', chars: 2 }) }), false);
+    assert.equal(h.isMemoryChoicePendingV2(st), false);
+  }
+  assert.deepEqual(Array.from(st.reviewAttachmentHolds, x => x.transcript), ['一', '二']);
+  assert.deepEqual(fs.readFileSync(store.file()), before);
+  st.recentMessages = [{ time: Date.now(), sender: '甲', text: '新一段', isSelf: false }];
+  assert.ok((await h.startReviewRoundV2(key, 'self')).ok);
+  assert.equal(inboxRaw(h), '');
+  assert.equal(h.calls.sent.length, 0);
+}, { config: { socialV2: { agentPreset: 'standard' } } });
+
+let blockState = false;
+await test('待补存与清理状态落盘失败：区分内存保留与原文已附', async h => {
+  const key = 'private:123';
+  h.setReady(true);
+  h.setPresets(['standard']);
+  const sid = await h.ensureSession(key);
+  const st = h.getSocialV2State(key);
+  const dir = path.join(h.temp, 'dsh', 'coreecho', 'memory');
+  const store = createReviewStore({ fs, path, memoryDir: dir, core: reviewAnchor });
+  const page = store.write({ id: 'r', title: '标题', body: '正文' });
+  Object.assign(st, { memoryChoiceAt: Date.now(), reviewCueTranscript: '待补原文' });
+  fs.mkdirSync(`${store.file()}.tmp`);
+  blockState = true;
+  try {
+    assert.equal(h.completeReviewWriteV2(key, sid, 'call', { text: JSON.stringify(page) }), false);
+    const failure = await h.startReviewRoundV2(key, 'self');
+    assert.equal(failure.persisted, false);
+    assert.match(failure.error, /未持久化/);
+    fs.rmdirSync(`${store.file()}.tmp`);
+    const result = await h.startReviewRoundV2(key, 'self');
+    assert.equal(result.code, 'REVIEW_STATE_FAILED');
+    assert.match(result.error, /原文已附上/);
+    assert.equal(store.load()[0].sourceText, '待补原文');
+  } finally { blockState = false; }
+}, { config: { socialV2: { agentPreset: 'standard' } }, globals: { fs: { ...fs, writeFileSync(file, ...rest) {
+  if (blockState && path.basename(file).startsWith('social-v2.json.')) throw new Error('模拟状态写入失败');
+  return fs.writeFileSync(file, ...rest);
+} } } });
+
 console.log(`\n${failures ? 'FAILED' : 'OK'}（closure wiring）`);
 process.exitCode = failures ? 1 : 0;

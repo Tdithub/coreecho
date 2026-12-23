@@ -340,6 +340,112 @@ test('历史数字编号与字符串同号；既有重号不阻止无关页计�
   assert.deepEqual(saved, pages);
 });
 
+function assertRefused(file, operation) {
+  const before = fs.readFileSync(file);
+  const result = operation();
+  assertStoreFailure(result);
+  assert.deepEqual(fs.readFileSync(file), before, '拒绝操作时不得改写原册');
+  return result;
+}
+
+for (const index of [0, 10]) {
+  test(`超长旧编号在窗${index === 0 ? '外' : '内'}：不得以 64 位前缀认作同一页`, () => {
+    const { store, file, pages } = historyStore();
+    const prefix = 'x'.repeat(64);
+    const old = pages[index];
+    old.id = `${prefix}y`;
+    fs.writeFileSync(file, JSON.stringify({ version: 1, pages }));
+    for (const id of [prefix, old.id]) {
+      assertRefused(file, () => store.write({ id, title: '新页', body: '不能替换旧页' }));
+      assertRefused(file, () => store.open({ id }));
+      assertRefused(file, () => store.attachSource({ id, title: pages[100].title, sourceText: '不应追加' }));
+    }
+    assertRefused(file, () => store.attachSource({ title: old.title, sourceText: '也不能按标题截短编号' }));
+    assertRefused(file, () => store.open({ title: old.title }));
+    assert.equal(store.write({ id: 'z'.repeat(64), title: '其他页', body: '照常新增' }).updated, false);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).pages[index], old);
+  });
+}
+
+for (const index of [1, 12]) {
+  test(`数字与字符串编号冲突（${index === 1 ? '跨窗' : '窗内'}）：拒绝打开、改写及挂原文`, () => {
+    const { store, file, pages } = historyStore();
+    pages[index].id = 7;
+    pages[99].id = '7';
+    fs.writeFileSync(file, JSON.stringify({ version: 1, pages }));
+    for (const id of [7, '7']) {
+      assertRefused(file, () => store.write({ id, title: '替换', body: '不得覆盖' }));
+      assertRefused(file, () => store.open({ id }));
+      assertRefused(file, () => store.attachSource({ id, sourceText: '不可错挂' }));
+    }
+    assertRefused(file, () => store.open({ title: pages[99].title }));
+    assertRefused(file, () => store.attachSource({ title: pages[99].title, sourceText: '不可错挂' }));
+    assert.equal(store.open({ id: pages[40].id }).openCount, 1);
+  });
+}
+
+test('显式编号未命中不能借标题错挂；无编号可用唯一标题，数字 0 也是有效编号', () => {
+  const { store, file, pages } = historyStore();
+  const target = pages[99];
+  target.id = 0;
+  target.custom = { preserved: true };
+  target.memberIds = ['旧成员'];
+  target.tags = ['保留标签'];
+  fs.writeFileSync(file, JSON.stringify({ version: 1, extra: '保留', pages }));
+  const add = { title: target.title, sourceText: '精确挂载' };
+  assert.equal(assertRefused(file, () => store.attachSource({ id: 'missing', ...add })).reason, 'not-found');
+  assertRefused(file, () => store.open({ id: 'missing', title: target.title }));
+  assertRefused(file, () => store.attachSource({ title: '第', sourceText: '歧义' }));
+  assert.equal(store.attachSource(add).attached, true);
+  assert.equal(store.attachSource({ id: 0, sourceText: add.sourceText }).attached, false);
+  assert.equal(store.open({ id: '0' }, { now: T0 + 301 }).text.includes(add.sourceText), true);
+  assert.equal(store.write({ id: 0, title: target.title, body: '改口' }, { now: T0 + 302 }).updated, true);
+  const book = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(book.extra, '保留');
+  Object.assign(target, { body: '改口', chars: 2, at: T0 + 302, sourceText: add.sourceText, openCount: 1, lastOpenedAt: T0 + 301 });
+  assert.deepEqual(book.pages, pages);
+});
+
+test('原文到达上限后重复同一段幂等，超出一字也不能谎报成功或部分覆盖正文', () => {
+  const { store, file } = historyStore();
+  const page = { id: 'full', title: '边界', body: '保留原正文' };
+  const prefix = '甲'.repeat(199997);
+  assert.equal(assertRefused(file, () => store.write({ ...page, sourceText: '甲'.repeat(200001) })).code, 'REVIEW_SOURCE_TOO_LONG');
+  assert.equal(store.write({ ...page, sourceText: prefix }).ok, true);
+  assertRefused(file, () => store.attachSource({ id: page.id, sourceText: '乙丙' }));
+  assertRefused(file, () => store.write({ ...page, body: '不应落盘', sourceText: '乙丙' }));
+  assert.equal(store.attachSource({ id: page.id, sourceText: '乙' }).sourceChars, 200000);
+  const before = fs.readFileSync(file);
+  const retry = store.attachSource({ id: page.id, sourceText: '乙' });
+  assert.equal(retry.ok, true);
+  assert.equal(retry.attached, false);
+  assert.deepEqual(fs.readFileSync(file), before);
+  assert.equal(assertRefused(file, () => store.attachSource({ id: page.id, sourceText: '丙' })).code, 'REVIEW_SOURCE_TOO_LONG');
+  assertRefused(file, () => store.write({ ...page, body: '仍未落盘', sourceText: '丙' }));
+  assert.equal(store.write({ ...page, sourceText: '乙' }).ok, true);
+  assert.equal(store.load().at(-1).sourceText, `${prefix}\n\n乙`);
+});
+
+test('无编号不得按反向包含或跨窗口重名追加', () => {
+  const { store, file, pages } = historyStore();
+  pages[0].title = '旅行日记';
+  pages[99].title = '旅行归来';
+  fs.writeFileSync(file, JSON.stringify({ pages }));
+  for (const title of ['旅行归来的夜晚', '旅行']) {
+    assertRefused(file, () => store.attachSource({ title, sourceText: '不应附上' }));
+    assertRefused(file, () => store.open({ title }));
+  }
+  assert.equal(store.attachSource({ title: '归来', sourceText: '正确' }).attached, true);
+});
+
+test('原文只在旧段中作为子串出现时，仍应完整追加一次', () => {
+  const { store } = tmpStore();
+  assert.equal(store.write({ id: 'r', title: '标题', body: '正文', sourceText: '甲乙丙' }).ok, true);
+  assert.equal(store.attachSource({ id: 'r', sourceText: '乙' }).attached, true);
+  assert.equal(store.attachSource({ id: 'r', sourceText: '乙' }).attached, false);
+  assert.equal(store.load()[0].sourceText, '甲乙丙\n\n乙');
+});
+
 for (const [kind, raw] of [['坏 JSON', '{"pages":'], ['未知格式', '{"entries":[]}']]) {
   test(`${kind}：拒绝写入，原文件逐字节不变`, () => {
     const { dir, store } = tmpStore();

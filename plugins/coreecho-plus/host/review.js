@@ -73,6 +73,13 @@ function render(_args, value) {
   return [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) }];
 }
 
+function reviewError(out, fallbackCode) {
+  const error = new Error(out.error);
+  error.code = out.code || fallbackCode;
+  if (out.hint) error.hint = out.hint;
+  return error;
+}
+
 /**
  * 注册会话整理的两支笔。
  * @param {object} ctx  coreecho 插件 ctx（apply 传入）
@@ -137,7 +144,7 @@ export function registerReview(ctx, { enabled, log, dir: dirOverride, startRound
     output: { schema: {}, render },
     async execute(args) {
       const out = await runTool('review_write', args, deps());
-      if (!out.ok) throw Object.assign(new Error(out.error), { code: 'REVIEW_WRITE_FAILED' });
+      if (!out.ok) throw reviewError(out, 'REVIEW_WRITE_FAILED');
       return out.result;
     },
   });
@@ -149,7 +156,7 @@ export function registerReview(ctx, { enabled, log, dir: dirOverride, startRound
     output: { schema: {}, render },
     async execute(args) {
       const out = await runTool('review_open', args, deps());
-      if (!out.ok) throw Object.assign(new Error(out.error), { code: 'REVIEW_OPEN_FAILED' });
+      if (!out.ok) throw reviewError(out, 'REVIEW_OPEN_FAILED');
       return out.result;
     },
   });
