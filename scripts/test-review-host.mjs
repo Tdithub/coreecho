@@ -48,6 +48,18 @@ test('宿主：新增与打开计数均不能把落盘失败当作成功', async
   assert.deepEqual(fs.readFileSync(file), before);
 });
 
+test('宿主：同册被占用时明确提示重试，不丢打开计数或假报新页成功', async t => {
+  const { write, open, file } = host(t);
+  const { id } = await write.execute(page);
+  const before = fs.readFileSync(file);
+  fs.mkdirSync(`${file}.lock`);
+  const expected = { code: 'REVIEW_BUSY', hint: /重试/, message: /未保存/ };
+  await assert.rejects(write.execute({ ...page, title: '另一页' }), expected);
+  await assert.rejects(open.execute({ id }), expected);
+  assert.deepEqual(fs.readFileSync(file), before);
+  assert.ok(fs.existsSync(`${file}.lock`));
+});
+
 test('宿主：未携带存储错误码时，保留各自的默认错误码', async t => {
   const { write, open } = host(t);
   // 参数读取异常由 runTool 捕获，未进入存储层，不会有存储错误码。

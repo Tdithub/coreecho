@@ -262,7 +262,7 @@ const tests = [
   // [localpatch:review-anchor-memory] v45 记忆锚点进短时记忆：只同步标题，正文/原文仍在锚点页。
   'test-review-anchor-memory.mjs',
   // [localpatch:review-store] 宿主侧整理本子：落盘/改口/打开记账/按标题打开/分页，正文不进注入。
-  'test-review-store.mjs', 'test-review-host.mjs',
+  'test-review-store.mjs', 'test-review-host.mjs', 'test-review-concurrency.mjs',
   'test-review-schema.mjs',
   // [localpatch:review-wake] 锚点+候选到底进没进提示词：从 roleHint / 唤醒提示词反查，
   // 顺带锁住 loadConfig 的透传段（漏一段 = 配置写了也没用，还可能静默少一段）。

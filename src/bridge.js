@@ -10031,7 +10031,7 @@ async function describeImageForModel(buffer, mimeType) {
       : { ok: false, code: 'REVIEW_TARGET_UNKNOWN', hint: '请核对原角色和整理页编号' };
     if (!out.ok) {
       const code = out.code || 'REVIEW_ATTACH_FAILED';
-      const retryable = target?.version && ['REVIEW_SAVE_FAILED', 'REVIEW_READ_FAILED'].includes(code);
+      const retryable = target?.version && ['REVIEW_SAVE_FAILED', 'REVIEW_READ_FAILED', 'REVIEW_BUSY', 'REVIEW_LOCK_FAILED'].includes(code);
       if (!retryable) {
         // 无法安全重试的材料单独留存，不堵住下一段，也不得转入普通记忆。
         (st.reviewAttachmentHolds ??= []).push({ target, code, at: st.memoryChoiceAt,
@@ -10040,7 +10040,7 @@ async function describeImageForModel(buffer, mimeType) {
         clearReviewChoiceV2(key, st);
       }
       const persisted = saveSocialV2State();
-      const hint = (retryable ? '请检查权限与磁盘空间后用 review_start 重试原页' : '请人工核对待处理原文与原页，不会自动改挂')
+      const hint = (retryable ? `${out.hint || '请检查权限与磁盘空间'}；用 review_start 重试原页` : '请人工核对待处理原文与原页，不会自动改挂')
         + (persisted ? '' : '；状态未持久化，仅在内存保留，请勿重启');
       const error = `整理页已写，原文未附上（${code}）。${hint}`;
       log(`[memory-hold] ${key} ${error}`);

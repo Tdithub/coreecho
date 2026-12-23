@@ -416,6 +416,16 @@ await test('页已写而原文保存失败：跨回合保留，重新整理只�
   }
   assert.equal((await h.startReviewRoundV2(key, 'self')).ok, false);
   fs.rmdirSync(tmp);
+  const lock = `${store.file()}.lock`;
+  fs.mkdirSync(lock);
+  try {
+    const busy = await h.startReviewRoundV2(key, 'self');
+    assert.equal(busy.code, 'REVIEW_BUSY');
+    assert.equal(busy.reason, 'attachment-pending');
+    assert.equal(st.reviewAttachmentPending.version, saved.reviewAttachmentPending.version);
+    assert.equal(st.reviewCueTranscript, transcript);
+    assert.equal(store.load()[0].sourceText, '');
+  } finally { fs.rmdirSync(lock); }
   assert.equal(store.write({ ...page, id: 'other' }).ok, true);
   assert.equal(h.completeReviewWriteV2(key, sid, 'another', { text: '{"id":"other"}' }), false);
   const retry = await h.startReviewRoundV2(key, 'self');

@@ -41,6 +41,7 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
 
   const dirOf = (dir) => String(dir ?? memoryDir ?? '');
   const fileOf = (dir) => path.join(dirOf(dir), REVIEW_STORE_FILE);
+  const lockOf = (dir) => `${fileOf(dir)}.lock`;
 
   const failure = (code, error, hint) => ({ ok: false, code, error, hint, reason: `${error}；${hint}` });
   const outside = () => failure('REVIEW_OUTSIDE_WINDOW', '不能改写窗口外的历史页', '请先核对历史页编号，不要重复写入');
@@ -50,6 +51,40 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
   const withReason = (reason, code, error, hint) => ({ ...failure(code, error, hint), reason });
   const notFound = () => withReason('not-found', 'REVIEW_NOT_FOUND', '找不到这篇记忆锚点', '请核对可见页的完整编号或标题');
   const validIdType = id => typeof id === 'string' || Number.isSafeInteger(id);
+
+  // 在读册前独占同目录锁。慢写者也可能仍存活，不按锁龄接管。
+  function withBookLock(dir, fn) {
+    const lock = lockOf(dir);
+    try {
+      fs.mkdirSync(path.dirname(lock), { recursive: true });
+      let wait;
+      for (let attempt = 0; ; attempt++) {
+        try {
+          fs.mkdirSync(lock, { mode: 0o700 });
+          break;
+        } catch (e) {
+          if (e?.code !== 'EEXIST') throw e;
+          if (attempt >= 6) return failure('REVIEW_BUSY', '整理册写入繁忙，本次未保存', '请稍后重试；持续繁忙时先停用全部写入端并检查遗留锁');
+          wait ??= new Int32Array(new SharedArrayBuffer(4));
+          Atomics.wait(wait, 0, 0, 20);
+        }
+      }
+    } catch {
+      return failure('REVIEW_LOCK_FAILED', '无法建立整理稿写入锁', '请检查目录与写权限后重试');
+    }
+    let result;
+    try {
+      result = fn();
+      return result;
+    } finally {
+      try { fs.rmdirSync(lock); } catch {
+        // 已经提交的写入不能报成失败，否则调用方重试可能重复新增。
+        const warning = '整理册锁未释放，请先核对本次结果，停用全部写入端后检查遗留锁';
+        if (result) result.warning = warning;
+        log?.(`[review-store] ${warning}`);
+      }
+    }
+  }
 
   // 核心展示会截短编号：前缀碰撞只能用来拒绝操作，绝不能据此认定同页。
   function locate(snapshot, id) {
@@ -87,21 +122,37 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
     }
   }
 
+  const snapshots = new WeakMap();
   function load(dir) {
-    return readBook(dir).pages ?? [];
+    const source = readBook(dir);
+    if (!source.ok) return [];
+    snapshots.set(source.pages, { file: fileOf(dir), original: JSON.stringify(source.pages) });
+    return source.pages;
   }
 
-  /** 落盘（先写临时文件再改名：写一半断电也不会留下半个 JSON）。 */
-  function save(dir, pages, source = readBook(dir)) {
-    if (!source.ok) return source;
+  // 旧的整窗保存接口只接受本实例读出的原数组；校验必须和替换处在同一把锁内。
+  function save(dir, pages) {
+    const snapshot = snapshots.get(pages);
+    const stale = () => failure('REVIEW_STALE_SNAPSHOT', '整理册已变化或快照来源不明', '请重新读取原册，核对修改后再保存');
+    if (!snapshot || snapshot.file !== fileOf(dir)) return stale();
+    return withBookLock(dir, () => {
+      const current = readBook(dir);
+      if (!current.ok) return current;
+      if (snapshot.original !== JSON.stringify(current.pages)) return stale();
+      const result = commit(dir, pages, current);
+      if (result.ok) snapshots.delete(pages);
+      return result;
+    });
+  }
+
+  function commit(dir, pages, source) {
     const history = source.book.pages.slice(0, -REVIEW_STORE_MAX_PAGES);
     const all = history.concat(pages);
     const file = fileOf(dir);
     try {
       const body = JSON.stringify({ ...source.book, version: REVIEW_STORE_VERSION, pages: all }, null, 1);
-      if (!fs.existsSync(dirOf(dir))) fs.mkdirSync(dirOf(dir), { recursive: true });
       const tmp = `${file}.tmp`;
-      fs.writeFileSync(tmp, body, 'utf8');
+      fs.writeFileSync(tmp, body, { encoding: 'utf8', mode: 0o600 });
       fs.renameSync(tmp, file);
       return { ok: true, file, pages: all.length };
     } catch (e) {
@@ -131,7 +182,7 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
    * sourceText：写印象时那段对话的原文参考，留在页下；改写时不传则保留旧原文，传了则追在后面。
    * @returns {{ok:boolean, id?:string, title?:string, chars?:number, pages?:number, reason?:string}}
    */
-  function write({ dir, id, title, body, period, at, memberIds, scene, persons, relation, tags, sourceText } = {}, { now } = {}) {
+  function writeUnlocked({ dir, id, title, body, period, at, memberIds, scene, persons, relation, tags, sourceText } = {}, { now } = {}) {
     const ts = Number(now) > 0 ? Number(now) : Date.now();
     const autoId = id == null || (typeof id === 'string' && !id.trim());
     const source = readBook(dir);
@@ -164,12 +215,16 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
     } else {
       pages.push(norm.page);
     }
-    const saved = save(dir, pages, source);
+    const saved = commit(dir, pages, source);
     if (!saved.ok) return saved;
     return {
       ok: true, id: norm.page.id, title: norm.page.title, chars: norm.page.chars,
       pages: saved.pages, updated: idx >= 0, reason: '',
     };
+  }
+
+  function write(args = {}, opts = {}) {
+    return withBookLock(args.dir, () => writeUnlocked(args, opts));
   }
 
   function byTitle(snapshot, title, opening) {
@@ -194,7 +249,7 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
    * 把一段原文参考附在刚写好的印象下面（她写 impression 后由宿主调用）。
    * 仅缺少 id 时允许按标题唯一匹配；已有同一段则不重复。
    */
-  function attachSource({ dir, id, title, sourceText } = {}, { verifyTarget } = {}) {
+  function attachSourceUnlocked({ dir, id, title, sourceText } = {}, { verifyTarget } = {}) {
     const source = String(sourceText ?? '').trim();
     if (!source) return withReason('empty-source', 'REVIEW_EMPTY_SOURCE', '原文为空', '请提供需追加的原文');
     const snapshot = readBook(dir);
@@ -216,7 +271,7 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
     if (norm.page.id !== match.key) return invalidId();
     if (norm.page.sourceText !== merged) return sourceOverflow();
     pages[idx] = { ...old, sourceText: merged };
-    const saved = save(dir, pages, snapshot);
+    const saved = commit(dir, pages, snapshot);
     if (!saved.ok) return saved;
     return {
       ok: true, id: norm.page.id, title: norm.page.title, attached: true,
@@ -224,11 +279,15 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
     };
   }
 
+  function attachSource(args = {}, opts = {}) {
+    return withBookLock(args.dir, () => attachSourceUnlocked(args, opts));
+  }
+
   /**
    * 「打开」一篇：按 id，未提供 id 时按标题子串唯一匹配。
    * 打开就记一次（openCount+1 / lastOpenedAt），否则冷热永远算不出来。
    */
-  function open({ dir, id, title, offset = 0, limit, config = {} } = {}, { now } = {}) {
+  function openUnlocked({ dir, id, title, offset = 0, limit, config = {} } = {}, { now } = {}) {
     const ts = Number(now) > 0 ? Number(now) : Date.now();
     const source = readBook(dir);
     if (!source.ok) return source;
@@ -247,7 +306,7 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
       pages[idx] = rec.page;
       openCount = Number(rec.page?.openCount) || 0;
       revived = rec.revived === true;
-      const saved = save(dir, pages, source);
+      const saved = commit(dir, pages, source);
       if (!saved.ok) return saved;
     }
     return {
@@ -256,6 +315,10 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
       sourceChars: out.sourceChars ?? 0, hasSource: out.hasSource === true,
       openCount, revived,
     };
+  }
+
+  function open(args = {}, opts = {}) {
+    return withBookLock(args.dir, () => openUnlocked(args, opts));
   }
 
   /** 本轮注入的锚点块（只标题；暖冷/酸甜苦辣是系统补的，标题是她的字）。 */
