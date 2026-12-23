@@ -1,0 +1,24 @@
+{
+  "question":"我仍不知道之前几次没能一起散步的全部原因。",
+  "frames":[
+    [[1,0,1],["wish"],["q"]],
+    [[3,0,1],["wish","hold"],["q","privacy"]],
+    [[10,0,1],["wish","hold"],["q","privacy","ease"]],
+    [[11,0,1],["wish","hold","less"],["q","privacy","ease"]],
+    [[14,0,1],["wish","hold","less","care"],["q","privacy","ease","again"]],
+    [[15,0,1],["wish","hold","less","care"],["q","privacy","ease","again","stop"]],
+    [[15,0,2],["wish","hold","less","care","respect"],["q","privacy","ease","again","stop"]],
+    [[20,0,1],["wish","hold","less","care","respect"],["q","privacy","ease","again","stop","offer"]],
+    [[20,0,2],["wish","hold","less","care","respect","hear"],["q","privacy","ease","again","stop","offer"]],
+    [[25,0,0],["wish","hold","less","care","respect","hear"],["q","privacy","ease","again","stop","offer"]]
+  ],
+  "entries":{
+    "wish":["curiosity","我很想知道原因。",1,[1,0,1],["q"],"前几次没走成，我还没弄明白。"],
+    "hold":["asking","我决定暂时不问。",3,[3,0,1],["wish","privacy"],"我想知道，但也顾虑她的隐私。"],
+    "less":["urgency","我没那么着急了。",10,[11,0,1],["q","ease"],"不知道答案也没妨碍我们相处。"],
+    "care":["importance","我又开始在意这件事了。",14,[14,0,1],["q","again"],"这次没走成，让我又想起了之前的事。"],
+    "respect":["asking","我决定不再问这件事。",15,[15,0,2],["care","stop"],"我仍在意，但她已经明确说不想谈。"],
+    "hear":["listening","我愿意先听她说。",20,[20,0,2],["offer"],"她自己重新提起了这个话题。"],
+    "notNow":["listening","我现在还不想谈。",20,[20,0,2],["offer"],"她愿意说了，但我想先缓一缓。"]
+  }
+}
