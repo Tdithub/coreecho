@@ -179,10 +179,22 @@ function timestamp() {
 }
 
 function moveToQuarantine(target, quarantineDir, id) {
-  const dest = path.join(quarantineDir || path.join(path.dirname(target), '.removed'), `${id}-${timestamp()}`);
-  fs.mkdirSync(path.dirname(dest), { recursive: true });
-  fs.renameSync(target, dest);
-  return dest;
+  const dir = quarantineDir || path.join(path.dirname(target), '.removed');
+  const base = path.join(dir, `${id}-${timestamp()}`);
+  fs.mkdirSync(dir, { recursive: true });
+  const limit = 1000;
+  for (let n = 1; n <= limit; n++) {
+    const dest = n === 1 ? base : `${base}-${n}`;
+    // 同毫秒的覆盖和卸载可能同名。空目录也不能被替换，悬空链接也算占位。
+    if (fs.lstatSync(dest, { throwIfNoEntry: false })) continue;
+    try {
+      fs.renameSync(target, dest);
+      return dest;
+    } catch (error) {
+      if (error.code !== 'EEXIST' && error.code !== 'ENOTEMPTY') throw error;
+    }
+  }
+  throw new Error(`包 ${id} 的隔离名称已连续冲突 ${limit} 次，请检查隔离目录后重试`);
 }
 
 /**

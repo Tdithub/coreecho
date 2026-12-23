@@ -101,9 +101,87 @@ test('安装/列表/重复拒绝/覆盖备份/卸载到 quarantine', async () =>
   assert.equal(fs.existsSync(path.join(overwrite.backup, 'pack.json')), true);
 
   const removed = uninstallPack(installRoot, 'bge-small-zh-v1.5', { quarantineDir: quarantine });
-  assert.equal(removed.ok, true);
+  assert.equal(removed.ok, true, JSON.stringify(removed));
+  assert.notEqual(removed.removedTo, overwrite.backup);
   assert.equal(fs.existsSync(path.join(installRoot, 'bge-small-zh-v1.5')), false);
   assert.equal(fs.existsSync(path.join(removed.removedTo, 'pack.json')), true);
+});
+
+const frozen = Date.UTC(2026, 11, 23, 10, 0, 0, 123);
+const firstName = 'bge-small-zh-v1.5-2026-12-23T10-00-00-123Z';
+
+test('同一毫秒两次覆盖后卸载：三份备份各自可读且内容正确', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: frozen });
+  const root = tempDir();
+  const quarantineDir = tempDir();
+  const backups = [];
+  for (const payload of ['A', 'B', 'C']) {
+    const { dir } = await makePack(tempDir(), { payload });
+    const result = await installPackFromDirectory(dir, { root, quarantineDir, overwrite: true });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    if (payload === 'A') assert.equal(result.backup, '');
+    else backups.push(result.backup);
+  }
+  const removed = uninstallPack(root, 'bge-small-zh-v1.5', { quarantineDir });
+  assert.equal(removed.ok, true, JSON.stringify(removed));
+  backups.push(removed.removedTo);
+  assert.deepEqual(backups, ['', '-2', '-3'].map(s => path.join(quarantineDir, firstName + s)));
+  assert.deepEqual(listEmbeddingPacks(root), []);
+  for (const [i, dir] of backups.entries()) {
+    const { ok, manifest } = readPackManifest(dir);
+    assert.equal(ok, true);
+    assert.equal(fs.readFileSync(path.join(dir, 'model.gguf'), 'utf8'), 'ABC'[i]);
+    assert.equal((await verifyPackFiles(dir, manifest)).ok, true);
+  }
+});
+
+test('默认隔离目录：跳过空目录和其他已有占位，不改原内容', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: frozen });
+  const root = tempDir();
+  const { manifest } = await makePack(root);
+  const occupied = path.join(root, '.removed', firstName);
+  fs.mkdirSync(occupied, { recursive: true });
+  fs.writeFileSync(`${occupied}-2`, 'keep');
+  if (process.platform !== 'win32') fs.symlinkSync('missing', `${occupied}-3`);
+  const result = uninstallPack(root, manifest.id);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.removedTo, occupied + (process.platform === 'win32' ? '-3' : '-4'));
+  assert.deepEqual(fs.readdirSync(occupied), []);
+  assert.equal(fs.readFileSync(`${occupied}-2`, 'utf8'), 'keep');
+  if (process.platform !== 'win32') assert.equal(fs.readlinkSync(`${occupied}-3`), 'missing');
+});
+
+test('移动时才发现重名会换名；其他错误不重试，安装位不变', async (t) => {
+  const root = tempDir();
+  const { dir, manifest } = await makePack(root);
+  const errors = ['EEXIST', 'ENOTEMPTY', 'EXDEV'];
+  const rename = t.mock.method(fs, 'renameSync', () => {
+    const code = errors.shift() ?? 'unexpected';
+    throw Object.assign(new Error(code), { code });
+  });
+  const result = uninstallPack(root, manifest.id);
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'pack.uninstall-failed');
+  assert.equal(result.error, 'EXDEV');
+  assert.ok(result.hint);
+  assert.equal(rename.mock.callCount(), 3);
+  assert.equal(new Set(rename.mock.calls.map(c => c.arguments[1])).size, 3);
+  assert.equal((await verifyPackFiles(dir, manifest)).ok, true);
+});
+
+test('隔离名持续冲突时有界退出，不误报成功', async (t) => {
+  const root = tempDir();
+  const { dir, manifest } = await makePack(root);
+  const rename = t.mock.method(fs, 'renameSync', () => {
+    throw Object.assign(new Error('occupied'), { code: 'EEXIST' });
+  });
+  const result = uninstallPack(root, manifest.id);
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'pack.uninstall-failed');
+  assert.match(result.error, /1000/);
+  assert.ok(result.hint);
+  assert.equal(rename.mock.callCount(), 1000);
+  assert.equal((await verifyPackFiles(dir, manifest)).ok, true);
 });
 
 test('坏包也列出来（不静默跳过）', () => {
