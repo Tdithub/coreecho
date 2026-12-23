@@ -13,8 +13,9 @@
 
 export const REVIEW_STORE_VERSION = 1;
 export const REVIEW_STORE_FILE = 'review-pages.json';
-/** 文件里最多留多少篇（再多由 planReviewRetention 给「下次合并」建议，**不删**）。 */
+/** 仅限制可见窗口，不能用它裁剪磁盘历史。 */
 export const REVIEW_STORE_MAX_PAGES = 200;
+export const recentReviewPages = pages => pages.slice(-REVIEW_STORE_MAX_PAGES);
 
 /**
  * @param {object} o
@@ -41,33 +42,48 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
   const dirOf = (dir) => String(dir ?? memoryDir ?? '');
   const fileOf = (dir) => path.join(dirOf(dir), REVIEW_STORE_FILE);
 
-  /** 读整理稿（容错：坏文件当空，不让一本坏册子弄坏唤醒）。 */
-  function load(dir) {
+  const failure = (code, error, hint) => ({ ok: false, code, error, hint, reason: `${error}；${hint}` });
+  const outside = () => failure('REVIEW_OUTSIDE_WINDOW', '不能改写窗口外的历史页', '请先核对历史页编号，不要重复写入');
+  const pageKey = p => String(p?.id ?? '').trim().slice(0, 64);
+  const inHistory = (snapshot, id) => snapshot.book.pages.slice(0, -REVIEW_STORE_MAX_PAGES).some(p => pageKey(p) === id);
+
+  // 唤醒可以降级为空；任何需要回写的操作必须区分新册与读取失败。
+  function readBook(dir) {
     const file = fileOf(dir);
     try {
-      if (!fs.existsSync(file)) return [];
       const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-      const pages = Array.isArray(raw) ? raw : (Array.isArray(raw?.pages) ? raw.pages : []);
-      return pages.slice(-REVIEW_STORE_MAX_PAGES);
+      const book = Array.isArray(raw) ? { pages: raw } : raw;
+      if (!Array.isArray(book?.pages) || ('version' in book && book.version !== REVIEW_STORE_VERSION)) {
+        throw new Error('unknown review format');
+      }
+      return { ok: true, book, pages: recentReviewPages(book.pages) };
     } catch (e) {
-      log?.(`[review-store] 读 ${file} 失败：${e?.message ?? e}`);
-      return [];
+      if (e?.code === 'ENOENT') return { ok: true, book: { pages: [] }, pages: [] };
+      log?.('[review-store] 旧整理稿不可读，已停止写入');
+      return failure('REVIEW_READ_FAILED', '无法读取原整理稿', '请先备份并检查文件格式与读权限');
     }
   }
 
+  function load(dir) {
+    return readBook(dir).pages ?? [];
+  }
+
   /** 落盘（先写临时文件再改名：写一半断电也不会留下半个 JSON）。 */
-  function save(dir, pages) {
+  function save(dir, pages, source = readBook(dir)) {
+    if (!source.ok) return source;
+    const history = source.book.pages.slice(0, -REVIEW_STORE_MAX_PAGES);
+    const all = history.concat(pages);
     const file = fileOf(dir);
-    const body = JSON.stringify({ version: REVIEW_STORE_VERSION, pages: pages.slice(-REVIEW_STORE_MAX_PAGES) }, null, 1);
     try {
+      const body = JSON.stringify({ ...source.book, version: REVIEW_STORE_VERSION, pages: all }, null, 1);
       if (!fs.existsSync(dirOf(dir))) fs.mkdirSync(dirOf(dir), { recursive: true });
       const tmp = `${file}.tmp`;
       fs.writeFileSync(tmp, body, 'utf8');
       fs.renameSync(tmp, file);
-      return { ok: true, file, pages: pages.length };
+      return { ok: true, file, pages: all.length };
     } catch (e) {
       log?.(`[review-store] 写 ${file} 失败：${e?.message ?? e}`);
-      return { ok: false, file, error: String(e?.message ?? e) };
+      return failure('REVIEW_SAVE_FAILED', '整理稿未保存', '请检查磁盘空间与写权限后重试');
     }
   }
 
@@ -95,8 +111,11 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
   function write({ dir, id, title, body, period, at, memberIds, scene, persons, relation, tags, sourceText } = {}, { now } = {}) {
     const ts = Number(now) > 0 ? Number(now) : Date.now();
     const pageId = String(id ?? '').trim() || newId(ts);
-    const pages = load(dir);
-    const idx = pages.findIndex((p) => String(p?.id ?? '') === pageId);
+    const source = readBook(dir);
+    if (!source.ok) return source;
+    const { pages } = source;
+    if (inHistory(source, pageId)) return outside();
+    const idx = pages.findIndex(p => pageKey(p) === pageId);
     const old = idx >= 0 ? pages[idx] : null;
     const draft = {
       id: pageId,
@@ -106,6 +125,7 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
     };
     const norm = normalizeReviewPage(draft, {});
     if (!norm.ok) return { ok: false, reason: norm.reason };
+    if (norm.page.id !== pageId) return failure('REVIEW_INVALID_ID', '记忆页编号会被截断', '请使用不超过 64 个字符的唯一编号');
     if (idx >= 0) {
       // 改写保留打开记录（改口不该抹掉「她确实看过这篇」）
       norm.page.openCount = Number(old?.openCount) || 0;
@@ -114,10 +134,11 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
     } else {
       pages.push(norm.page);
     }
-    const saved = save(dir, pages);
+    const saved = save(dir, pages, source);
+    if (!saved.ok) return saved;
     return {
-      ok: saved.ok, id: norm.page.id, title: norm.page.title, chars: norm.page.chars,
-      pages: pages.length, updated: idx >= 0, reason: saved.ok ? '' : saved.error,
+      ok: true, id: norm.page.id, title: norm.page.title, chars: norm.page.chars,
+      pages: saved.pages, updated: idx >= 0, reason: '',
     };
   }
 
@@ -128,9 +149,12 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
   function attachSource({ dir, id, title, sourceText } = {}) {
     const source = String(sourceText ?? '').trim();
     if (!source) return { ok: false, reason: 'empty-source' };
-    const pages = load(dir);
+    const snapshot = readBook(dir);
+    if (!snapshot.ok) return snapshot;
+    const { pages } = snapshot;
     const wantId = String(id ?? '').trim();
-    let idx = wantId ? pages.findIndex((p) => String(p?.id ?? '') === wantId) : -1;
+    if (wantId && inHistory(snapshot, wantId)) return outside();
+    let idx = wantId ? pages.findIndex(p => pageKey(p) === wantId) : -1;
     if (idx < 0) {
       const kw = String(title ?? '').trim();
       if (kw) {
@@ -145,20 +169,21 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
     }
     if (idx < 0) return { ok: false, reason: 'not-found' };
     const old = pages[idx];
+    if (inHistory(snapshot, pageKey(old))) return outside();
     const merged = mergeSource(old?.sourceText, source);
     if (merged === String(old?.sourceText ?? '').trim()) {
-      return { ok: true, id: old.id, title: old.title, attached: false, sourceChars: merged.length, pages: pages.length };
+      return { ok: true, id: old.id, title: old.title, attached: false, sourceChars: merged.length, pages: snapshot.book.pages.length };
     }
     const norm = normalizeReviewPage({ ...old, sourceText: merged }, {});
     if (!norm.ok) return { ok: false, reason: norm.reason };
     norm.page.openCount = Number(old?.openCount) || 0;
     norm.page.lastOpenedAt = Number(old?.lastOpenedAt) || 0;
     pages[idx] = norm.page;
-    const saved = save(dir, pages);
+    const saved = save(dir, pages, snapshot);
+    if (!saved.ok) return saved;
     return {
-      ok: saved.ok, id: norm.page.id, title: norm.page.title, attached: saved.ok,
-      sourceChars: String(norm.page.sourceText ?? '').length, pages: pages.length,
-      reason: saved.ok ? '' : saved.error,
+      ok: true, id: norm.page.id, title: norm.page.title, attached: true,
+      sourceChars: String(norm.page.sourceText ?? '').length, pages: saved.pages, reason: '',
     };
   }
 
@@ -168,7 +193,9 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
    */
   function open({ dir, id, title, offset = 0, limit, config = {} } = {}, { now } = {}) {
     const ts = Number(now) > 0 ? Number(now) : Date.now();
-    const pages = load(dir);
+    const source = readBook(dir);
+    if (!source.ok) return source;
+    const { pages } = source;
     let want = String(id ?? '').trim();
     if (!want) {
       const kw = String(title ?? '').trim();
@@ -183,7 +210,8 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
     }
     const out = expandReviewAnchor({ pages, id: want, offset, limit, config });
     if (!out.ok) return { ok: false, reason: out.reason, title: '', text: '' };
-    const idx = pages.findIndex((p) => String(p?.id ?? '') === want);
+    const idx = pages.findIndex(p => pageKey(p) === want);
+    if (inHistory(source, want)) return outside();
     let openCount = 0;
     let revived = false;
     if (idx >= 0 && typeof recordReviewOpen === 'function') {
@@ -191,7 +219,8 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log } =
       pages[idx] = rec.page;
       openCount = Number(rec.page?.openCount) || 0;
       revived = rec.revived === true;
-      save(dir, pages);
+      const saved = save(dir, pages, source);
+      if (!saved.ok) return saved;
     }
     return {
       ok: true, id: want, title: out.title, text: out.text,

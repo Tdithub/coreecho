@@ -270,3 +270,91 @@ test('候选：碎句不摆，同分量时长句优先（真档案里「好」�
   const loose = store.candidates({ records: recs, config: { enabled: true, candidateMinChars: 0 }, now: NIGHT, preSleep: true });
   assert.equal(loose.items.length, 4);
 });
+
+function historyStore() {
+  const { dir, store } = tmpStore();
+  const file = path.join(dir, REVIEW_STORE_FILE);
+  const pages = Array.from({ length: 205 }, (_, i) => reviewAnchor.normalizeReviewPage({
+    id: `rv-${i + 1}`, title: `第${i + 1}页`, body: `正文${i + 1}`, at: T0 + i,
+  }).page);
+  fs.writeFileSync(file, JSON.stringify({ version: 1, pages }));
+  return { store, file, pages };
+}
+
+function assertStoreFailure(result) {
+  assert.equal(result.ok, false);
+  assert.match(result.code, /\S/);
+  assert.match(result.hint, /\S/);
+}
+
+test('打开、挂原文、写第 206 页都保留全册；读取、检索、打开只看最近 200 页', () => {
+  const { store, file, pages } = historyStore();
+  const check = () => {
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8')).pages;
+    assert.equal(saved.length, pages.length);
+    assert.deepEqual(saved, pages);
+    const ids = pages.slice(-200).map((p) => p.id);
+    assert.deepEqual(store.load().map((p) => p.id), ids);
+    assert.deepEqual(store.docs().map((p) => p.id), ids);
+    assert.equal(store.open({ id: pages.at(-201).id }).ok, false);
+    assert.equal(store.open({ title: pages.at(-201).title }).ok, false);
+  };
+  const latest = pages.at(-1);
+  assert.equal(store.open({ id: latest.id }, { now: T0 + 300 }).ok, true);
+  latest.openCount = 1;
+  latest.lastOpenedAt = T0 + 300;
+  check();
+  assert.equal(store.attachSource({ id: latest.id, sourceText: '原话' }).ok, true);
+  latest.sourceText = '原话';
+  check();
+  const oldestVisible = pages.at(-200);
+  assert.equal(store.open({ id: oldestVisible.id }, { now: T0 + 350 }).ok, true);
+  oldestVisible.openCount = 1;
+  oldestVisible.lastOpenedAt = T0 + 350;
+  const next = { id: 'rv-206', title: '第206页', body: '正文206', at: T0 + 400 };
+  assert.equal(store.write(next).ok, true);
+  pages.push(reviewAnchor.normalizeReviewPage(next).page);
+  check();
+});
+
+test('窗外同 id 不能覆盖旧页，也不能另写一篇', () => {
+  const { store, file, pages } = historyStore();
+  const before = fs.readFileSync(file);
+  assertStoreFailure(store.write({ id: pages[0].id, title: '改写', body: '新正文' }));
+  assert.deepEqual(fs.readFileSync(file), before);
+});
+
+test('历史数字编号与字符串同号；既有重号不阻止无关页计数', () => {
+  const { store, file, pages } = historyStore();
+  pages[0].id = 1;
+  pages[1].id = pages[10].id;
+  fs.writeFileSync(file, JSON.stringify({ version: 1, pages }));
+  assertStoreFailure(store.write({ id: '1', title: '重复', body: '不能写入' }));
+  assertStoreFailure(store.attachSource({ id: '1', title: pages[12].title, sourceText: '不应挂到同名页' }));
+  assertStoreFailure(store.open({ id: pages[10].id }));
+  assert.equal(store.open({ id: pages[12].id }).openCount, 1);
+  pages[12].openCount = 1;
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8')).pages;
+  assert.ok(saved[12].lastOpenedAt > 0);
+  pages[12].lastOpenedAt = saved[12].lastOpenedAt;
+  assert.deepEqual(saved, pages);
+});
+
+for (const [kind, raw] of [['坏 JSON', '{"pages":'], ['未知格式', '{"entries":[]}']]) {
+  test(`${kind}：拒绝写入，原文件逐字节不变`, () => {
+    const { dir, store } = tmpStore();
+    const file = path.join(dir, REVIEW_STORE_FILE);
+    fs.writeFileSync(file, raw);
+    assertStoreFailure(store.write({ title: '新页', body: '正文' }));
+    assert.deepEqual(fs.readFileSync(file), Buffer.from(raw));
+  });
+}
+
+test('打开计数无法保存时不能报成功', () => {
+  const { dir, store } = tmpStore();
+  assert.equal(store.write({ id: 'rv-1', title: '一页', body: '正文' }).ok, true);
+  const brokenFs = { ...fs, writeFileSync() { throw new Error('写入失败'); } };
+  const reader = createReviewStore({ fs: brokenFs, path, memoryDir: dir, core: reviewAnchor });
+  assertStoreFailure(reader.open({ id: 'rv-1' }));
+  assert.equal(store.load()[0].openCount, 0);
+});

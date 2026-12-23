@@ -242,6 +242,7 @@ export async function runTool(name, args, deps = {}) {
           relation: a.relation,
           tags: a.tags,
         }, { now: deps.now });
+        if (!out.ok && out.code) return { ...errResult(out.reason), code: out.code, hint: out.hint };
         if (!out.ok) return errResult(`记忆锚点没写成：${out.reason ?? '未知原因'}`);
         // [localpatch:review-venue-hint] 跨场地的页在注入时会被整页丢掉（filterSchemasByVisible 口径没放宽）。
         // 判据住 core（reviewVenueMismatch / reviewVenueHint），宿主注入一个取记录的钩子；取不到就不提示。
@@ -260,6 +261,7 @@ export async function runTool(name, args, deps = {}) {
         const out = deps.reviewStore.open({
           id: a.id, title: a.title, offset: a.offset, limit: a.limit,
         }, { now: deps.now });
+        if (!out.ok && out.code) return { ...errResult(out.reason), code: out.code, hint: out.hint };
         if (!out.ok) {
           const hint = out.reason === 'ambiguous'
             ? `有好几篇都对得上，挑一篇：${(out.candidates ?? []).map((c) => `「${c.title}」`).join('、')}`

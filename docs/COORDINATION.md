@@ -1,5 +1,7 @@
 # 协作登记表（COORDINATION）
 
+> 2026-12-24 · 雀舌：从远端 `adc8cd2a` 隔离验证整理页历史保护。只交候选补丁；不改主线及人物认知研究树，不启用、不推送。
+
 > **本表由“协调/发布会话”维护。任何会话开工、收工、换分支、准备合并，都必须更新自己那一行。**
 > 规则见 [`docs/guides/MULTI-SESSION-WORKFLOW.md`](guides/MULTI-SESSION-WORKFLOW.md) 与 `AGENTS.md §1.9`。
 > 更新时间：2026-12-01（Asia/Shanghai）—— 本轮只做**如实校准**：§1 表格是 2026-11-02 的历史快照，

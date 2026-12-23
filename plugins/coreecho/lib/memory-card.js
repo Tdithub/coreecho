@@ -21,7 +21,7 @@ import {
 import { buildSelfModel } from '../../../src/self-model.js?rev=20261221-v47';
 // [localpatch:review-schema] 她的整理稿并进「稳定认知」再预生成 prompt（交接单 §3，路线 D）
 import { withReviewSchemas } from '../../../src/review-schema.js?rev=20261221-v47';
-import { REVIEW_STORE_FILE } from '../../../src/bridge/review-store.js?rev=20261221-v47';
+import { REVIEW_STORE_FILE, recentReviewPages } from '../../../src/bridge/review-store.js?rev=20261221-v47';
 import { backupFile, listBackups, readJson, readUnified, writeJsonAtomic, writeTextAtomic } from './store.js';
 import {
   DEFAULT_MEMORY_CARD_CONFIG, addManualMemory, addMemoryRecord, archiveDecayedToFull, clearFirstMeeting,
@@ -824,7 +824,7 @@ function readReviewPages() {
   try {
     if (!fs.existsSync(file)) return { pages: [], error: '' };
     const body = JSON.parse(fs.readFileSync(file, 'utf8'));
-    return { pages: Array.isArray(body?.pages) ? body.pages : [], error: '' };
+    return { pages: Array.isArray(body?.pages) ? recentReviewPages(body.pages) : [], error: '' };
   } catch (e) {
     return { pages: [], error: String(e?.message ?? e) };
   }

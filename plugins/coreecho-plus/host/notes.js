@@ -37,7 +37,7 @@ import { renderDayDigest } from '../../../core/day-digest.js?rev=20261221-v47';
 //   selectReviewAnchors 保留：dev 侧用它挑「整理稿」这一半，勾子那半走 composeAnchorLines。
 import { selectReviewAnchors, composeAnchorLines, normalizeReviewConfig, anchorDensityDigest } from '../../../core/review-anchor.js?rev=20261221-v47';
 import { resolveMemoryCardPaths } from '../../../src/memory-card.js?rev=20261221-v47';
-import { REVIEW_STORE_FILE } from '../../../src/bridge/review-store.js?rev=20261221-v47';
+import { REVIEW_STORE_FILE, recentReviewPages } from '../../../src/bridge/review-store.js?rev=20261221-v47';
 import { readPromptScene, SCENES } from '../lib/prompt-scenes.js?rev=20261221-v47';
 // 日记本真身的口径只有一份（`<char>/bili/whale-diary.md`，没有 bili 层落 memory），
 // 这里复用 host/diary.js 的实现，避免第三处分叉。
@@ -160,7 +160,7 @@ export function renderNotes({ memoryDir, reviewConfig = {}, scene = SCENES.DSH, 
       let pages = [];
       if (fs.existsSync(pagesFile)) {
         const body = JSON.parse(fs.readFileSync(pagesFile, 'utf8'));
-        pages = Array.isArray(body?.pages) ? body.pages : [];
+        pages = Array.isArray(body?.pages) ? recentReviewPages(body.pages) : [];
       }
       let records = [];
       try {

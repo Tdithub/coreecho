@@ -22,7 +22,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { reviewAnchor, schema } from '../core/index.js?rev=20261221-v47';
-import { REVIEW_STORE_FILE } from './bridge/review-store.js?rev=20261221-v47';
+import { REVIEW_STORE_FILE, recentReviewPages } from './bridge/review-store.js?rev=20261221-v47';
 
 /** 读一页页整理稿（坏文件当没有，绝不因为整理稿坏了就渲染不出记忆卡）。 */
 export function loadReviewPages(dir = '') {
@@ -31,7 +31,7 @@ export function loadReviewPages(dir = '') {
   try {
     const raw = JSON.parse(fs.readFileSync(path.join(target, REVIEW_STORE_FILE), 'utf8'));
     const list = Array.isArray(raw) ? raw : (Array.isArray(raw?.pages) ? raw.pages : []);
-    return list.filter((x) => x && typeof x === 'object');
+    return recentReviewPages(list).filter((x) => x && typeof x === 'object');
   } catch {
     return [];
   }

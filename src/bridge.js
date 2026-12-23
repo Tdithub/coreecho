@@ -527,9 +527,7 @@ let __diaryCache = { at: 0, text: '' };
  */
 function readReviewPagesForDigest() {
   try {
-    const file = path.join(CHARACTER_ROOT_FOR_DIGEST(), 'memory', 'review-pages.json');
-    const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-    return Array.isArray(raw) ? raw : (Array.isArray(raw?.pages) ? raw.pages : []);
+    return createReviewStore({ fs, path }).load(path.join(CHARACTER_ROOT_FOR_DIGEST(), 'memory'));
   } catch { return []; }
 }
 
@@ -541,10 +539,7 @@ function readReviewPagesForDigest() {
  */
 function readReviewPagesForHooks() {
   try {
-    const dir = activeMemoryPaths().dir;
-    const raw = readJsonSafe(path.join(dir, 'review-pages.json'), { pages: [] }, false);
-    const pages = Array.isArray(raw) ? raw : (Array.isArray(raw?.pages) ? raw.pages : []);
-    return pages;
+    return createReviewStore({ fs, path }).load(activeMemoryPaths().dir);
   } catch { return []; }
 }
 
