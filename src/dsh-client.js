@@ -14,7 +14,7 @@ import path from 'node:path';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import YAML from 'js-yaml';
 import { AbstractApiClient } from '@deepseek-ai/dsh-host-apiproxy/client';
-import { deepWellFormed } from './safe-text.js?rev=20261224-v49-correction-weight';
+import { deepWellFormed } from './safe-text.js?rev=20261224-v50-correction-linear';
 
 /** DSH home：凭据文件与（历史）启动日志都在这里。 */
 export function resolveDshHome() {

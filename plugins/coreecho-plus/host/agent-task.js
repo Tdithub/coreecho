@@ -17,12 +17,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assistant } from '../../../src/agent-loop.js?rev=20261224-v49-correction-weight';
-import { TOOL_NAMES } from '../../../src/agent-toolbox.js?rev=20261224-v49-correction-weight';
-import { buildLocalComplete, discoverLocalModels, localModelsDir } from '../../../src/local-models.js?rev=20261224-v49-correction-weight';
-import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261224-v49-correction-weight';
-import { KG_MAX_TRIPLES, KnowledgeGraph, cognize, kgSnapshot, learnFromRecords } from '../../../core/mind-model.js?rev=20261224-v49-correction-weight';
-import { readUserModel } from '../../../src/user-model.js?rev=20261224-v49-correction-weight';
+import { assistant } from '../../../src/agent-loop.js?rev=20261224-v50-correction-linear';
+import { TOOL_NAMES } from '../../../src/agent-toolbox.js?rev=20261224-v50-correction-linear';
+import { buildLocalComplete, discoverLocalModels, localModelsDir } from '../../../src/local-models.js?rev=20261224-v50-correction-linear';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261224-v50-correction-linear';
+import { KG_MAX_TRIPLES, KnowledgeGraph, cognize, kgSnapshot, learnFromRecords } from '../../../core/mind-model.js?rev=20261224-v50-correction-linear';
+import { readUserModel } from '../../../src/user-model.js?rev=20261224-v50-correction-linear';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 

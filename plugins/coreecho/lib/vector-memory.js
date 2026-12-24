@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { QQ_STATE_DIR, maskPath } from './paths.js';
-import { activeMemoryPaths, activePlatformStateDir } from '../../../src/character-persona.js?rev=20261224-v49-correction-weight';
+import { activeMemoryPaths, activePlatformStateDir } from '../../../src/character-persona.js?rev=20261224-v50-correction-linear';
 import { readUnified } from './store.js';
 import { consoleBase, consoleToken } from './bridge.js';
 import {
@@ -21,7 +21,7 @@ import {
   loadVectorRecords, mergeVectorRecords, missingForIndex, normalizeVectorMemoryConfig, rankVectorMemories, readVectorIndex, readVectorIndexMeta,
   recordTextHash, recordsFromBiliEntries, recordsFromInboxLines, resolveEmbeddingService,
   resolveVectorMemoryPaths, vectorIndexPaths, writeVectorIndex,
-} from '../../../core/index.js?rev=20261224-v49-correction-weight';
+} from '../../../core/index.js?rev=20261224-v50-correction-linear';
 
 const TICK_MS = 10 * 60 * 1000;
 const EMPTY_CONFIG = normalizeVectorMemoryConfig({});

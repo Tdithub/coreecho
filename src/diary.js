@@ -11,7 +11,7 @@
  * 纯函数、零 IO、依赖注入（fs / now / dir）。
  */
 import path from 'node:path';
-import { readDiaryMarkdown, appendDiaryMarkdownFile, sliceDiaryEntries } from './diary-md.js?rev=20261224-v49-correction-weight';
+import { readDiaryMarkdown, appendDiaryMarkdownFile, sliceDiaryEntries } from './diary-md.js?rev=20261224-v50-correction-linear';
 
 export const DIARY_VERSION = 1;
 

@@ -248,6 +248,8 @@ const tests = [
   'test-memory-correction-tool.mjs',
   // 纠正后的旧记录不再参与判断/强化；跨链合成回归。
   'test-correction-propagation.mjs',
+  // 当前过滤每次只建一份淘汰集合；语义等价，ID 读取为线性。
+  'test-correction-state-linear.mjs',
   'test-her-voice.mjs',
   'test-rev-merge-driver.mjs',
   'test-text-repair.mjs',

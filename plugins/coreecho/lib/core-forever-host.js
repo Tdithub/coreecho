@@ -15,8 +15,8 @@
 //      PII / 严重私密内容命中即 PRIVACY_BLOCKED，原文绝不落盘。
 
 import path from 'node:path';
-import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261224-v49-correction-weight';
-import { createForever, FOREVER_VERSION } from '../../../src/forever.js?rev=20261224-v49-correction-weight';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261224-v50-correction-linear';
+import { createForever, FOREVER_VERSION } from '../../../src/forever.js?rev=20261224-v50-correction-linear';
 
 export const FOREVER_HOST_VERSION = 1;
 

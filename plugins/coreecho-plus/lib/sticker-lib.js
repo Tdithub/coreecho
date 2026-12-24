@@ -14,13 +14,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { truncateText } from '../../../src/md-to-plain.js?rev=20261224-v49-correction-weight';
+import { truncateText } from '../../../src/md-to-plain.js?rev=20261224-v50-correction-linear';
 import {
   emotionLabel,
   isStickerEmotion,
   normalizeEmotionKey,
   parseStickerNumber
-} from './sticker-semantics.js?rev=20261224-v49-correction-weight';
+} from './sticker-semantics.js?rev=20261224-v50-correction-linear';
 
 export function nowIso() {
   return new Date().toISOString();

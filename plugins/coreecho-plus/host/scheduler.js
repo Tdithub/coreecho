@@ -34,16 +34,16 @@ import {
 import { resolvePersonaFile } from '../../coreecho/lib/persona.js'
 import { readUnified } from '../../coreecho/lib/store.js'
 import { memoryCardPromptBlock } from '../../coreecho/lib/memory-card.js'
-import { buildSelfIdentityBlock, readQqSelfIdentity } from '../../../src/self-identity.js?rev=20261224-v49-correction-weight'
-import { adminFromSources, adminPromptBlock } from '../../../src/admin-identity.js?rev=20261224-v49-correction-weight'
-import { activeMemoryPaths, activePlatformStateDir, readPersonaLayerText } from '../../../src/character-persona.js?rev=20261224-v49-correction-weight'
-import { composePersonaLayers } from '../../../src/persona-layers.js?rev=20261224-v49-correction-weight'
-import { buildPersonaIdentity, personaNameFromCard } from '../../../src/persona-identity.js?rev=20261224-v49-correction-weight'
-import { isPeakAt, resolvePriceTable } from '../../../src/model-prices.js?rev=20261224-v49-correction-weight'
+import { buildSelfIdentityBlock, readQqSelfIdentity } from '../../../src/self-identity.js?rev=20261224-v50-correction-linear'
+import { adminFromSources, adminPromptBlock } from '../../../src/admin-identity.js?rev=20261224-v50-correction-linear'
+import { activeMemoryPaths, activePlatformStateDir, readPersonaLayerText } from '../../../src/character-persona.js?rev=20261224-v50-correction-linear'
+import { composePersonaLayers } from '../../../src/persona-layers.js?rev=20261224-v50-correction-linear'
+import { buildPersonaIdentity, personaNameFromCard } from '../../../src/persona-identity.js?rev=20261224-v50-correction-linear'
+import { isPeakAt, resolvePriceTable } from '../../../src/model-prices.js?rev=20261224-v50-correction-linear'
 import {
   effectiveVectorMemoryConfig, embedTexts, normalizeVectorMemoryConfig, rankVectorMemories,
   readVectorIndex, renderVectorRecallBlock, resolveVectorMemoryPaths,
-} from '../../../core/index.js?rev=20261224-v49-correction-weight'
+} from '../../../core/index.js?rev=20261224-v50-correction-linear'
 import { interactEnabled } from '../tools/lib/interact.mjs'
 import { biliSessionCreateParams } from './bili-workspace.js'
 

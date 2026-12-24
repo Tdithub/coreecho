@@ -30,6 +30,10 @@ export function isSupersededMemory(record, records = []) {
 export function currentMemoryRecords(records = []) {
   const list = Array.isArray(records) ? records : [];
   const ids = supersededMemoryIds(list);
-  return list.filter((record) => !ids.has(String(record?.id ?? '').trim())
-    && !isSupersededMemory(record, list));
+  return list.filter((record) => {
+    const id = String(record?.id ?? '').trim();
+    return !(id && ids.has(id))
+      && !(Number(record?.correctedAt) > 0)
+      && !(Array.isArray(record?.corrections) && record.corrections.length > 0);
+  });
 }

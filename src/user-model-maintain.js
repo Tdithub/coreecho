@@ -13,11 +13,11 @@
  *   · 只读 memory-card，只写自己的 user-model.json 与 prompt 里的标记段。
  */
 import path from 'node:path';
-import { correctionState } from '../core/index.js?rev=20261224-v49-correction-weight';
+import { correctionState } from '../core/index.js?rev=20261224-v50-correction-linear';
 import {
   buildSignalInventory, readUserModel, writeUserModel, renderUserCard,
   assessStability, normalizeUserModel,
-} from './user-model.js?rev=20261224-v49-correction-weight';
+} from './user-model.js?rev=20261224-v50-correction-linear';
 
 const UM_START = '<!-- user-model:start -->';
 const UM_END = '<!-- user-model:end -->';

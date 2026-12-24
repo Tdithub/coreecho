@@ -20,10 +20,10 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261224-v49-correction-weight';
-import { perceive } from '../../../src/perceive.js?rev=20261224-v49-correction-weight';
-import { createBrainline, DEFAULT_BRAINLINE_CONFIG } from '../../../src/brainline.js?rev=20261224-v49-correction-weight';
-import { collectGistQueue, createHttpModelCaller, refineGists } from '../../../src/gist.js?rev=20261224-v49-correction-weight';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261224-v50-correction-linear';
+import { perceive } from '../../../src/perceive.js?rev=20261224-v50-correction-linear';
+import { createBrainline, DEFAULT_BRAINLINE_CONFIG } from '../../../src/brainline.js?rev=20261224-v50-correction-linear';
+import { collectGistQueue, createHttpModelCaller, refineGists } from '../../../src/gist.js?rev=20261224-v50-correction-linear';
 
 export const BRAINLINE_HOST_VERSION = 1;
 
@@ -399,4 +399,4 @@ export function createBrainlineHost({
 
 
 export { DEFAULT_BRAINLINE_CONFIG };
-import { correctionState } from '../../../core/index.js?rev=20261224-v49-correction-weight';
+import { correctionState } from '../../../core/index.js?rev=20261224-v50-correction-linear';

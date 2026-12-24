@@ -27,4 +27,4 @@ export {
   resolveFfmpeg,
   processAudioVolume,
   cleanupTemp
-} from './voice-core.js?rev=20261224-v49-correction-weight';
+} from './voice-core.js?rev=20261224-v50-correction-linear';

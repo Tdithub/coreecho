@@ -1,2 +1,2 @@
 // [localpatch:core-shim] Stage A 核心抽离：实体已迁 core/day-digest.js，此文件只做转发。
-export * from '../core/day-digest.js?rev=20261224-v49-correction-weight';
+export * from '../core/day-digest.js?rev=20261224-v50-correction-linear';

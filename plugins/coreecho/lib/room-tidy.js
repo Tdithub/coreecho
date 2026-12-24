@@ -20,7 +20,7 @@
  */
 import fsBase from 'node:fs';
 import pathBase from 'node:path';
-import { selfMemory } from '../../../core/index.js?rev=20261224-v49-correction-weight';
+import { selfMemory } from '../../../core/index.js?rev=20261224-v50-correction-linear';
 
 export const ROOM_TIDY_VERSION = 1;
 
