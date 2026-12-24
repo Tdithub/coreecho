@@ -9,8 +9,8 @@
  * 目的只「引导」排序，不写存储、不删记录——与「计算是引导不是锁」一致。
  */
 
-import { modulatePurposeConfig } from './stance.js?rev=20261224-v48-correction';
-import { supersededMemoryIds } from './correction-state.js?rev=20261224-v48-correction';
+import { modulatePurposeConfig } from './stance.js?rev=20261224-v49-correction-weight';
+import { supersededMemoryIds } from './correction-state.js?rev=20261224-v49-correction-weight';
 
 const clamp01 = (v) => (Number.isFinite(Number(v)) ? Math.min(1, Math.max(0, Number(v))) : 0);
 const clamp11 = (v) => (Number.isFinite(Number(v)) ? Math.min(1, Math.max(-1, Number(v))) : 0);

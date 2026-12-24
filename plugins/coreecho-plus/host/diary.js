@@ -14,8 +14,8 @@
  */
 import path from 'node:path';
 import fs from 'node:fs';
-import { runTool } from '../../../src/agent-toolbox.js?rev=20261224-v48-correction';
-import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261224-v48-correction';
+import { runTool } from '../../../src/agent-toolbox.js?rev=20261224-v49-correction-weight';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261224-v49-correction-weight';
 
 const WRITE_DESCRIPTION =
   '写日记：这是你自己的本子，写不写、写什么、写多少都由你决定。'

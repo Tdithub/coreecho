@@ -15,9 +15,9 @@
 //   3. 失败可见 —— 读快照失败由 src/core-contract.js 降级成「关着的终端」并留日志，
 //      这里不吞也不炸（AGENTS §1.7）。
 
-import { createCoreService } from '../../../src/core-contract.js?rev=20261224-v48-correction';
-import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261224-v48-correction';
-import { loadMemoryCard, createEmptyCard, normalizeCard } from '../../../core/index.js?rev=20261224-v48-correction';
+import { createCoreService } from '../../../src/core-contract.js?rev=20261224-v49-correction-weight';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261224-v49-correction-weight';
+import { loadMemoryCard, createEmptyCard, normalizeCard } from '../../../core/index.js?rev=20261224-v49-correction-weight';
 import { readAll, readUnified } from './store.js';
 
 /** 终端（记忆引擎）配置住在合体层 config.json 的哪个键下面。 */

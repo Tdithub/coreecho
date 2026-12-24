@@ -25,15 +25,15 @@
 //   · 这样「点火」和「观察」是同一个开关的两个档：shadow → enabled，
 //     观测数据直接就是将来的基线，不用两套代码。
 
-import { judgeTurnTone } from './affect.js?rev=20261224-v48-correction';
-import { predictAndDecide, normalizePredictConfig, DEFAULT_PREDICT_CONFIG } from './predict-affect.js?rev=20261224-v48-correction';
-import { buildSchemas, filterSchemasByVisible, normalizeSchemaList, normalizeSchemaConfig, DEFAULT_SCHEMA_CONFIG } from './schema.js?rev=20261224-v48-correction';
-import { venueFilter, normalizeVenueGateConfig, DEFAULT_VENUE_GATE_CONFIG } from './support/venue-gate.js?rev=20261224-v48-correction';
-import { likingAll, likingIndex, normalizeLikingConfig, DEFAULT_LIKING_CONFIG } from './liking.js?rev=20261224-v48-correction';
-import { currentMemoryRecords } from './correction-state.js?rev=20261224-v48-correction';
+import { judgeTurnTone } from './affect.js?rev=20261224-v49-correction-weight';
+import { predictAndDecide, normalizePredictConfig, DEFAULT_PREDICT_CONFIG } from './predict-affect.js?rev=20261224-v49-correction-weight';
+import { buildSchemas, filterSchemasByVisible, normalizeSchemaList, normalizeSchemaConfig, DEFAULT_SCHEMA_CONFIG } from './schema.js?rev=20261224-v49-correction-weight';
+import { venueFilter, normalizeVenueGateConfig, DEFAULT_VENUE_GATE_CONFIG } from './support/venue-gate.js?rev=20261224-v49-correction-weight';
+import { likingAll, likingIndex, normalizeLikingConfig, DEFAULT_LIKING_CONFIG } from './liking.js?rev=20261224-v49-correction-weight';
+import { currentMemoryRecords } from './correction-state.js?rev=20261224-v49-correction-weight';
 import {
   reactivateValence, RHO_V, G_REXP,
-} from './mood-valence.js?rev=20261224-v48-correction';
+} from './mood-valence.js?rev=20261224-v49-correction-weight';
 
 // v6：[localpatch:core-evidence-gate] 只读结果多 evidenceCount / affectMass（决策的证据口径），
 //     注入块不再把零证据渲染成「趋近」。
