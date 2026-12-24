@@ -5,13 +5,13 @@
 // 场景闸工具 → 醒睡 → 回复 + trace」，插件拿 {reply, toolCalls} 去执行/回话。
 //
 // 纯组合、零 IO（queryCore / complete / execTool 都由宿主注入，便于单测与独立宿主复用）。
-import { resolveInfoFlow, toolsForScene } from './info-flow.js?rev=20261224-v50-correction-linear';
-import { composeDecisionTrace } from './decision-trace.js?rev=20261224-v50-correction-linear';
-import { assistant } from './agent-loop.js?rev=20261224-v50-correction-linear';
-import { TOOL_NAMES } from './agent-toolbox.js?rev=20261224-v50-correction-linear';
-import { detectIntent, INTENT_TO_PURPOSE } from './intent-detect.js?rev=20261224-v50-correction-linear';
-import { filterToolsByDevice, normalizeDeviceState } from './device-state.js?rev=20261224-v50-correction-linear';
-import { normalizeSelfState, moodNetValence, isAsleep } from './self-state.js?rev=20261224-v50-correction-linear';
+import { resolveInfoFlow, toolsForScene } from './info-flow.js?rev=20261224-v51-correction-note-retry';
+import { composeDecisionTrace } from './decision-trace.js?rev=20261224-v51-correction-note-retry';
+import { assistant } from './agent-loop.js?rev=20261224-v51-correction-note-retry';
+import { TOOL_NAMES } from './agent-toolbox.js?rev=20261224-v51-correction-note-retry';
+import { detectIntent, INTENT_TO_PURPOSE } from './intent-detect.js?rev=20261224-v51-correction-note-retry';
+import { filterToolsByDevice, normalizeDeviceState } from './device-state.js?rev=20261224-v51-correction-note-retry';
+import { normalizeSelfState, moodNetValence, isAsleep } from './self-state.js?rev=20261224-v51-correction-note-retry';
 
 export const TERMINAL_PROCESS_VERSION = 1;
 

@@ -69,6 +69,35 @@ test('缺 id / 空纠正：明确拒绝并给下一步（不静默成功）', as
   assert.equal((await recall.execute({})).code, 'MISSING_ID');
 });
 
+test('已处理重试不声称新增，首次仍提示新增', async () => {
+  const calls = [];
+  const responses = [
+    { ok: true, outcome: { correction: { reason: 'corrected', revisionId: 'fix_new', beforeConfidence: 0.9, afterConfidence: 0.45 } } },
+    { ok: true, outcome: { correction: { reason: 'already-corrected', revisionId: 'fix_new', beforeConfidence: 0.45, afterConfidence: 0.45 } } },
+    { ok: true, outcome: { correction: { reason: 'corrected', revisionId: '', beforeConfidence: 0.45, afterConfidence: 0.225 } } },
+    { ok: true, outcome: { correction: { reason: 'already-corrected', revisionId: '', beforeConfidence: 0.225, afterConfidence: 0.225 } } },
+  ];
+  const ctx = fakeCtx();
+  const logs = [];
+  registerMemoryCorrection(ctx, {
+    enabled: true,
+    log: (message) => logs.push(message),
+    apply: async (action, payload) => { calls.push({ action, payload }); return responses.shift(); },
+  });
+  const tool = ctx.tools.get('correct_memory');
+  const firstText = await tool.execute({ id: 'parent', note: '首次说明', text: '新说法' });
+  const retryText = await tool.execute({ id: 'parent', note: '首次说明', text: '新说法' });
+  const firstNote = await tool.execute({ id: 'parent', note: '另一说明' });
+  const retryNote = await tool.execute({ id: 'parent', note: '另一说明' });
+  assert.match(firstText.message, /另外存了一条/);
+  assert.equal(retryText.revisionId, 'fix_new');
+  assert.match(retryText.message, /本次未新增/);
+  assert.match(firstNote.message, /只留了说明/);
+  assert.match(retryNote.message, /本次未新增/);
+  assert.equal(logs.filter((line) => line.includes('另存')).length, 1);
+  assert.equal(calls.length, 4);
+});
+
 test('applyMemoryCardAction 有 correct / corrections 两个分支', () => {
   const src = fs.readFileSync(path.join(ROOT, 'plugins/coreecho/lib/memory-card.js'), 'utf8');
   assert.match(src, /action === 'correct'/, 'correct 分支');

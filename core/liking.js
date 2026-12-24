@@ -1,4 +1,4 @@
-import { currentMemoryRecords } from './correction-state.js?rev=20261224-v50-correction-linear';
+import { currentMemoryRecords } from './correction-state.js?rev=20261224-v51-correction-note-retry';
 
 // [localpatch:liking]
 // 好感维度（liking）：面向对象的效价聚合。

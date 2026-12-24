@@ -250,6 +250,7 @@ const tests = [
   'test-correction-propagation.mjs',
   // 当前过滤每次只建一份淘汰集合；语义等价，ID 读取为线性。
   'test-correction-state-linear.mjs',
+  'test-correction-note-retry.mjs',
   'test-her-voice.mjs',
   'test-rev-merge-driver.mjs',
   'test-text-repair.mjs',

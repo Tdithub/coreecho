@@ -16,9 +16,9 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261224-v50-correction-linear';
-import { createReviewStore } from '../../../src/bridge/review-store.js?rev=20261224-v50-correction-linear';
-import { correctionState, memoryFind, reviewAnchor } from '../../../core/index.js?rev=20261224-v50-correction-linear';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261224-v51-correction-note-retry';
+import { createReviewStore } from '../../../src/bridge/review-store.js?rev=20261224-v51-correction-note-retry';
+import { correctionState, memoryFind, reviewAnchor } from '../../../core/index.js?rev=20261224-v51-correction-note-retry';
 
 const DESCRIPTION =
   '按原话里的字 / 日期 / 谁说的，翻自己的记忆原文。一次翻一次就够：翻不到就直说记不清，'

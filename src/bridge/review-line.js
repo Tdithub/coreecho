@@ -13,9 +13,9 @@
 //
 // 为什么不塞进 bridge.js：bridge 顶层 import 会被 VM harness 整段删掉（靠 context 注入），
 // 新建的工厂按 core-line / cognition-line / llm-line 的老办法单开一个文件，harness 里 ...reviewLineModule。
-import { reviewPersona } from '../persona-review.js?rev=20261224-v50-correction-linear';
-import { compressContextAsync, createContextArchive, appendContextTurn } from '../context-continuity.js?rev=20261224-v50-correction-linear';
-import { personaStanceSection } from '../stance.js?rev=20261224-v50-correction-linear';
+import { reviewPersona } from '../persona-review.js?rev=20261224-v51-correction-note-retry';
+import { compressContextAsync, createContextArchive, appendContextTurn } from '../context-continuity.js?rev=20261224-v51-correction-note-retry';
+import { personaStanceSection } from '../stance.js?rev=20261224-v51-correction-note-retry';
 
 export const REVIEW_LINE_VERSION = 1;
 /** 与 persona-review 的 MAX_TEXT 对齐；这里再做一次是因为「不发超长文本」也属于本条链路的红线。 */

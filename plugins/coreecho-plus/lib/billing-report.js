@@ -13,7 +13,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { normalizeUsage, priceUsage, resolvePriceTable } from '../../../src/model-prices.js?rev=20261224-v50-correction-linear';
+import { normalizeUsage, priceUsage, resolvePriceTable } from '../../../src/model-prices.js?rev=20261224-v51-correction-note-retry';
 
 export const BILLING_VERSION = 1;
 const BILLING_PRICE_TABLE = resolvePriceTable({});

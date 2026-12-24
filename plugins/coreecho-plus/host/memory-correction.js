@@ -21,7 +21,7 @@
  *
  * 失败必须可见（PITFALLS #168「降级可以，静默不行」）：返回 {ok:false, code, error, hint}。
  */
-import { applyMemoryCardAction } from '../../coreecho/lib/memory-card.js?rev=20261224-v50-correction-linear';
+import { applyMemoryCardAction } from '../../coreecho/lib/memory-card.js?rev=20261224-v51-correction-note-retry';
 
 const CORRECT_DESCRIPTION =
   '改正一条记错的记忆：原文会留下（以后能翻回来），但它会被标成"这条我当时记错了"、可信度降低；'
@@ -38,7 +38,7 @@ function render(_args, value) {
   return [{ type: 'text', text }];
 }
 
-export function registerMemoryCorrection(ctx, { enabled, log, config } = {}) {
+export function registerMemoryCorrection(ctx, { enabled, log, config, apply = applyMemoryCardAction } = {}) {
   if (enabled !== true) {
     log?.('[memory-correction] 未开启（memoryCard.agency.enabled 不是 true），跳过注册');
     return { registered: 0 };
@@ -66,7 +66,7 @@ export function registerMemoryCorrection(ctx, { enabled, log, config } = {}) {
     }
   };
 
-  const run = async (action, payload) => applyMemoryCardAction(action, payload, { config });
+  const run = async (action, payload) => apply(action, payload, { config });
 
   register({
     name: 'correct_memory',
@@ -97,17 +97,18 @@ export function registerMemoryCorrection(ctx, { enabled, log, config } = {}) {
         return res ?? { ok: false, code: 'CORRECT_FAILED', error: '纠正失败', hint: '看桥接日志' };
       }
       const c = res.outcome?.correction ?? {};
-      log?.(`[memory-correction] 已纠正 ${id}：可信度 ${c.beforeConfidence ?? '?'} → ${c.afterConfidence ?? '?'}`
-        + `${c.revisionId ? `；正确说法另存 ${c.revisionId}` : '（未给正确说法）'}`);
+      const already = c.reason === 'already-corrected';
+      log?.(`[memory-correction] ${already ? '已处理，本次未新增' : '已纠正'} ${id}：可信度 ${c.beforeConfidence ?? '?'} → ${c.afterConfidence ?? '?'}`
+        + `${!already && c.revisionId ? `；正确说法另存 ${c.revisionId}` : ''}`);
       return {
         ok: true,
         id,
         note,
         confidence: { before: c.beforeConfidence, after: c.afterConfidence },
         revisionId: c.revisionId || null,
-        message: c.revisionId
-          ? '记住了：这条标成我记错了，正确说法另外存了一条'
-          : '记住了：这条标成我记错了（没给正确说法，只留了说明）',
+        message: already
+          ? '已处理，本次未新增'
+          : (c.revisionId ? '记住了：这条标成我记错了，正确说法另外存了一条' : '记住了：这条标成我记错了（没给正确说法，只留了说明）'),
       };
     },
   });

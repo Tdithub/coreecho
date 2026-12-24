@@ -27,4 +27,4 @@ export {
   resolveFfmpeg,
   processAudioVolume,
   cleanupTemp
-} from './voice-core.js?rev=20261224-v50-correction-linear';
+} from './voice-core.js?rev=20261224-v51-correction-note-retry';
