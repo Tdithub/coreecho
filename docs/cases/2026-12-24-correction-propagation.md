@@ -8,11 +8,11 @@
 
 用户确认：note-only 也立即让旧记录退出常规判断；纠正旧文保留，仅通过专门审计入口查看。替代说法若未能安全落盘，则整个纠正操作失败并保留原状态、可重试。新增 `core/correction-state.js` 统一判断：带纠正标记的旧记录或被 correction 子记录指向的节点退出当前证据；纠正链中只保留未被指向的末端记录。
 
-过滤接入好感聚合（含按 label、按对象分组）、情绪预测、自由回想/目的重排、卡片注入及复活位、归档关键词召回、对话触碰回冲、段内 clarity 提升、无意识闯入、睡眠重放、知识图学习、schema 重建、关联扩散、整理钩子、memory_find、用户模型维护与 brainline seed。纠正写入先落替代记录、验明入库后才标记旧记录；冲突/拒绝时返回 `replacement-write-failed` 并回滚快照。纠正入口使用稳定子记录 ID，重复成功请求幂等返回。旧记录仍保留在存储中；完整卡和 `listMemoryCorrections` 是显式管理/审计视图，普通检索不使用。睡眠处理对旧记录返回原值副本，不再剥离其情绪或更新 `lastSleepAt`。归档过滤依靠记录 ID 和 live-card correction index；更早的无 ID 或已经丢失关联键的归档副本尚无可靠自动映射，不做猜测式迁移；已经落盘的知识图/brainline 历史也不会本次自动迁移清洗。
+过滤接入好感聚合（含按 label、按对象分组）、情绪预测、自由回想/目的重排、卡片注入及复活位、归档关键词召回、对话触碰回冲、段内 clarity 提升、无意识闯入、睡眠重放、知识图学习、schema 重建、关联扩散、整理钩子、memory_find、用户模型维护与 brainline seed。纠正写入先落替代记录、验明入库后才标记旧记录；冲突/拒绝时返回 `replacement-write-failed` 并回滚快照。纠正入口使用稳定子记录 ID，重复成功请求幂等返回。真实 `correctMemoryRecord` 回归确认替代记录 `weight/weight0>0`、`eLabel=中性`、`eSource=correction`，重载后仍保留且不进入情绪补判队列；note-only 重试也不重复衰减。旧记录仍保留在存储中；完整卡和 `listMemoryCorrections` 是显式管理/审计视图，普通检索不使用。睡眠处理对旧记录返回原值副本，不再剥离其情绪或更新 `lastSleepAt`。归档过滤依靠记录 ID 和 live-card correction index；更早的无 ID 或已经丢失关联键的归档副本尚无可靠自动映射，不做猜测式迁移；已经落盘的知识图/brainline 历史也不会本次自动迁移清洗。
 
 ## 验证
 
-合成回归 `node --test scripts/test-correction-propagation.mjs`：8/8 通过，覆盖旧记录保留与过滤、note-only纠正、写入冲突原子回滚、链式纠正、无 id 标记、好感/预测、回想/终端输出、对话回冲及睡眠重放。定向回归：`test-memory-card.mjs` 84/84，`test-liking.mjs` 36/36，`test-memory-consolidation.mjs` 76 assertions，纠正工具 5/5、memory-find wiring 5/5、notes 16/16、notes-qq 6/6、brainline host 22/22。`test-core-boundary.mjs` 与 `test-core-rev-sync.mjs` 通过，rev 为 `20261224-v48-correction`。2026-12-24 12:25 最终复跑默认 `node scripts/test-audit.mjs`：**217/218，退出码 0**（1 项环境专属跳过）；`node scripts/cases-index-check.mjs`：392/392。
+合成回归 `node --test scripts/test-correction-propagation.mjs`：9/9 通过，覆盖真实入库替代记录正权重/中性/重载/补判队列/检索预测睡眠、note-only纠正、重复请求幂等、写入冲突原子回滚、链式纠正、无 id 标记等。定向回归：`test-memory-card.mjs` 84/84，`test-liking.mjs` 36/36，`test-memory-consolidation.mjs` 76 assertions，纠正工具 5/5、memory-find wiring 5/5、notes 16/16、notes-qq 6/6、brainline host 22/22。`test-core-boundary.mjs` 与 `test-core-rev-sync.mjs` 通过，rev 为 `20261224-v49-correction-weight`。默认 `node scripts/test-audit.mjs`：**217/218，退出码 0**（1 项环境专属跳过）；`node scripts/cases-index-check.mjs`：392/392。
 
 ## 风险、回滚与限制
 

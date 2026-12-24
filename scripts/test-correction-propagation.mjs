@@ -8,7 +8,7 @@ import { recallFor } from '../core/recall-purpose.js';
 import { rerankRecall } from '../core/recall-rerank.js';
 import { sleepConsolidate, normalizeConsolidationConfig } from '../core/memory-consolidation.js';
 import { cognize } from '../core/mind-model.js';
-import { correctMemoryRecord, touchMemories } from '../core/memory-card.js';
+import { collectEmotionJudgeQueue, correctMemoryRecord, createEmptyCard, normalizeCard, touchMemories } from '../core/memory-card.js';
 import { renderMemoryCard } from '../core/memory-card.js';
 import { queryCore } from '../core/core-terminal.js';
 
@@ -103,6 +103,11 @@ test('仅说明纠正也立即退出常规判断，原文与纠正史仍可审�
   assert.equal(currentMemoryRecords(card.records).length, 0);
   assert.equal(card.records[0].text, old.text);
   assert.equal(card.records[0].corrections.length, beforeCorrections + 1);
+  const afterFirst = card.records[0].confidence;
+  const retry = correctMemoryRecord(card, old.id, { note: '这条事实记错了', now: 401 });
+  assert.equal(retry.reason, 'already-corrected');
+  assert.equal(card.records[0].confidence, afterFirst);
+  assert.equal(card.records[0].corrections.length, beforeCorrections + 1);
 });
 
 test('重复相同纠正请求幂等返回既有替代记录', () => {
@@ -135,4 +140,30 @@ test('replacement rejected by duplicate/capacity is atomic and reports failure',
   assert.equal(result.ok, false);
   assert.equal(result.reason, 'replacement-write-failed');
   assert.equal(JSON.stringify(card), snapshot, '失败不得留下半完成纠正');
+});
+
+test('真实纠正入口生成正权重中性替代记录并防止补判覆盖', () => {
+  const card = createEmptyCard(500);
+  card.records.push({
+    ...old, id: 'real-old', target: 'owner', source: 'qq-owner',
+    createdAt: new Date(100).toISOString(), lastSeenAt: new Date(100).toISOString(),
+    weight: 3, weight0: 3,
+  });
+  const result = correctMemoryRecord(card, 'real-old', {
+    note: '事实更正', correctedText: '主人那天只是迟到了，不是失约', now: 600,
+  });
+  assert.equal(result.ok, true);
+  const replacement = card.records.find((r) => r.id === result.revisionId);
+  assert.ok(replacement);
+  assert.ok(replacement.weight > 0 && replacement.weight0 > 0);
+  assert.equal(replacement.eLabel, '中性');
+  assert.equal(replacement.eSource, 'correction');
+  assert.ok(!collectEmotionJudgeQueue(card, { emotionWeight: { enabled: true, refineEnabled: true, refineBatch: 50 } }, 700).some((item) => item.id === replacement.id));
+  const reloaded = normalizeCard(JSON.parse(JSON.stringify(card)));
+  const reloadReplacement = reloaded.records.find((r) => r.id === result.revisionId);
+  assert.ok(reloadReplacement.weight > 0 && reloadReplacement.weight0 > 0);
+  assert.equal(reloadReplacement.eSource, 'correction');
+  assert.ok(rerankRecall({ query: '主人迟到', records: [reloadReplacement], config: { enabled: true, topN: 3, minRelevance: 0 } }).picks.length > 0);
+  assert.equal(predictAffect('', [reloadReplacement], { topK: 3 }).count, 1);
+  assert.equal(sleepConsolidate([reloadReplacement], normalizeConsolidationConfig({ enabled: true, replayTopN: 0, replayTheta: 0.5 }), 800).replayed, 1);
 });

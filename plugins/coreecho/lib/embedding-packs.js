@@ -10,9 +10,9 @@ import { pipeline } from 'node:stream/promises';
 import {
   embeddingPacksRoot, installPackFromDirectory, listEmbeddingPacks, normalizePackId,
   packDir, readPackManifest, safePackRelativePath, uninstallPack,
-} from '../../../src/embedding-packs.js?rev=20261224-v48-correction';
-import { effectiveVectorMemoryConfig, embedTexts, normalizeVectorMemoryConfig, readVectorIndexMeta, resolveEmbeddingService, resolveVectorMemoryPaths } from '../../../core/index.js?rev=20261224-v48-correction';
-import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261224-v48-correction';
+} from '../../../src/embedding-packs.js?rev=20261224-v49-correction-weight';
+import { effectiveVectorMemoryConfig, embedTexts, normalizeVectorMemoryConfig, readVectorIndexMeta, resolveEmbeddingService, resolveVectorMemoryPaths } from '../../../core/index.js?rev=20261224-v49-correction-weight';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261224-v49-correction-weight';
 import { STATE_DIR } from './paths.js';
 import { readUnified, saveUnified } from './store.js';
 import { consoleBase, consoleToken } from './bridge.js';
