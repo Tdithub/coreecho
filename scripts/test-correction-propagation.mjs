@@ -8,7 +8,7 @@ import { recallFor } from '../core/recall-purpose.js';
 import { rerankRecall } from '../core/recall-rerank.js';
 import { sleepConsolidate, normalizeConsolidationConfig } from '../core/memory-consolidation.js';
 import { cognize } from '../core/mind-model.js';
-import { collectEmotionJudgeQueue, correctMemoryRecord, createEmptyCard, normalizeCard, touchMemories } from '../core/memory-card.js';
+import { collectEmotionJudgeQueue, correctMemoryRecord, createEmptyCard, normalizeCard, refineEmotionWeights, touchMemories } from '../core/memory-card.js';
 import { renderMemoryCard } from '../core/memory-card.js';
 import { queryCore } from '../core/core-terminal.js';
 
@@ -95,8 +95,9 @@ test('对话命中不会给纠正后的旧记录记复习或回冲', () => {
   assert.deepEqual(card.records[0], before);
 });
 
-test('仅说明纠正也立即退出常规判断，原文与纠正史仍可审计', () => {
+test('仅说明纠正也立即退出常规判断，原文与纠正史仍可审计', async () => {
   const card = { records: [{ ...old }] };
+  card.records[0].eSource = 'rule';
   const beforeCorrections = card.records[0].corrections.length;
   const result = correctMemoryRecord(card, old.id, { note: '这条事实记错了', now: 400 });
   assert.equal(result.ok, true);
@@ -108,6 +109,11 @@ test('仅说明纠正也立即退出常规判断，原文与纠正史仍可审�
   assert.equal(retry.reason, 'already-corrected');
   assert.equal(card.records[0].confidence, afterFirst);
   assert.equal(card.records[0].corrections.length, beforeCorrections + 1);
+  assert.ok(!collectEmotionJudgeQueue(card, { emotionWeight: { enabled: true, refineEnabled: true, refineBatch: 50 } }, 500).some((item) => item.id === old.id));
+  const forcedQueue = [{ id: old.id, text: old.text }];
+  const beforeLabel = card.records[0].eLabel;
+  await refineEmotionWeights(card, forcedQueue, { emotionWeight: { enabled: true } }, 600);
+  assert.equal(card.records[0].eLabel, beforeLabel, '即使旧队列残留，执行前守卫也不改审计记录');
 });
 
 test('重复相同纠正请求幂等返回既有替代记录', () => {

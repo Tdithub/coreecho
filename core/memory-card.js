@@ -6677,7 +6677,8 @@ export function collectEmotionJudgeQueue(card, config = {}, now = Date.now()) {
   const limit = Math.max(0, Math.min(50, Number(ew.refineBatch) || 0));
   if (!limit) return [];
   return card.records
-    .filter((r) => !r.pinned && r.clarity !== 'forgotten'
+    .filter((r) => !isSupersededMemory(r, card.records)
+      && !r.pinned && r.clarity !== 'forgotten'
       && ['rule', 'legacy', ''].includes(String(r.eSource ?? '')))
     .sort((a, b) => (Number(b.weight) || 0) - (Number(a.weight) || 0))
     .slice(0, limit)
@@ -6695,7 +6696,8 @@ export async function refineEmotionWeights(card, queue, config = {}, now = Date.
   for (const item of queue) {
     const record = card.records.find((r) => r.id === item.id);
     // 只动「规则/存量」判定；已经被模型确认过的（eSource==='model'）不再重复判。
-    if (!record || !['rule', 'legacy', ''].includes(String(record.eSource ?? ''))) continue;
+    if (!record || isSupersededMemory(record, card.records)
+      || !['rule', 'legacy', ''].includes(String(record.eSource ?? ''))) continue;
     // [localpatch:recharge-revive] 模型重判会按 §6.2 重算 W0，这也能把已遗忘的记录抬回 0.2+。
     // 遗忘态的复活只认检索回冲（§4.3），重判不负责复活，直接跳过。
     // [localpatch:unconscious] unconscious 同 forgotten：同样不能再被任何「抬 W」的写点复活
