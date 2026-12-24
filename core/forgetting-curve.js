@@ -565,9 +565,13 @@ export function intrude(records, moodStrength, cfg = DEFAULT_FORGETTING_CONFIG, 
   const base = Number.isFinite(Number(c.intrudeBase)) ? Number(c.intrudeBase) : 0.4;
   const k = Math.max(1, Math.round(Number(c.intrudeK) || 1));
   const rand = typeof rng === 'function' ? rng : Math.random;
+  const superseded = new Set(pool.filter((r) => r && r.source === 'correction')
+    .map((r) => String(r.corrects ?? '').trim()).filter(Boolean));
 
   const candidates = [];
   for (const r of pool) {
+    if (Number(r?.correctedAt) > 0 || (Array.isArray(r?.corrections) && r.corrections.length > 0)
+      || superseded.has(String(r?.id ?? '').trim())) continue;
     if (String(r?.forgetState ?? '') !== 'unconscious') continue;
     const vn = clamp(Number(r?.eValenceNeg) || 0, 0, 1);
     const p = clamp(base * mood * (1 + vn), 0, 1);

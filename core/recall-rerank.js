@@ -15,12 +15,13 @@
 //
 // 刻意没做的：调 rerank 模型（插件用宿主 Provider，CoreEcho 没有；本地 llama.cpp 一次 ~5s 会拖垮唤醒）、
 // 图谱遍历（插件用 LLM 抽实体建 node/edge，重资产；这里先用 tags + senderId 做轻量一层）。
-import { lexicalScore } from './vector-memory.js?rev=20261221-v47';
-import { normalizeRerankConfig, recordLine } from './memory-card.js?rev=20261221-v47';
-import { DEFAULT_LIKING_CONFIG, normalizeLikingConfig, netOf, retrievalFactor } from './liking.js?rev=20261221-v47';
+import { lexicalScore } from './vector-memory.js?rev=20261224-v48-correction';
+import { currentMemoryRecords } from './correction-state.js?rev=20261224-v48-correction';
+import { normalizeRerankConfig, recordLine } from './memory-card.js?rev=20261224-v48-correction';
+import { DEFAULT_LIKING_CONFIG, normalizeLikingConfig, netOf, retrievalFactor } from './liking.js?rev=20261224-v48-correction';
 import {
   evokedFromRecall, reactivateValence, RHO_V, G_REXP, REACTIVATE_THETA,
-} from './mood-valence.js?rev=20261221-v47';
+} from './mood-valence.js?rev=20261224-v48-correction';
 
 const GENERIC_TAGS = new Set([
   'owner', 'private', 'group', 'pet', 'bili', 'qq', 'memory', 'manual', 'first',
@@ -112,7 +113,7 @@ export function rerankRecall({ query = '', records = [], config = {}, mood = nul
   if (!q) return { picks: [], steps: 0, candidates: 0, reason: 'no_query' };
   // 单字消息（「好」「嗯」「草」）词面能命中一大堆记录，全是噪声——不值得翻。
   if (q.replace(/\s+/g, '').length < 2) return { picks: [], steps: 0, candidates: 0, reason: 'too_short' };
-  const pool = (records || []).filter(eligible);
+  const pool = currentMemoryRecords(records).filter(eligible);
   if (!pool.length) return { picks: [], steps: 0, candidates: 0, reason: 'empty_pool' };
   const limit = Math.max(cfg.topN, Math.min(cfg.candidateLimit, cfg.topN * cfg.candidateMultiplier));
   const scored = pool.map((rec) => ({ rec, local: localScoreOf(rec, scoreCfg), rel: relevanceOf(q, rec) }));
@@ -165,7 +166,7 @@ export function navigateRecall({ query = '', records = [], config = {}, mood = n
     if (tagVotes.size || people.size) {
       const seen = new Set(picks.map((p) => p.rec.id));
       const extra = [];
-      for (const rec of records) {
+      for (const rec of currentMemoryRecords(records)) {
         if (!eligible(rec) || seen.has(rec.id)) continue;
         let bonus = 0;
         for (const tag of (rec.tags ?? [])) if (tagVotes.has(String(tag))) bonus += tagVotes.get(String(tag));

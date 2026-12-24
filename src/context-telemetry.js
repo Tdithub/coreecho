@@ -15,8 +15,8 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { normalizeUsage, totalTokensOf } from './model-prices.js?rev=20261221-v47';
-import { usageOfEvent } from './token-ledger.js?rev=20261221-v47';
+import { normalizeUsage, totalTokensOf } from './model-prices.js?rev=20261224-v48-correction';
+import { usageOfEvent } from './token-ledger.js?rev=20261224-v48-correction';
 
 export const CONTEXT_TELEMETRY_VERSION = 1;
 export const CONTEXT_TELEMETRY_MAX_BYTES = 8 * 1024 * 1024;

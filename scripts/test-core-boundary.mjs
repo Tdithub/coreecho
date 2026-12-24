@@ -23,11 +23,12 @@ const srcDir = join(root, 'src');
 
 // [core-layer] 判据 = 设计文稿明文（不是相对 import 闭包）。三层：机制 / 待定 / 工程支撑。
 const MECHANISM = [
-  'memory-card', 'weight-effects', 'forgetting-curve', 'memory-consolidation',
+  'memory-card', 'correction-state', 'day-digest', 'weight-effects', 'forgetting-curve', 'memory-consolidation',
   'affect', 'mood-valence', 'liking',
   'recall-sampling', 'recall-rerank', 'predict-affect', 'vector-memory',
   'spontaneity', 'associative-network', 'schema', 'metacognition',
   'core-terminal',
+  // 纠正状态是记忆消费层共享的纯规则：不做存储，供各入口统一识别旧事实是否已取代。
   // [localpatch:three-pillars] 设计稿 v50 三支柱 + 价值立场（2026-12-01 按 spec-to-coreecho 映射清单补）：
   //   意志 recall_for 五目的 / 三支柱咬合 cognize / 立场只调制读取。三者都是纯函数、零 IO、零平台概念。
   'recall-purpose', 'mind-model', 'stance',
@@ -103,6 +104,8 @@ const FLAT_EXPORTS = {
     'pendingDemotions',
     // [localpatch:stage-observability] T9 观测出口：promoted/demoted 一行摘要
     'stageDigest',
+    // [localpatch:t9-ready-wire] 真够格晋升计数是已有门面出口。
+    'countReadyToRise',
   ],
   'inbox-lock': ['inboxGenerations', 'inboxLockPath', 'withLock'],
   'safe-text': ['sliceHead', 'wellFormed'],
@@ -127,7 +130,8 @@ assert.deepEqual(supportFiles, [...SUPPORT].sort(), 'core/support/ 必须正好�
 // [localpatch:three-pillars] 上限 20 → 25：加 3 个机制（recall-purpose/mind-model/stance）到 22 文件，
 // 留 3 个余量。上限的本意是「别把外围代码塞回核心」，不是卡在这些具体数字上——真要再加，显式改这行。
 // [localpatch:memory-intent] 上限 25 → 26：加 1 个机制（memory-intent 意图触发端）到 25 文件。
-assert.ok(files.length <= 33, `core/ 顶层文件数必须 ≤33，实际 ${files.length}（超了就是把外围代码塞回来了）`);
+// 2026-12-24：纠正状态纯规则模块 + 既有 day-digest 实体 shim 一并登记，显式放宽为 34。
+assert.ok(files.length <= 34, `core/ 顶层文件数必须 ≤34，实际 ${files.length}（超了就是把外围代码塞回来了）`);
 assert.ok(!existsSync(join(coreDir, 'bridge.js')), 'bridge.js 不属于 core');
 assert.ok(!existsSync(join(coreDir, 'host')), '不继承 surfcore 的三层形态：core 里不许再长 host/ 壳');
 

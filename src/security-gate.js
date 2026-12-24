@@ -7,7 +7,7 @@
  *
  * 纯函数、零 IO。输入 scene（src/scene.js 的 resolveScene 结果）+ 身份关系。
  */
-import { scenePrivacyRank } from './scene.js?rev=20261221-v47';
+import { scenePrivacyRank } from './scene.js?rev=20261224-v48-correction';
 
 export const SECURITY_GATE_VERSION = 1;
 

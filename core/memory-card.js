@@ -31,33 +31,34 @@ import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import path from 'node:path';
-import { sliceHead } from './support/safe-text.js?rev=20261221-v47';
-import { normalizeMemoryRouteConfig } from './memory-route.js?rev=20261221-v47';
-import { classifyKnowledgeSource, sourceConfidence, applyConfidenceBoost, DEFAULT_SOURCE_CONF, KNOWLEDGE_SOURCES } from './metacognition.js?rev=20261221-v47';
+import { sliceHead } from './support/safe-text.js?rev=20261224-v48-correction';
+import { normalizeMemoryRouteConfig } from './memory-route.js?rev=20261224-v48-correction';
+import { classifyKnowledgeSource, sourceConfidence, applyConfidenceBoost, DEFAULT_SOURCE_CONF, KNOWLEDGE_SOURCES } from './metacognition.js?rev=20261224-v48-correction';
 // [localpatch:v19-alignment] reinforceAssoc = §5.2 共检索 Hebbian 强化；textSimilarity = 倒摄干扰/前摄拥挤要的相似度。
-import { DEFAULT_ASSOC_CONFIG, normalizeAssocConfig, normalizeAssocList, buildAssoc, decayAssoc, spreadActivation, reinforceAssoc, textSimilarity } from './associative-network.js?rev=20261221-v47';
-import { DEFAULT_SCHEMA_CONFIG, normalizeSchemaConfig, normalizeSchemaList, refreshSchemas, renderSchemaBlock, filterSchemasByVisible } from './schema.js?rev=20261221-v47';
-import { DEFAULT_SATIATION, DEFAULT_PEAK_END, DEFAULT_SPACING, normalizeSatiation, normalizePeakEnd, normalizeSpacing, satiationFactor, peakEndBoost, spacingBoost, W_MAX, distinctLabelDays, applySatiationScale } from './weight-effects.js?rev=20261221-v47';
+import { DEFAULT_ASSOC_CONFIG, normalizeAssocConfig, normalizeAssocList, buildAssoc, decayAssoc, spreadActivation, reinforceAssoc, textSimilarity } from './associative-network.js?rev=20261224-v48-correction';
+import { DEFAULT_SCHEMA_CONFIG, normalizeSchemaConfig, normalizeSchemaList, refreshSchemas, renderSchemaBlock, filterSchemasByVisible } from './schema.js?rev=20261224-v48-correction';
+import { DEFAULT_SATIATION, DEFAULT_PEAK_END, DEFAULT_SPACING, normalizeSatiation, normalizePeakEnd, normalizeSpacing, satiationFactor, peakEndBoost, spacingBoost, W_MAX, distinctLabelDays, applySatiationScale } from './weight-effects.js?rev=20261224-v48-correction';
 // [localpatch:memory-stage] 分层状态机：感时→长期→归档，W 与时间线驱动升降（纯函数，写回由 refreshMemoryStages 做）。
-import { resolveStage, demotionNotices, normalizeStageConfig, stageOf, DEFAULT_STAGE_CONFIG, MEMORY_STAGES } from './memory-stage.js?rev=20261221-v47';
+import { resolveStage, demotionNotices, normalizeStageConfig, stageOf, DEFAULT_STAGE_CONFIG, MEMORY_STAGES } from './memory-stage.js?rev=20261224-v48-correction';
 // [localpatch:liking-feedback] 好感维度反哺（大纲 §16 v6 通路①④⑤）。
-import { DEFAULT_LIKING_CONFIG, normalizeLikingConfig, likingIndex, netOf, retrievalFactor, suppressionScale, weightDelta, recalledValence } from './liking.js?rev=20261221-v47';
+import { DEFAULT_LIKING_CONFIG, normalizeLikingConfig, likingIndex, netOf, retrievalFactor, suppressionScale, weightDelta, recalledValence } from './liking.js?rev=20261224-v48-correction';
 // [localpatch:forgetting-curve] W 连续值驱动的遗忘（设计文档 §4.5/§6）：2026-12-01 用户拍板接管，默认开；只接管 weight 与淡化状态
 // [localpatch:recharge-hook] 检索回冲（§4.3）也从这个模块取：rechargeWeight 是「状态机回冲」那半边（衰减的反向）。
-import { DEFAULT_FORGETTING_CONFIG, normalizeForgettingConfig, stepForgetting, rechargeWeight, rechargeGateOf, suppressionTerm, retroInterference, proactiveCrowd, intrude, extinction, extinctionStep, extinctionRevival } from './forgetting-curve.js?rev=20261221-v47';
+import { DEFAULT_FORGETTING_CONFIG, normalizeForgettingConfig, stepForgetting, rechargeWeight, rechargeGateOf, suppressionTerm, retroInterference, proactiveCrowd, intrude, extinction, extinctionStep, extinctionRevival } from './forgetting-curve.js?rev=20261224-v48-correction';
 // [localpatch:v19-alignment] §27 睡眠巩固 / 闪光灯打标 / 效价翻转更新：此前是"纯函数零接线"的死代码，现在接到
 // 维护器（maintainMemoryCard）与入库路径上，全部由 consolidation.enabled（默认 false）总控，行为零变化。
-import { DEFAULT_CONSOLIDATION_CONFIG, normalizeConsolidationConfig, applyFlashbulb, shouldSleep, sleepConsolidate, resolveByTarget } from './memory-consolidation.js?rev=20261221-v47';
+import { DEFAULT_CONSOLIDATION_CONFIG, normalizeConsolidationConfig, applyFlashbulb, shouldSleep, sleepConsolidate, resolveByTarget } from './memory-consolidation.js?rev=20261224-v48-correction';
 // [localpatch:v19-alignment] §6.2 主动抑制用「回避动机 Avo」，不再拿强度 I 顶替 Avo。
-import { avoidanceOf, arousalOf } from './predict-affect.js?rev=20261221-v47';
+import { avoidanceOf, arousalOf } from './predict-affect.js?rev=20261224-v48-correction';
 // [localpatch:v19-alignment] §7.4 随机检索（softmax + ε 探索 + 熟悉度闸）与 §22 联想跳跃/决策冲动。
-import { DEFAULT_SAMPLING, normalizeSamplingConfig, sampleRecall, applyRif, RIF_THETA, RIF_DECAY } from './recall-sampling.js?rev=20261221-v47';
-import { normalizeSpontaneityConfig, maybeLeap, spontaneousRecall } from './spontaneity.js?rev=20261221-v47';
+import { DEFAULT_SAMPLING, normalizeSamplingConfig, sampleRecall, applyRif, RIF_THETA, RIF_DECAY } from './recall-sampling.js?rev=20261224-v48-correction';
+import { normalizeSpontaneityConfig, maybeLeap, spontaneousRecall } from './spontaneity.js?rev=20261224-v48-correction';
 // [localpatch:kg-persist] 设计稿 v50 F1：知识图落卡 + 睡眠期模板学习（只进图、绝不进权重）。
-import { kgFromJSON, kgToJSON, learnFromRecords, KG_MAX_TRIPLES } from './mind-model.js?rev=20261221-v47';
-import { inboxLockPath, rotateInboxGenerations, withLock } from './support/inbox-lock.js?rev=20261221-v47';
+import { kgFromJSON, kgToJSON, learnFromRecords, KG_MAX_TRIPLES } from './mind-model.js?rev=20261224-v48-correction';
+import { inboxLockPath, rotateInboxGenerations, withLock } from './support/inbox-lock.js?rev=20261224-v48-correction';
 // [localpatch:mood-single-writer] 全局心境 V_cur 的持久化形状与「要不要写」的判定（纯函数）。
-import { applyMoodValence, cardMoodValence, normalizeMoodValence } from './mood-valence.js?rev=20261221-v47';
+import { applyMoodValence, cardMoodValence, normalizeMoodValence } from './mood-valence.js?rev=20261224-v48-correction';
+import { currentMemoryRecords, isSupersededMemory, supersededMemoryIds } from './correction-state.js?rev=20261224-v48-correction';
 
 
 // [localpatch:hit-cooldown-cfg] 命中冷却时长：env > config.json 的 memoryCard.hitCooldownHours > 6 小时
@@ -1251,10 +1252,18 @@ export function normalizeCard(raw, { maxRecords = null } = {}) {
     if (rec) card.records.push(rec);
   }
   if (card.records.length > recordCap) {
-    // 超大手写/迁移卡：先保 pinned（最早的事、主人锚点），再留最近的部分。
-    const pinned = card.records.filter((record) => record.pinned);
-    const rest = card.records.filter((record) => !record.pinned).slice(-Math.max(0, recordCap - pinned.length));
-    card.records = [...pinned, ...rest].sort((a, b) => timeOf(a.createdAt, 0) - timeOf(b.createdAt, 0));
+    // 纠正链及其父记录是审计凭据；容量挤压只能淘汰普通记忆，不能拆断纠正链。
+    const correctionParentIds = supersededMemoryIds(card.records);
+    const auditRecords = card.records.filter((record) => record.correctedAt
+      || (Array.isArray(record.corrections) && record.corrections.length)
+      || record.source === 'correction'
+      || correctionParentIds.has(String(record.id ?? '').trim()));
+    const auditSet = new Set(auditRecords);
+    const ordinary = card.records.filter((record) => !auditSet.has(record));
+    const pinned = ordinary.filter((record) => record.pinned);
+    const rest = ordinary.filter((record) => !record.pinned).slice(-Math.max(0, recordCap - pinned.length));
+    card.records = [...auditRecords, ...pinned, ...rest]
+      .sort((a, b) => timeOf(a.createdAt, 0) - timeOf(b.createdAt, 0));
   }
   // 旧卡没有「最初」字段：读盘时按首次主人互动补齐（确定性，不会每次刷新随机变）。
   refreshInitialState(card);
@@ -1789,7 +1798,7 @@ export function computeWeight0(scored, cfg = {}) {
 
 /** [localpatch:novelty-split] 新颖度打折与检索排序分的实现在 core/weight-effects.js（唯一实现），
  *  这里只做再导出，保持 `core/memory-card.js` 的旧导入路径不变。 */
-export { applySatiationScale, retrievalScore } from './weight-effects.js?rev=20261221-v47';
+export { applySatiationScale, retrievalScore } from './weight-effects.js?rev=20261224-v48-correction';
 
 /** [localpatch:effect-layers] 加性效果层：峰终（重历抬权）+ 检索回冲（spacing/recharge 的持久化 boost）。
  *  三个重算点都必须走这里，否则 peakEnd / 检索回冲 会被 computeWeight0 覆盖抹掉（与 satiation 同款坑）。 */
@@ -2703,13 +2712,15 @@ function scanOneFullFile(file, visitor, chunkBytes) {
 }
 
 /** 按关键词从全量卡召回记忆（控制台 / 未来的 MCP 工具共用）。 */
-export function recallFullMemory(paths, query, { limit = 30, maxScanBytes = 200 * 1024 * 1024 } = {}) {
+export function recallFullMemory(paths, query, { limit = 30, maxScanBytes = 200 * 1024 * 1024, excludeIds = null } = {}) {
   const q = String(query ?? '').trim();
   const max = Math.max(1, Math.min(200, Number(limit) || 30));
-  if (!q) return tailFullRecords(paths, max).map((record) => ({ ...record, matchScore: 0 }));
+  const excluded = excludeIds instanceof Set ? excludeIds : new Set(Array.isArray(excludeIds) ? excludeIds.map(String) : []);
+  if (!q) return tailFullRecords(paths, max).filter((record) => !excluded.has(String(record?.id ?? ''))).slice(0, max).map((record) => ({ ...record, matchScore: 0 }));
   const tokens = textTokens(q, 20);
   const scored = [];
   scanFullRecords(paths, (record) => {
+    if (excluded.has(String(record?.id ?? ''))) return;
     const hay = `${record.title} ${record.text} ${record.speaker} ${asArray(record.tags).join(' ')}`;
     let score = 0;
     for (const token of tokens) if (hay.includes(token)) score += Math.min(4, token.length);
@@ -2865,7 +2876,10 @@ function makeRecord(input, config, now) {
   if (String(input.text ?? '').trim() && !cleanText) return null;
   const scored = scoreMemory({ ...input, text: cleanText }, cfg);
   const createdAt = timeOf(input.createdAt, now);
-  const id = `mem_${hash(`${input.source}|${input.sourceId ?? ''}|${createdAt}|${cleanTitle}|${cleanText}`, 14)}`;
+  const requestedId = String(input.id ?? '').trim();
+  const id = String(input.source ?? '') === 'correction' && requestedId
+    ? requestedId
+    : `mem_${hash(`${input.source}|${input.sourceId ?? ''}|${createdAt}|${cleanTitle}|${cleanText}`, 14)}`;
   // [localpatch:emotion-weight] 入库即定情绪三维并算存储权重 W0。
   // 顺序：调用方已给的 → 规则兜底（同步、零成本，先把 W 落上）。
   // 本地 1.5b 的判定是异步的（每条 5–6s），入库路径不能等它，改由
@@ -3026,17 +3040,31 @@ export function syncReviewAnchorRecords(card, pages = [], config = {}, now = Dat
   let added = 0;
   let updated = 0;
   const seen = new Set();
+  const supersededIds = supersededMemoryIds(card.records);
+  const knownSourceIds = new Set((card.records || [])
+    .filter((record) => record?.source === 'review-anchor')
+    .map((record) => String(record.sourceId ?? '').trim()).filter(Boolean));
+  const activeSourceIds = new Set((card.records || [])
+    .filter((record) => record?.source === 'review-anchor'
+      && !supersededIds.has(String(record.id ?? '').trim())
+      && !(Number(record.correctedAt) > 0)
+      && !(Array.isArray(record.corrections) && record.corrections.length > 0))
+    .map((record) => String(record.sourceId ?? '').trim()).filter(Boolean));
   for (const page of Array.isArray(pages) ? pages : []) {
     const sourceId = String(page?.id ?? '').trim();
     const rawTitle = String(page?.title ?? '').trim();
     if (!sourceId || !rawTitle) continue;
+    if (knownSourceIds.has(sourceId) && !activeSourceIds.has(sourceId)) continue;
     // 用与 makeRecord 同一套清洗/截断，避免每轮维护因空格/脱敏差异重复 update。
     const cleanTitle = short(redactForMemory(scrubPastedStructure(rawTitle, { stripTimes: true }), {
       scope: 'qq', maxChars: 100,
     }), 80).trim();
     if (!cleanTitle) continue;
     seen.add(sourceId);
-    const existing = card.records.find((item) => item && item.source === 'review-anchor' && item.sourceId === sourceId);
+    const existing = card.records.find((item) => item && item.source === 'review-anchor'
+      && item.sourceId === sourceId && !supersededIds.has(String(item.id ?? '').trim())
+      && !(Number(item.correctedAt) > 0)
+      && !(Array.isArray(item.corrections) && item.corrections.length > 0));
     if (existing) {
       let touched = false;
       if (existing.title !== cleanTitle) { existing.title = cleanTitle; touched = true; }
@@ -3271,6 +3299,9 @@ export function addMemoryRecord(card, input, config = {}, now = Date.now()) {
   }
   const duplicate = findDuplicate(card, record);
   if (duplicate) {
+    if (isSupersededMemory(duplicate, card.records)) {
+      return { added: false, record: null, skipped: 'superseded-duplicate' };
+    }
     duplicate.lastSeenAt = iso(now);
     duplicate.recallCount = Math.min(999, (Number(duplicate.recallCount) || 0) + 1);
     card.updatedAt = iso(now);
@@ -3282,10 +3313,10 @@ export function addMemoryRecord(card, input, config = {}, now = Date.now()) {
   if (cfg.consolidation?.enabled === true && input.target) {
     // 入参给已落地的 record（不是原始 input）：resolveByTarget 读的是 eValencePos/eValenceNeg，
     // 裸 input 只有嵌套的 emotion 对象，效价会被读成 0 → 永远判不出"符号相反"。
-    const merged = resolveByTarget(record, card.records, cfg.consolidation);
+    const merged = resolveByTarget(record, currentMemoryRecords(card.records), cfg.consolidation);
     if (merged?.action === 'update' && merged.targetId) {
       const idx = card.records.findIndex((r) => r.id === merged.targetId);
-      if (idx >= 0) {
+      if (idx >= 0 && !isSupersededMemory(card.records[idx], card.records)) {
         card.records[idx] = { ...card.records[idx], ...merged.record, id: merged.targetId };
         card.updatedAt = iso(now);
         return { added: true, record: card.records[idx], updated: true };
@@ -3320,7 +3351,7 @@ export function addMemoryRecord(card, input, config = {}, now = Date.now()) {
   // [localpatch:associative-network] 建边：新记忆与既有记忆按文本相似度 >= thetaSim 建联想边。
   // 只存「新记录 → 既有记录」单向，检索时（spreadActivation）补反向按无向图扩散。
   if (cfg.assoc?.enabled === true) {
-    record.assoc = buildAssoc(record, card.records, cfg.assoc);
+    record.assoc = buildAssoc(record, currentMemoryRecords(card.records), cfg.assoc);
   }
   // [localpatch:v19-alignment] §27b 闪光灯打标：高惊讶 + 高强度的记录 → flashbulb=true + W+1.5 + conf=1。
   // 闪光记录在遗忘曲线里乘 flashDecayFactor（更难淡）。consolidation.enabled 门控，默认关。
@@ -3488,11 +3519,16 @@ export function importMemory(card, input = {}, config = {}, now = Date.now()) {
 // 同一条记录前后 SEGMENT_WINDOW_MS 内、同一 platform/conversationKey 的记录一起升一档。
 const SEGMENT_WINDOW_MS = 6 * 60 * 1000;
 export function boostSegment(card, record, now = Date.now()) {
+  if (!currentMemoryRecords([...(card.records || []), record]).includes(record)) return 0;
   const order = CLARITY_ORDER;
   const baseAt = Date.parse(record.lastSeenAt || record.at || record.createdAt || 0) || now;
+  const supersededIds = supersededMemoryIds(card.records);
   let boosted = 0;
   for (const other of card.records) {
     if (other === record) continue;
+    if (supersededIds.has(String(other?.id ?? '').trim())
+      || Number(other?.correctedAt) > 0
+      || (Array.isArray(other?.corrections) && other.corrections.length > 0)) continue;
     if (String(other.platform || "") !== String(record.platform || "")) continue;
     const ck = String(other.conversationKey || "");
     const rk = String(record.conversationKey || "");
@@ -3553,6 +3589,7 @@ export function touchMemories(card, text, now = Date.now(), config = {}, mood = 
   if (haystack.length < 6) return 0;
   const uniqueTokens = textTokens(haystack, 24);
   if (!uniqueTokens.length) return 0;
+  const supersededIds = supersededMemoryIds(card.records);
   const mc = { ...DEFAULT_MEMORY_CARD_CONFIG.metacognition, ...((config && config.metacognition) || {}) };
   const sp = { ...DEFAULT_SPACING, ...((config && config.emotionWeight && config.emotionWeight.spacing) || {}) };
   // [localpatch:recharge-hook] 检索回冲（§4.3）：与 spacing 并行，独立开关。
@@ -3565,6 +3602,9 @@ export function touchMemories(card, text, now = Date.now(), config = {}, mood = 
   let exposed = 0;
   for (const record of card.records) {
     if (touched >= 2) break;
+    if (supersededIds.has(String(record?.id ?? '').trim())
+      || Number(record?.correctedAt) > 0
+      || (Array.isArray(record?.corrections) && record.corrections.length > 0)) continue;
     // [localpatch:unconscious] 无意识层不参与主动检索回冲（设计稿 py update_states 的注释：
     // 「无意识只由 intrude 拉回」）。少了这一条，被压进 unconscious 的记录只要再被哪句话
     // 蹭到，就会顺着下面的 rechargeWeight 把 W 抬回来——压抑成了摆设，M_FADE 永远等不到。
@@ -4263,57 +4303,86 @@ export function correctMemoryRecord(card, recordId, { note = '', correctedText =
   const text = String(correctedText ?? '').trim().slice(0, 500);
   if (!why && !text) return { ok: false, id, reason: 'empty-correction', beforeConfidence: 0, afterConfidence: 0, revisionId: '', corrections: 0 };
 
+  if (text) {
+    const sameChild = list.find((item) => item?.source === 'correction'
+      && String(item?.corrects ?? '').trim() === String(id).trim()
+      && String(item?.text ?? '').trim() === text);
+    if (sameChild) {
+      const alreadyRecorded = (Array.isArray(rec.corrections) ? rec.corrections : [])
+        .some((item) => String(item?.text ?? '').trim() === text && String(item?.note ?? '').trim() === why);
+      if (alreadyRecorded) return {
+        ok: true, id, reason: 'already-corrected', beforeConfidence: Number(rec.confidence) || 0,
+        afterConfidence: Number(rec.confidence) || 0, revisionId: String(sameChild.id ?? ''), corrections: rec.corrections.length,
+      };
+    }
+  }
+
   const beforeConf = (rec.confidence === undefined || rec.confidence === null || rec.confidence === '')
     ? 1 : Math.max(0, Math.min(1, Number(rec.confidence)));
   const scale = Number.isFinite(Number(confidenceScale)) ? Math.max(0.05, Math.min(1, Number(confidenceScale))) : 0.5;
-  rec.confidence = Math.round(beforeConf * scale * 1000) / 1000;
-  rec.correctedAt = now;
-  rec.corrections = [...(Array.isArray(rec.corrections) ? rec.corrections : []), { at: now, note: why, text }].slice(-20);
-
-  // 正确说法单独成一条记忆：它该被正常想起，而不是挂在脚注里
   let revisionId = '';
   if (text) {
-    revisionId = `fix_${String(id)}_${Math.floor(Number(now) || Date.now())}`;
+    const idPart = String(id).trim();
+    revisionId = `fix_${hash(`${idPart}|${why}|${text}`, 24)}`;
     const base = {
       id: revisionId,
       text,
       source: 'correction',
+      sourceId: `correction:${revisionId}`,
+      target: rec.target,
       platform: String(rec.platform ?? ''),
       scope: String(rec.scope ?? ''),
       senderId: String(rec.senderId ?? ''),
+      speaker: String(rec.speaker ?? ''),
+      groupId: String(rec.groupId ?? ''),
+      groupName: String(rec.groupName ?? ''),
       conversationKey: String(rec.conversationKey ?? ''),
+      tags: Array.isArray(rec.tags) ? [...rec.tags] : [],
+      private: rec.private === true,
+      sensitive: rec.sensitive === true,
+      quarantined: rec.quarantined === true,
       corrects: String(id),
-      // 中性：纠正是澄清事实，不额外带情绪（情绪另有自己的倾向）
-      eLabel: '中性',
-      eValencePos: 0,
-      eValenceNeg: 0,
-      eIntensity: 0,
+      skipEmotionJudge: true,
       createdAt: now,
       lastSeenAt: now,
       confidence: 1,
     };
-    // 走同一条入库口径（去重/权重/情绪规则都在 addMemoryRecord 里，不另造捷径）
-    let built = '';
-    if (typeof addMemoryRecord === 'function') {
-      try {
-        const beforeLen = (card.records || []).length;
-        addMemoryRecord(card, base, {}, now);
-        const added = (card.records || [])[beforeLen]; // 入库后新增的那条就在原长度位置
-        if (added && added.id) {
-          // 入库是按固定形状构造的，自定义字段会被丢——这里补回指向（否则纠正链断）
-          added.corrects = String(id);
-          built = String(added.id);
-        }
-      } catch { built = ''; }
+    // A replacement must not be merged into an audit record or silently dropped by capacity limits.
+    const snapshot = JSON.parse(JSON.stringify(card));
+    const restoreSnapshot = () => {
+      for (const key of Object.keys(card)) if (!(key in snapshot)) delete card[key];
+      for (const [key, value] of Object.entries(snapshot)) card[key] = value;
+    };
+    let result = null;
+    try {
+      result = addMemoryRecord(card, base, {}, now);
+    } catch (error) {
+      restoreSnapshot();
+      return { ok: false, id, reason: 'replacement-write-failed', hint: '纠正未保存，请检查记忆卡并重试', error: String(error?.message ?? error), beforeConfidence: beforeConf, afterConfidence: beforeConf, revisionId: '', corrections: rec.corrections?.length ?? 0 };
     }
-    if (!built) {
-      // 入库失败也要留底：至少原文里有正确说法，别静默丢
-      rec.corrections[rec.corrections.length - 1].text = text;
-      revisionId = '';
-    } else {
-      revisionId = String(built);
+    const added = result?.record;
+    const stillPresent = Boolean(added?.id && card.records.some((item) => item === added || item?.id === added.id));
+    const parentStillPresent = card.records.some((item) => item === rec || item?.id === id);
+    if (!result?.added || result?.updated || !stillPresent || !parentStillPresent || String(added?.id ?? '') !== revisionId) {
+      restoreSnapshot();
+      return { ok: false, id, reason: 'replacement-write-failed', hint: '正确说法或原审计记录未能安全保留，纠正未生效；请检查容量/重复记录后重试', beforeConfidence: beforeConf, afterConfidence: beforeConf, revisionId: '', corrections: rec.corrections?.length ?? 0 };
     }
+    added.tags = [...new Set([...(Array.isArray(rec.tags) ? rec.tags : []), 'correction'])].slice(0, 12);
+    added.private = rec.private === true;
+    added.sensitive = rec.sensitive === true;
+    added.quarantined = rec.quarantined === true;
+    added.eLabel = '中性';
+    added.eValence = 0;
+    added.eValencePos = 0;
+    added.eValenceNeg = 0;
+    added.eIntensity = 0;
+    added.eArousal = 0;
+    added.confidence = 1;
+    added.corrects = String(id);
   }
+  rec.confidence = Math.round(beforeConf * scale * 1000) / 1000;
+  rec.correctedAt = now;
+  rec.corrections = [...(Array.isArray(rec.corrections) ? rec.corrections : []), { at: now, note: why, text }].slice(-20);
   return {
     ok: true,
     id,
@@ -5274,7 +5343,12 @@ function visibleFor(card, platform, cfg, conversationKey = '', runtimeSharing = 
   // 不写回 unified config，避免把运行时快照落成用户配置。
   const sharing = { ...(cfg.sharing ?? {}), ...(runtimeSharing ?? {}) };
   const allowedGroups = allowedGroupIdsFor(current, sharing);
+  const supersededIds = supersededMemoryIds(card.records);
   return card.records.filter((record) => {
+    // 已纠正原文只从 correction audit 接口查看，不再进入常规注入/回想。
+    const id = String(record?.id ?? '').trim();
+    if (supersededIds.has(id) || Number(record?.correctedAt) > 0
+      || (Array.isArray(record?.corrections) && record.corrections.length > 0)) return false;
     // [localpatch:forgotten-visibility] 遗忘→不可见（'on' 才滤；off/shadow 不滤）。
     // 完整卡（platform='all'）给管理员看，保留全部，不受 visibility 影响。
     if (cfg.forgetting?.visibility === 'on' && platform !== 'all' && isForgottenForVisibility(record)) {
@@ -5508,7 +5582,12 @@ export function renderMemoryCard(card, options = {}) {
       pick(sections.qqModule, limits.qq)
       pick(sections.fuzzy, limits.fuzzy)
     }
-    const revivalList = (card.records || [])
+    const revivalSections = sectionize(card, {
+      platform, full, now, config: cfg,
+      conversationKey: String(options.conversationKey ?? ''), runtimeSharing,
+    });
+    const revivalVisible = Object.values(revivalSections).flat();
+    const revivalList = revivalVisible
       .filter((rec) => !rec.pinned && Number(rec.reviewStage) >= 2 && rec.clarity !== 'forgotten' && !surfacedIds.has(rec.id))
       .sort((a, b) => (Number(b.reviewStage) || 0) - (Number(a.reviewStage) || 0)
         || (Number(b.importance) || 0) - (Number(a.importance) || 0)
@@ -5717,7 +5796,7 @@ export function renderMemoryCard(card, options = {}) {
     const scoreOf = scoreBaseOf;
     const visibleNow = visibleFor(card, platform, cfg, options.conversationKey ?? '', runtimeSharing);
     const visibleIds = new Set(visibleNow.map((rec) => rec.id));
-    const candidates = (card.records || [])
+    const candidates = currentMemoryRecords(card.records)
       .filter((rec) => visibleIds.has(rec.id)
         && !already.has(rec.id) && rec.clarity !== 'forgotten' && Number(rec.weight) > 0);
     // [localpatch:v19-alignment] §7.4 随机检索：softmax(logit) 无放回抽 K 条，并按 P'=(1−ε)P+ε/N
@@ -5810,10 +5889,10 @@ export function renderMemoryCard(card, options = {}) {
     if (assocOut.enabled === true && pool.length) {
       const delta = spreadActivation(
         pool.map((rec) => ({ id: rec.id, act: Number(rec.weight) || 0 })),
-        card.records, assocOut,
+        currentMemoryRecords(card.records), assocOut,
       );
       const poolIds = new Set(pool.map((rec) => rec.id));
-      const byId = new Map(card.records.map((rec) => [rec.id, rec]));
+      const byId = new Map(currentMemoryRecords(card.records).map((rec) => [rec.id, rec]));
       const spread = [...delta.entries()]
         .map(([id, act]) => ({ rec: byId.get(id), act }))
         .filter(({ rec }) => rec
@@ -5894,7 +5973,9 @@ export function renderMemoryCard(card, options = {}) {
     if (card.intrusion && typeof card.intrusion === 'object') {
       const hitId = String(card.intrusion.id ?? '');
       const hit = hitId ? (card.records || []).find((rec) => String(rec?.id ?? '') === hitId) : null;
-      if (hit) {
+      if (hit && !supersededMemoryIds(card.records).has(String(hit.id ?? '').trim())
+        && !(Number(hit.correctedAt) > 0)
+        && !(Array.isArray(hit.corrections) && hit.corrections.length > 0)) {
         intrudedRec = hit;
         if (report) {
           report.intrusion = {
@@ -6427,7 +6508,7 @@ export function maintainMemoryCard({
           const before = kg.triples.length;
           const days = Math.max(1, Number(cfg.knowledgeGraph?.sinceDays) || 7);
           const limit = Math.max(1, Number(cfg.knowledgeGraph?.limit) || 200);
-          const learned = learnFromRecords(kg, card.records || [], { limit, since: now - days * 86400000 });
+    const learned = learnFromRecords(kg, currentMemoryRecords(card.records), { limit, since: now - days * 86400000 });
           card.knowledgeGraph = kgToJSON(kg, { learned, at: iso(now) });
           // 抽样审计：只留这次学到的头三条边（本地可证伪——每条边都能指回一句原话）。
           kgStamp = {
@@ -6450,8 +6531,12 @@ export function maintainMemoryCard({
   }
   // [localpatch:schema-layer] 图式层（§7）：重建反复经历的稳定认知。必须在 saveMemoryCardOutputs 之前，
   // 让本轮注入的「稳定认知」节反映最新聚类结果。
-  const schemaStamp = refreshSchemas(card, cfg.schema, now);
-  if (schemaStamp.changed) changed = true;
+  const schemaView = { ...card, records: currentMemoryRecords(card.records) };
+  const schemaStamp = refreshSchemas(schemaView, cfg.schema, now);
+  if (schemaStamp.changed) {
+    card.schemas = schemaView.schemas;
+    changed = true;
+  }
   // [localpatch:no-legacy-decay] 清晰度改由 segment-curve.mjs 的遗忘曲线统一计算；
   // 这里保留开关：config.memoryCard.legacyDecay === true 时才跑旧的一天一档
   if (cfg.legacyDecay === true && (forceDecay || needsDailyDecay(card, cfg, now))) {

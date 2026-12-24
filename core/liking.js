@@ -1,3 +1,5 @@
+import { currentMemoryRecords } from './correction-state.js?rev=20261224-v48-correction';
+
 // [localpatch:liking]
 // 好感维度（liking）：面向对象的效价聚合。
 // 定位 = predict_affect 的「对象化 + 全量」版本：不是事件的第四维情绪，而是
@@ -138,7 +140,8 @@ export function aggregateValence(records, cfg) {
   let sum = 0;
   let skipped = 0;
   const evidence = [];
-  for (const rec of records || []) {
+  const current = currentMemoryRecords(records);
+  for (const rec of current) {
     const w = Number(rec.weight) || 0;
     if (w <= 0) continue;
     const conf = (rec.confidence === undefined || rec.confidence === null || rec.confidence === '')
@@ -296,7 +299,8 @@ export function applyLikingFeedback(before, feedback, cfg) {
 
 // 对单个 target 的好感。
 export function liking(target, records, cfg) {
-  const rel = (records || []).filter((r) => targetOf(r) === target);
+  const current = currentMemoryRecords(records);
+  const rel = current.filter((r) => targetOf(r) === target);
   const agg = aggregateValence(rel, cfg);
   return { target, ...agg };
 }
@@ -311,7 +315,8 @@ export function liking(target, records, cfg) {
  * dominant 取强度最大的 label。中性/空 label 不投票（同 aggregateValence）。
  */
 export function likingByLabel(target, records, cfg) {
-  const rel = (records || []).filter((r) => targetOf(r) === target);
+  const current = currentMemoryRecords(records);
+  const rel = current.filter((r) => targetOf(r) === target);
   const weighted = new Map();
   const sum = new Map();
   for (const rec of rel) {
@@ -341,7 +346,7 @@ export function likingByLabel(target, records, cfg) {
 // 全量：按 target 分组聚合，按 |net| 降序（情绪最浓的排最前）。
 export function likingAll(records, cfg) {
   const byTarget = new Map();
-  for (const rec of records || []) {
+  for (const rec of currentMemoryRecords(records)) {
     const t = targetOf(rec);
     if (!t) continue;
     if (!byTarget.has(t)) byTarget.set(t, []);

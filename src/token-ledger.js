@@ -34,7 +34,7 @@ import {
   priceUsage,
   ratesAt,
   totalTokensOf
-} from './model-prices.js?rev=20261221-v47';
+} from './model-prices.js?rev=20261224-v48-correction';
 
 /** 采样键：同一回合同一步骤同一次重试只保留一条（后到覆盖先到）。 */
 function sampleKeyOf(sessionId, turn, step, retry) {

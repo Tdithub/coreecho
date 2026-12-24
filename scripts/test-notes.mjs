@@ -160,6 +160,21 @@ test('分场景：QQ 主人私聊 → 日记在；锚点走记忆卡，notes 不
   assert.ok(!text.includes('【记忆锚点】'));
 });
 
+test('DSH 场景：已纠正锚点不得从 review page 兜底复活', () => {
+  const { charDir, mem } = tmpMemory();
+  writePages(mem, [{ id: 'rv-fixed', title: '错误锚点标题', period: day(1), createdAt: NOW - 3600_000, body: '正文', persons: [] }]);
+  fs.writeFileSync(path.join(mem, 'memory-card.json'), JSON.stringify({
+    version: 1,
+    records: [{
+      id: 'anchor-rev', source: 'review-anchor', kind: 'review-anchor', sourceId: 'rv-fixed',
+      title: '错误锚点标题', text: '错误锚点标题', correctedAt: NOW,
+      corrections: [{ at: NOW, note: '标题记错', text: '正确锚点标题' }],
+    }],
+  }), 'utf8');
+  const text = renderNotes({ memoryDir: mem, reviewConfig: { enabled: true }, scene: 'dsh', now: NOW });
+  assert.ok(!text.includes('错误锚点标题'));
+});
+
 test('分场景：dispatch 子 agent → 整段不给', () => {
   const { charDir, mem } = tmpMemory();
   writeDiary(charDir, [[day(0), '今天他洗澡去了。']]);

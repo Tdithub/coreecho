@@ -351,6 +351,8 @@ test('全量卡：按关键词召回，容量按 JSONL 字节数算', () => {
   const bili = recallFullMemory(paths, '鲸鱼娘', { limit: 5 });
   assert.ok(bili.length >= 1);
   assert.match(bili[0].text, /鲸鱼娘/);
+  const hiddenArchive = recallFullMemory(paths, '鲸鱼娘', { limit: 5, excludeIds: new Set([bili[0].id]) });
+  assert.ok(!hiddenArchive.some((record) => record.id === bili[0].id), '归档纠正索引在 topK 前排除旧记录');
   const status = fullMemoryCardStatus(paths, normalizeMemoryCardConfig({ fullMaxBytes: 10 * 1024 * 1024 }), NOW);
   assert.equal(status.records, 2);
   assert.ok(status.bytes > 0);
@@ -819,6 +821,21 @@ test('图式注入按场地过滤：群聊的稳定认知不进私聊，私聊�
   });
   assert.ok(privText.includes('今天私下跟你说我特别爱吃辣'), '主人私聊看得到私聊的稳定认知');
   assert.ok(!privText.includes('今天在群里聊了很久的打游戏'), '群聊的稳定认知不许进私聊（未开 privateReadsGroups）');
+});
+
+test('维护期过滤已纠正证据后，图式重建仍写回真实 memory-card', () => {
+  const dir = tempDir();
+  const paths = resolveMemoryCardPaths(dir);
+  const records = ['我每天和主人一起吃辣饭', '我每天和主人一起吃辣菜', '我每天和主人一起吃辣食物'].map((text, index) => ({
+    id: `schema-${index}`, text, source: 'qq-owner', platform: 'qq', scope: 'qq', tags: ['owner'],
+    conversationKey: 'private:10001', createdAt: new Date(NOW - index * 1000).toISOString(),
+    lastSeenAt: new Date(NOW - index * 1000).toISOString(), weight: 3, confidence: 1,
+    eLabel: '中性', eValencePos: 0, eValenceNeg: 0, eIntensity: 0, clarity: 'clear',
+  }));
+  const cfg = normalizeMemoryCardConfig({ schema: { enabled: true, schemaNMin: 3, schemaSim: 0.8, schemaTopN: 3 } });
+  fs.writeFileSync(paths.json, JSON.stringify({ version: 1, records }), 'utf8');
+  const result = maintainMemoryCard({ paths, config: cfg, now: NOW });
+  assert.ok(result.card.schemas.length > 0, '派生 schema 需写回真实卡，不可丢在临时 view');
 });
 
 // ── [localpatch:forgetting-curve] 遗忘曲线（大纲 §4.5/§6，2026-12-01 用户 m07496「w接管」后默认开）──

@@ -15,7 +15,8 @@
 //
 // 纯函数零 IO：整理稿正文存在哪（jsonl / md / sqlite）由宿主决定，这里只给结构与判据。
 
-import { stageOf } from './memory-stage.js?rev=20261221-v47';
+import { stageOf } from './memory-stage.js?rev=20261224-v48-correction';
+import { currentMemoryRecords } from './correction-state.js?rev=20261224-v48-correction';
 
 export const REVIEW_ANCHOR_VERSION = 1;
 
@@ -361,6 +362,7 @@ export function pendingAnchorRetirements(pages = [], { now = Date.now(), config 
  * @returns {{ lines: string[], used: Array, omitted: Array, chars: number, block: string }}
  */
 export function selectReviewAnchors({ pages = [], records = [], config = {}, now = Date.now() } = {}) {
+  records = currentMemoryRecords(records);
   const cfg = normalizeReviewConfig(config);
   if (!cfg.enabled) return { lines: [], used: [], omitted: [], chars: 0, block: cfg.budgetBlock };
   const list = (Array.isArray(pages) ? pages : [])
@@ -823,6 +825,7 @@ export function cutSmart(text, max) {
  * @returns {Array<{id,hook,source:'record',score,weight,affect,scene,at}>}
  */
 export function memoryHooks(records = [], { now = Date.now(), config = {}, person = null, privacy = '', ownerId = '', ...opts } = {}) {
+  records = currentMemoryRecords(records);
   const o = { ...HOOK_DEFAULTS, ...(opts && typeof opts === 'object' ? opts : {}) };
   const stages = new Set(Array.isArray(o.includeStages) ? o.includeStages : HOOK_DEFAULTS.includeStages);
   const maxChars = Math.max(6, Math.floor(Number(o.hookChars) || HOOK_DEFAULTS.hookChars));
