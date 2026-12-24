@@ -1,6 +1,6 @@
 {
   "rev": "20261224-v49-correction-weight",
-  "at": "2026-12-24T05:03:43.801Z",
+  "at": "2026-12-24T05:14:31.970Z",
   "files": [
     {
       "file": "core/affect.js",
@@ -36,7 +36,7 @@
     },
     {
       "file": "core/memory-card.js",
-      "hash": "94b86bf78458584f"
+      "hash": "b012d964cf274806"
     },
     {
       "file": "core/memory-consolidation.js",
