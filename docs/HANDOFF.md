@@ -10,7 +10,7 @@
 
 ## 0. 一眼看现在（12-23 17:15 profile 恢复并重启；下表运行态为新桥接）
 
-> 2026-12-24 纠正传播修复：canonical 为 `origin/fix/correction-revision-weight@1dc5a5e1`，PC 在 `main@adc8cd2a` 上仅 cherry-pick `69855ce8` / `9826e60b` / `1dc5a5e1` 做干净集成（不整支 merge 含研究提交的分支），详见 [纠正传播案例](cases/2026-12-24-correction-propagation.md)。用户已授权 PC 审核部署；本行随集成/部署结果更新。
+> 2026-12-24 纠正传播修复（PC 集成并部署）：canonical `origin/fix/correction-revision-weight@1dc5a5e1` 在 `main@adc8cd2a` 上仅 cherry-pick 三笔为 `be056e96`（69855ce8）/`e0bd3451`（9826e60b）/`f32da7c6`（1dc5a5e1），不整支 merge 研究分支。PC 门禁：默认审计 218/218、full 345/363（15 跳过、3 条非 core 环境失败）、regressions 全过、纠传 9/9、memory-card 84/84、liking 36/36、consolidation 76、rev `20261224-v49-correction-weight`。13:33 插件经 `plugin_manager` 关开重载；桥接重启后现 pid `34488`，`dshReady=true`、`mode=reserved2`、SnowLuma 已连接。未 bump package version、未打 tag。详见 [纠正传播案例](cases/2026-12-24-correction-propagation.md)。
 
 - 12-23：[挂起重试、日记换日与诊断](cases/2026-12-23-bridge-retry-clock.md) 工作区修复，审计 217/217、回归全过。pnpm 10.28.2 已安装；交互确认重建 profile 依赖，setup 成功，`dsh --profile web --dump-config` 含 `qq-chat-v2`。用户 17:xx 手动重启 DSH Go，PID `24192` 桥接 17:14:04 DSH 就绪 reserved2；无 preset 缺失告警。17:14:18 真实摘要标记 `日摘要 / 2026-12-20`。图片尚无新样本；挂起重试待自然失败样本。
 - 12-23 新证据更正：日志轮转实际函数临时目录实测 7/7 边界通过（20,000 保留、20,001 转备份、20,002 重建主文件、40,002 覆盖旧备份、40,003 继续写入）；真实日志未动。授权的一次调试预览 HTTP 200、`hasDigest=true`，实际标题 `【日摘要 · 2026-12-20】`。12-21 日报命中模板过滤，实际回退 12-20 有效日报；这不是跨午夜后新标题样本。生成器为何产出模板仍待调查。

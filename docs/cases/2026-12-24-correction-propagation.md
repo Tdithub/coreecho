@@ -17,3 +17,10 @@
 ## 风险、回滚与限制
 
 本次只改核心纯函数与其合成测试，不写真实记忆、不重启桥接、不发布。应由独立 review 再检查是否有遗漏消费路径，之后再在完整依赖环境复跑默认审计。回滚为撤销本分支明确列出的代码/测试/case 文件；不删除记忆数据。该语义只对已标记纠正或有 correction 子记录的原记录生效；没有被纠正的旧记录保持原样。
+
+## PC 集成与部署（2026-12-24）
+
+- **权威提交**：协调确认 canonical 为 `origin/fix/correction-revision-weight@1dc5a5e1`。PC 在 `main@adc8cd2a` 上用干净 worktree 仅 cherry-pick 三笔：`69855ce8`→`be056e96`、`9826e60b`→`e0bd3451`、`1dc5a5e1`→`f32da7c6`；未 merge 含研究提交的整条分支。文档冲突保留当前 main 的 `HANDOFF`/`README`，追加本 case/索引/HANDOFF；未纳入 `node_modules`。
+- **集成门禁（PC Windows，Node 24.12.0）**：`test-correction-propagation` 9/9、`test-memory-card` 84/84、`test-liking` 36/36、`test-memory-consolidation` 76 assertions、`test-notes` 16/16、`test-memory-find` 7/7、`test-memory-correction-tool` 5/5、`test-notes-qq` 6/6、`test-brainline` 75 断言、`test-brainline-host` 22、`test-core-boundary` 8 节、`test-core-rev-sync`、`cases-index-check` 均过；`test-audit.mjs` core **218/218** exit0；`test-audit-regressions` 全过；`test-audit.mjs --full` 345/363（15 环境跳过、3 条非 core 环境失败，exit0）。
+- **生效与运行时**：普通 fast-forward 推送 `origin/main` 到 `f32da7c6`，生产主仓 `C:\Users\Muxi\coreecho` 同步 fast-forward。13:33 通过 `plugin_manager set_plugin include:coreecho` 关→开，`plugin.log` 出现新激活日志（桥接随后短暂误连旧端口 58646，宿主 autoStart 自愈并检测到 54076）。13:36 用桥接自带 `restart({dshWebUrl:'http://127.0.0.1:54076'})` 重启，现 `state/bridge.lock`=`34488`，`/api/status`：`ok=true`、`dshReady=true`、`mode=reserved2`、SnowLuma connected。无配置/记忆文件改动，无版本 bump/tag/Release。
+- **回滚**：回退生产 main 到 `adc8cd2a`，重载插件并重启桥接；不删真实记忆。
