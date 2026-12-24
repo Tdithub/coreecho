@@ -73,7 +73,11 @@ test('接线：静默满 10 分钟挂记忆锚点提示；写/不写分岔接好
   assert.match(resBody, /if \(!written\)/, '只有没写才走普通记忆');
   assert.match(resBody, /writeOrdinaryMemoryV2\(key, st, raw, 'choice'\)/, '没写：冻结原文进普通记忆');
   assert.doesNotMatch(resBody, /appendMemoryInboxEvent\(MEMORY_CARD_PATHS/, '写了就整段不进 inbox，不能在分岔里直接写');
-  assert.match(resBody, /st\.reviewCueAt = 0/, '分岔落定后一次性提示退休');
+  assert.match(resBody, /clearReviewChoiceV2\(key, st\)/, '分岔落定要清掉冻结原文和一次性提示');
+  const clearAt = BRIDGE.indexOf('function clearReviewChoiceV2(');
+  assert.ok(clearAt > 0, '找不到 clearReviewChoiceV2');
+  const clearBody = BRIDGE.slice(clearAt, BRIDGE.indexOf('\n  }\n', clearAt));
+  assert.match(clearBody, /st\.reviewCueAt = 0/, '分岔落定后一次性提示退休');
   assert.match(BRIDGE, /if \(!resultError && key && currentMode === 'reserved2' && isReviewWriteToolName\(toolName\)\)/, 'review_write 成功要落定分岔');
   assert.match(BRIDGE, /resolveMemoryChoiceV2\(key, st, \{ written: true, reason: 'review-write' \}\)/, '工具结果接写分岔');
   assert.match(BRIDGE, /maybeResolveMemoryChoiceAtTurnEndV2\(key\)/, '回合结束按没写落定');
