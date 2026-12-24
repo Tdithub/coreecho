@@ -26,19 +26,19 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261221-v47';
-import { parseDiaryMarkdown } from '../../../src/diary-md.js?rev=20261221-v47';
-import { renderDiaryDigest, dayKeyOf } from '../../../core/self-memory.js?rev=20261221-v47';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261224-v48-correction';
+import { parseDiaryMarkdown } from '../../../src/diary-md.js?rev=20261224-v48-correction';
+import { renderDiaryDigest, dayKeyOf } from '../../../core/self-memory.js?rev=20261224-v48-correction';
 // [localpatch:day-digest] 写日记的参照：当天的 QQ 私聊 + 群聊摘要 + B 站流水（用户 2026-12-18 拍板）。
-import { renderDayDigest } from '../../../core/day-digest.js?rev=20261221-v47';
+import { renderDayDigest } from '../../../core/day-digest.js?rev=20261224-v48-correction';
 // [localpatch:anchors-unified] 2026-12-11 用户拍板「都分开吧，全局统一，要不每个都得改」：
 //   内容只由 core 的 composeAnchorLines 一处生成（两个块、两个抬头都由它给），
 //   这里和桥接都只是**采纳点**——以后改口径/改阈值只动 core，不用逐场景改。
 //   selectReviewAnchors 保留：dev 侧用它挑「整理稿」这一半，勾子那半走 composeAnchorLines。
-import { selectReviewAnchors, composeAnchorLines, normalizeReviewConfig, anchorDensityDigest } from '../../../core/review-anchor.js?rev=20261221-v47';
-import { resolveMemoryCardPaths } from '../../../src/memory-card.js?rev=20261221-v47';
-import { REVIEW_STORE_FILE } from '../../../src/bridge/review-store.js?rev=20261221-v47';
-import { readPromptScene, SCENES } from '../lib/prompt-scenes.js?rev=20261221-v47';
+import { selectReviewAnchors, composeAnchorLines, normalizeReviewConfig, anchorDensityDigest } from '../../../core/review-anchor.js?rev=20261224-v48-correction';
+import { resolveMemoryCardPaths } from '../../../src/memory-card.js?rev=20261224-v48-correction';
+import { REVIEW_STORE_FILE } from '../../../src/bridge/review-store.js?rev=20261224-v48-correction';
+import { readPromptScene, SCENES } from '../lib/prompt-scenes.js?rev=20261224-v48-correction';
 // 日记本真身的口径只有一份（`<char>/bili/whale-diary.md`，没有 bili 层落 memory），
 // 这里复用 host/diary.js 的实现，避免第三处分叉。
 import { diaryFileOf } from './diary.js';
@@ -182,19 +182,36 @@ export function renderNotes({ memoryDir, reviewConfig = {}, scene = SCENES.DSH, 
       //   DSH 场景没有另注记忆卡 prompt，仍由 notes 从记忆卡记录里把锚点标题带上。
       //   还没同步成记录的新页在 DSH 侧仍可由 composeAnchorLines 兜底。
       const qqScene = String(scene).startsWith('qq-');
+      const supersededRecordIds = new Set(records
+        .filter((r) => r && (Number(r.correctedAt) > 0 || (Array.isArray(r.corrections) && r.corrections.length > 0)))
+        .map((r) => String(r.id ?? '').trim()).filter(Boolean));
+      for (const r of records) {
+        if (r?.source === 'correction') {
+          const correctedId = String(r.corrects ?? '').trim();
+          if (correctedId) supersededRecordIds.add(correctedId);
+        }
+      }
+      const currentRecords = records.filter((r) => !supersededRecordIds.has(String(r?.id ?? '').trim())
+        && !(Number(r?.correctedAt) > 0)
+        && !(Array.isArray(r?.corrections) && r.corrections.length > 0));
+      // 旧页即便其记忆卡标题已被纠正，也仍算“已同步”；不要把它当未同步页兜底复活。
       const anchorRecords = records.filter((r) => r && (r.source === 'review-anchor' || r.kind === 'review-anchor'));
       const anchorIds = new Set(anchorRecords.map((r) => String(r.sourceId ?? '').trim()).filter(Boolean));
+      const correctedAnchorIds = new Set(anchorRecords
+        .filter((r) => supersededRecordIds.has(String(r.id ?? '').trim()))
+        .map((r) => String(r.sourceId ?? '').trim()).filter(Boolean));
       // QQ 的记忆卡 prompt 已经列了锚点，notes 不重复；还没被插件同步成记录的新页用标题兜底，
       // 免得宿主插件没重载或刚写完那一小段时间里，锚点从提示里消失。已同步过的页不兜底——
       // 即使它沉下去/归档了，也要按记忆卡的生命周期来，不能被旧页捞回来。
       const unsyncedPages = pages.filter((pg) => !anchorIds.has(String(pg?.id ?? '')));
+      const currentPages = pages.filter((pg) => !correctedAnchorIds.has(String(pg?.id ?? '').trim()));
       const noteRecords = reviewConfig?.hooks === false
         ? []
         : (qqScene
-          ? records.filter((r) => r?.source !== 'review-anchor' && r?.kind !== 'review-anchor')
-          : records);
+          ? currentRecords.filter((r) => r?.source !== 'review-anchor' && r?.kind !== 'review-anchor')
+          : currentRecords);
       const out = composeAnchorLines({
-        pages: qqScene ? unsyncedPages : pages,
+        pages: qqScene ? unsyncedPages.filter((pg) => !correctedAnchorIds.has(String(pg?.id ?? '').trim())) : currentPages,
         records: noteRecords,
         config: reviewConfig, now, maxChars: NOTES_ANCHOR_CHARS,
         person, privacy, ownerId,

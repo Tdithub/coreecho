@@ -16,10 +16,11 @@
  * 纯函数、零 IO、默认关（enabled:false，由调用方传 config）。
  */
 
-import { netOf, haloAdjust, approachWithLiking } from './liking.js?rev=20261221-v47';
+import { netOf, haloAdjust, approachWithLiking } from './liking.js?rev=20261224-v48-correction';
+import { currentMemoryRecords } from './correction-state.js?rev=20261224-v48-correction';
 // [localpatch:novelty-split] 候选排序的新颖度折扣只该有一处实现（core/weight-effects.js 的 retrievalScore），
 // 这里不再手写 weight×satiationScale —— 2026-12-07 之前两份实现，一份是死的（retrievalScore 零调用）。
-import { satiationShareOf } from './weight-effects.js?rev=20261221-v47';
+import { satiationShareOf } from './weight-effects.js?rev=20261224-v48-correction';
 
 // v3：[localpatch:core-evidence-gate] 结果多 affectMass（带情绪分量的权重占比），
 //     且 decide() 不再把「没有证据」当成「趋近」。形状变了就 +1（见 docs/cases 版本号老规矩）。
@@ -232,7 +233,7 @@ export function predictAffect(cue, records, cfgInput = {}, opts = {}) {
   const cfg = normalizePredictConfig(cfgInput);
   const likeIndex = opts?.likingIndex ?? null;
   const halo = Number.isFinite(Number(opts?.halo)) ? clamp01(opts.halo) : 0;
-  const list = (records ?? []).filter((r) => r && r.clarity !== 'forgotten');
+  const list = currentMemoryRecords(records).filter((r) => r && r.clarity !== 'forgotten');
   if (!list.length) {
     return { Vp: 0, Vn: 0, I: 0, approach: 0.5, evidence: [], count: 0, likingNet: 0, affectMass: 0 };
   }

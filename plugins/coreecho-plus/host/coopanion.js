@@ -16,10 +16,10 @@
  * 接线（直接走 DSH 注入的 Cordis Service，不 import DSH 内部包）：
  *   ctx.get('tools').register(tool)  —— 工具 coopanion_send
  */
-import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261221-v47';
-import { appendMemoryInboxEvent } from '../../../core/index.js?rev=20261221-v47';
-import { sendToCoo } from '../lib/coopanion-bridge.js?rev=20261221-v47';
-import { diffNewAlarmIds, loadPending, readAlarms, savePending, splitFired } from '../lib/coopanion-alarms.js?rev=20261221-v47';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261224-v48-correction';
+import { appendMemoryInboxEvent } from '../../../core/index.js?rev=20261224-v48-correction';
+import { sendToCoo } from '../lib/coopanion-bridge.js?rev=20261224-v48-correction';
+import { diffNewAlarmIds, loadPending, readAlarms, savePending, splitFired } from '../lib/coopanion-alarms.js?rev=20261224-v48-correction';
 
 const TOOL_DESCRIPTION =
   '把一条指令转达给 Coopanion 桌宠（小回音/echo）执行，比如设提醒、定闹钟、记待办。' +

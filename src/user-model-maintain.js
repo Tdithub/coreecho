@@ -13,10 +13,11 @@
  *   · 只读 memory-card，只写自己的 user-model.json 与 prompt 里的标记段。
  */
 import path from 'node:path';
+import { correctionState } from '../core/index.js?rev=20261224-v48-correction';
 import {
   buildSignalInventory, readUserModel, writeUserModel, renderUserCard,
   assessStability, normalizeUserModel,
-} from './user-model.js?rev=20261221-v47';
+} from './user-model.js?rev=20261224-v48-correction';
 
 const UM_START = '<!-- user-model:start -->';
 const UM_END = '<!-- user-model:end -->';
@@ -36,7 +37,7 @@ export function userModelPath(paths) {
 export function maintainUserModel({ paths, card, config = {}, now = Date.now(), fsMod, minedEntries = null } = {}) {
   const file = userModelPath(paths);
   if (!file || !fsMod) return { ok: false, reason: 'missing-path-or-fs' };
-  const records = Array.isArray(card?.records) ? card.records : [];
+  const records = correctionState.currentMemoryRecords(card?.records);
   const inventory = buildSignalInventory(records, 'owner', now);
   const prev = readUserModel(file, fsMod);
   const umCfg = config.userModel;

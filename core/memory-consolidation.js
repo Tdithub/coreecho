@@ -20,9 +20,10 @@
  *   4. 全部默认关（enabled:false），零接线——先备能力，接 ingest / 维护期是后续会话的事。
  */
 
-import { W_MAX, DEFAULT_FORGETTING_CONFIG } from './forgetting-curve.js?rev=20261221-v47';
+import { W_MAX, DEFAULT_FORGETTING_CONFIG } from './forgetting-curve.js?rev=20261224-v48-correction';
 // [localpatch:memory-stage] 重放上限由 stage 决定（staging 卡 weight0 / long 卡 9.7）。
-import { stageOf, DEFAULT_STAGE_CONFIG } from './memory-stage.js?rev=20261221-v47';
+import { stageOf, DEFAULT_STAGE_CONFIG } from './memory-stage.js?rev=20261224-v48-correction';
+import { supersededMemoryIds } from './correction-state.js?rev=20261224-v48-correction';
 
 export const CONSOLIDATION_VERSION = 1;
 
@@ -147,8 +148,12 @@ export function resolveByTarget(incoming, existing = [], config = DEFAULT_CONSOL
   const list = Array.isArray(existing) ? existing : [];
   if (target != null && target !== '' && list.length) {
     for (let i = list.length - 1; i >= 0; i -= 1) {
-      const old = list[i];
-      if (!old || old.target !== target) continue;
+       const old = list[i];
+       if (!old || old.target !== target) continue;
+       const id = String(old.id ?? '').trim();
+       if (!id) continue;
+       const superseded = list.some((item) => id && item?.source === 'correction' && String(item?.corrects ?? '').trim() === id);
+      if (superseded || Number(old.correctedAt) > 0 || (Array.isArray(old.corrections) && old.corrections.length > 0)) continue;
       const oldV = valenceOf(old);
       // 符号相反（乘积<0）且两边强度都过阈值 → 冲突更新
       if (oldV * newV < 0 && Math.abs(oldV) > cfg.conflictTheta && Math.abs(newV) > cfg.conflictTheta) {
@@ -249,6 +254,7 @@ export function shouldSleep({ lastActivityAt, now = Date.now(), recordCount = 0,
 export function sleepConsolidate(records = [], config = DEFAULT_CONSOLIDATION_CONFIG, now = Date.now()) {
   const cfg = config?.enabled === undefined ? normalizeConsolidationConfig(config) : config;
   const list = Array.isArray(records) ? records : [];
+  const supersededIds = supersededMemoryIds(list);
   const d = cfg.sleepEmoDecay;
   // [localpatch:sleep-replay-topn] 先挑出这一夜真正要重放的那几条（按 W 降序，最多 replayTopN）。
   //   用下标而不是 id 作键：记录没有 id 也能跑（纯函数不假设形状）。
@@ -277,7 +283,10 @@ export function sleepConsolidate(records = [], config = DEFAULT_CONSOLIDATION_CO
     const eligible = [];
     list.forEach((rec, i) => {
       const w = num(rec?.weight, 0, 0, cfg.wMax);
-      if (w >= cfg.replayTheta && w < ceilingOf(rec)) eligible.push(i);
+      if (!supersededIds.has(String(rec?.id ?? '').trim())
+        && !(Number(rec?.correctedAt) > 0)
+        && !(Array.isArray(rec?.corrections) && rec.corrections.length > 0)
+        && w >= cfg.replayTheta && w < ceilingOf(rec)) eligible.push(i);
     });
     eligible.sort((a, b) => num(list[b]?.weight, 0, 0, cfg.wMax) - num(list[a]?.weight, 0, 0, cfg.wMax));
     for (const i of eligible.slice(0, cfg.replayTopN)) replayIdx.add(i);
@@ -286,6 +295,9 @@ export function sleepConsolidate(records = [], config = DEFAULT_CONSOLIDATION_CO
   let decayed = 0;
   const out = list.map((rec, idx) => {
     const base = rec ?? {};
+    if (supersededIds.has(String(base?.id ?? '').trim())
+      || Number(base?.correctedAt) > 0
+      || (Array.isArray(base?.corrections) && base.corrections.length > 0)) return Object.freeze({ ...base });
     const w = num(base.weight, 0, 0, cfg.wMax);
     const isReplay = cfg.replayTopN > 0
       ? replayIdx.has(idx)

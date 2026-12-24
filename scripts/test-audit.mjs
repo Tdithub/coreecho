@@ -246,6 +246,8 @@ const tests = [
   'test-digest-wiring.mjs',
   // [localpatch:memory-correction-tool] 第四支笔入口：注册 + QQ 白名单 + action 分支。
   'test-memory-correction-tool.mjs',
+  // 纠正后的旧记录不再参与判断/强化；跨链合成回归。
+  'test-correction-propagation.mjs',
   'test-her-voice.mjs',
   'test-rev-merge-driver.mjs',
   'test-text-repair.mjs',

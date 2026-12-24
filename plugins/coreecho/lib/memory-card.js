@@ -16,12 +16,12 @@ import path from 'node:path';
 import { BACKUP_DIR, QQ_CONFIG, QQ_STATE_DIR, STATE_DIR, maskPath } from './paths.js';
 import {
   activeMemoryPaths, activePlatformStateDir,
-} from '../../../src/character-persona.js?rev=20261221-v47';
+} from '../../../src/character-persona.js?rev=20261224-v48-correction';
 // [localpatch:self-model] 伙伴「自我」shadow：tick 里算一份（只算不注入），落观测行看「她对自己的认知」。
-import { buildSelfModel } from '../../../src/self-model.js?rev=20261221-v47';
+import { buildSelfModel } from '../../../src/self-model.js?rev=20261224-v48-correction';
 // [localpatch:review-schema] 她的整理稿并进「稳定认知」再预生成 prompt（交接单 §3，路线 D）
-import { withReviewSchemas } from '../../../src/review-schema.js?rev=20261221-v47';
-import { REVIEW_STORE_FILE } from '../../../src/bridge/review-store.js?rev=20261221-v47';
+import { withReviewSchemas } from '../../../src/review-schema.js?rev=20261224-v48-correction';
+import { REVIEW_STORE_FILE } from '../../../src/bridge/review-store.js?rev=20261224-v48-correction';
 import { backupFile, listBackups, readJson, readUnified, writeJsonAtomic, writeTextAtomic } from './store.js';
 import {
   DEFAULT_MEMORY_CARD_CONFIG, addManualMemory, addMemoryRecord, archiveDecayedToFull, clearFirstMeeting,
@@ -29,23 +29,23 @@ import {
   markOwnerNotified, memoryCardStatus, mergeMemories, normalizeMemoryCardConfig,
   readAllFullRecords, recallFullMemory, refreshInitialState, renderFullMemoryCard, renderMemoryCard,
   saveFullMemoryCard, saveMemoryCardOutputs, shouldNotifyOwner,
-} from '../../../core/index.js?rev=20261221-v47';
-import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.js?rev=20261221-v47';
+} from '../../../core/index.js?rev=20261224-v48-correction';
+import { inboxGenerations, inboxLockPath, withLock } from '../../../core/index.js?rev=20261224-v48-correction';
 // [localpatch:low-info-sample] 2026-12-12：低信息闸的「被拦样本」走 core 的模块级 sink。
-import { memoryCard as coreMemoryCard } from '../../../core/index.js?rev=20261221-v47';
-import { readMoodValence } from '../../../core/index.js?rev=20261221-v47';
-import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261221-v47';
-import { mineUserEntries } from '../../../src/user-model-miner.js?rev=20261221-v47';
-import { diaryImpulse, diaryPromptHint } from '../../../src/diary.js?rev=20261221-v47';
-import { emergencyState } from '../../../src/emergency-switch.js?rev=20261221-v47';
-import { recentDegradations } from '../../../src/degradation-log.js?rev=20261221-v47';
-import { orchestrateMemory, securityRecordFilter, tierRecordFilter } from '../../../src/memory-orchestration.js?rev=20261221-v47';
+import { memoryCard as coreMemoryCard } from '../../../core/index.js?rev=20261224-v48-correction';
+import { readMoodValence } from '../../../core/index.js?rev=20261224-v48-correction';
+import { maintainUserModel, mergeUserModelIntoPrompt } from '../../../src/user-model-maintain.js?rev=20261224-v48-correction';
+import { mineUserEntries } from '../../../src/user-model-miner.js?rev=20261224-v48-correction';
+import { diaryImpulse, diaryPromptHint } from '../../../src/diary.js?rev=20261224-v48-correction';
+import { emergencyState } from '../../../src/emergency-switch.js?rev=20261224-v48-correction';
+import { recentDegradations } from '../../../src/degradation-log.js?rev=20261224-v48-correction';
+import { orchestrateMemory, securityRecordFilter, tierRecordFilter } from '../../../src/memory-orchestration.js?rev=20261224-v48-correction';
 // [localpatch:memory-stage-keep] 记忆自主权（keep / letGo）与分层盘点：一律走 core/index.js 门面
 // （直连 src/memory-*.js 会被 test-core-rev-sync 判为跨层裸 import）。
-import { keepMemoryRecord, letGoMemoryRecord, postponeDemotion } from '../../../core/index.js?rev=20261221-v47';
+import { keepMemoryRecord, letGoMemoryRecord, postponeDemotion } from '../../../core/index.js?rev=20261224-v48-correction';
 // [localpatch:memory-correction] 第四支笔：纠正（保留原文 + 记正确说法 + 降可信度）
-import { correctMemoryRecord, listMemoryCorrections } from '../../../core/index.js?rev=20261221-v47';
-import { stageInventory, stageOf, pendingDemotions, stageDigest, countReadyToRise, silenceAgeDays } from '../../../core/index.js?rev=20261221-v47';
+import { correctMemoryRecord, listMemoryCorrections } from '../../../core/index.js?rev=20261224-v48-correction';
+import { stageInventory, stageOf, pendingDemotions, stageDigest, countReadyToRise, silenceAgeDays } from '../../../core/index.js?rev=20261224-v48-correction';
 import { createCoreRuntime } from '../../../runtime/index.js';
 import { DSH_HOME } from './paths.js';
 
@@ -1187,9 +1187,9 @@ export function applyMemoryCardAction(action, payload = {}, { config = memoryCar
         now,
       });
       if (!result.ok) {
-        const code = result.reason === 'not-found' ? 'MEMORY_NOT_FOUND' : 'CORRECTION_EMPTY';
-        const error = result.reason === 'not-found' ? '记忆不存在' : '纠正必须带一句说明或正确说法';
-        return { ok: false, code, error, hint: '刷新记忆卡后重试；note 与 text 至少填一个' };
+        if (result.reason === 'not-found') return { ok: false, code: 'MEMORY_NOT_FOUND', error: '记忆不存在', hint: '刷新记忆卡后重试；它可能已经被自动清理了' };
+        if (result.reason === 'empty-correction') return { ok: false, code: 'CORRECTION_EMPTY', error: '纠正必须带一句说明或正确说法', hint: '填写 note 或正确说法后重试' };
+        return { ok: false, code: 'CORRECTION_WRITE_FAILED', error: result.error || '纠正未保存', hint: result.hint || '原记忆保持不变；检查容量或重复内容后重试' };
       }
       outcome = { correction: result };
       changed = true;

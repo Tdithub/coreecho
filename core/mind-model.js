@@ -8,13 +8,14 @@
  * 纯逻辑、零 IO、零副作用（cognize 不改入参，只读 memories）。
  */
 
-import { recallFor, DEFAULT_PURPOSE_CONFIG } from './recall-purpose.js?rev=20261221-v47';
-import { liking, likingByLabel, targetOf } from './liking.js?rev=20261221-v47';
-import { leanWithStance, deriveStanceFromPersona, composeDynamicStance } from './stance.js?rev=20261221-v47';
+import { recallFor, DEFAULT_PURPOSE_CONFIG } from './recall-purpose.js?rev=20261224-v48-correction';
+import { liking, likingByLabel, targetOf } from './liking.js?rev=20261224-v48-correction';
+import { leanWithStance, deriveStanceFromPersona, composeDynamicStance } from './stance.js?rev=20261224-v48-correction';
 
 const clamp01 = (v) => (Number.isFinite(Number(v)) ? Math.min(1, Math.max(0, Number(v))) : 0);
 // [localpatch:valence-consistency] 净效价口径统一走 liking.js 的 valenceNet（全仓唯一真相源）。
-import { valenceNet } from './liking.js?rev=20261221-v47';
+import { valenceNet } from './liking.js?rev=20261224-v48-correction';
+import { currentMemoryRecords } from './correction-state.js?rev=20261224-v48-correction';
 
 // ══════════════════════════════════════════════════════════════════════════
 // 知识（世界模型）：三元组 (subj, rel, obj) + 传递推理。图是本地纯计算（可证伪），
@@ -200,7 +201,7 @@ export function learnFromRecords(kg, records, opt = {}) {
   if (!kg || !Array.isArray(records)) return out;
   const limit = Math.max(0, Number(opt.limit ?? 200) || 0);
   const since = Number(opt.since) || 0;
-  const pool = records
+  const pool = currentMemoryRecords(records)
     .filter((r) => r && typeof r === 'object')
     .filter((r) => {
       if (!since) return true;
@@ -333,7 +334,7 @@ export function cognize(query, purpose, memories, V_cur, target = null, opts = {
   }
 
   // ③ 意志：按目的回想（叠加好感偏置 κ·net·valence，κ 默认 0 = 向后兼容）。
-  const pool = Array.isArray(memories) ? memories : [];
+  const pool = currentMemoryRecords(memories);
   const candidates = target ? pool.filter((m) => targetOf(m) === target) : pool;
   const picked = recallFor(purpose, candidates, cfg, {
     stance,

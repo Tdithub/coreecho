@@ -16,9 +16,9 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261221-v47';
-import { createReviewStore } from '../../../src/bridge/review-store.js?rev=20261221-v47';
-import { memoryFind, reviewAnchor } from '../../../core/index.js?rev=20261221-v47';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261224-v48-correction';
+import { createReviewStore } from '../../../src/bridge/review-store.js?rev=20261224-v48-correction';
+import { correctionState, memoryFind, reviewAnchor } from '../../../core/index.js?rev=20261224-v48-correction';
 
 const DESCRIPTION =
   '按原话里的字 / 日期 / 谁说的，翻自己的记忆原文。一次翻一次就够：翻不到就直说记不清，'
@@ -71,17 +71,28 @@ export function registerMemoryFind(ctx, { enabled, log, dir: dirOverride } = {})
   }
 
   const memoryDir = () => String(dirOverride ?? activeMemoryPaths().dir ?? '');
-  let cache = { at: 0, dir: '', docs: [] };
+  let cache = { at: 0, dir: '', cardKey: '', docs: [] };
 
   const collectDocs = () => {
     const dir = memoryDir();
     const now = Date.now();
-    if (cache.dir === dir && now - cache.at < DOCS_TTL_MS) return cache.docs;
+    let cardKey = '';
+    try {
+      const st = fs.statSync(path.join(dir, 'memory-card.json'));
+      cardKey = `${st.mtimeMs}:${st.size}`;
+    } catch {}
+    if (cache.dir === dir && cache.cardKey === cardKey && now - cache.at < DOCS_TTL_MS) return cache.docs;
     const docs = [];
+    let correctedAnchorSourceIds = new Set();
     // ① 记忆卡原文
     try {
       const raw = JSON.parse(fs.readFileSync(path.join(dir, 'memory-card.json'), 'utf8'));
-      for (const rec of Array.isArray(raw?.records) ? raw.records : []) {
+      const allRecords = Array.isArray(raw?.records) ? raw.records : [];
+      const activeIds = new Set(correctionState.currentMemoryRecords(allRecords).map((record) => String(record?.id ?? '').trim()));
+      correctedAnchorSourceIds = new Set(allRecords
+        .filter((record) => record?.source === 'review-anchor' && !activeIds.has(String(record.id ?? '').trim()))
+        .map((record) => String(record.sourceId ?? '').trim()).filter(Boolean));
+      for (const rec of correctionState.currentMemoryRecords(allRecords)) {
         if (!rec) continue;
         const doc = recordToDoc(rec);
         if (doc.text) docs.push(doc);
@@ -93,7 +104,9 @@ export function registerMemoryFind(ctx, { enabled, log, dir: dirOverride } = {})
     try {
       const store = createReviewStore({ fs, path, memoryDir: dir, log, core: reviewAnchor });
       for (const doc of store.docs()) {
-        if (doc && doc.text) docs.push({ ...doc, kind: doc.kind || 'review' });
+        if (!doc || !doc.text) continue;
+        if (correctedAnchorSourceIds.has(String(doc.sourceId ?? doc.id ?? '').trim())) continue;
+        docs.push({ ...doc, kind: doc.kind || 'review' });
       }
     } catch (e) {
       log?.(`[memory-find] 整理稿读不到：${e?.message ?? e}`);
@@ -119,7 +132,7 @@ export function registerMemoryFind(ctx, { enabled, log, dir: dirOverride } = {})
     } catch (e) {
       log?.(`[memory-find] 房间笔记读不到：${e?.message ?? e}`);
     }
-    cache = { at: now, dir, docs };
+    cache = { at: now, dir, cardKey, docs };
     return docs;
   };
 

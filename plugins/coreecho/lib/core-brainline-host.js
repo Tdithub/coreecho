@@ -20,10 +20,10 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261221-v47';
-import { perceive } from '../../../src/perceive.js?rev=20261221-v47';
-import { createBrainline, DEFAULT_BRAINLINE_CONFIG } from '../../../src/brainline.js?rev=20261221-v47';
-import { collectGistQueue, createHttpModelCaller, refineGists } from '../../../src/gist.js?rev=20261221-v47';
+import { activeMemoryPaths } from '../../../src/character-persona.js?rev=20261224-v48-correction';
+import { perceive } from '../../../src/perceive.js?rev=20261224-v48-correction';
+import { createBrainline, DEFAULT_BRAINLINE_CONFIG } from '../../../src/brainline.js?rev=20261224-v48-correction';
+import { collectGistQueue, createHttpModelCaller, refineGists } from '../../../src/gist.js?rev=20261224-v48-correction';
 
 export const BRAINLINE_HOST_VERSION = 1;
 
@@ -147,7 +147,7 @@ export function createBrainlineHost({
     if (!cfg.enabled || cfg.seedOnStart === false || seeded) return 0;
     const bl = ensure();
     if (!bl) return 0;
-    const records = Array.isArray(cardRecords) ? cardRecords : [];
+    const records = correctionState.currentMemoryRecords(cardRecords);
     // 只导「值得记一辈子的」：置顶 / 锚点 / 高重要度。全量导入等于把全量库搬进脑线。
     const picked = records.filter((r) => r?.pinned === true || r?.anchor === true || Number(r?.importance ?? 0) >= 60);
     if (!picked.length) { seeded = true; return 0; }
@@ -399,3 +399,4 @@ export function createBrainlineHost({
 
 
 export { DEFAULT_BRAINLINE_CONFIG };
+import { correctionState } from '../../../core/index.js?rev=20261224-v48-correction';

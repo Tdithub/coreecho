@@ -9,7 +9,8 @@
  * 目的只「引导」排序，不写存储、不删记录——与「计算是引导不是锁」一致。
  */
 
-import { modulatePurposeConfig } from './stance.js?rev=20261221-v47';
+import { modulatePurposeConfig } from './stance.js?rev=20261224-v48-correction';
+import { supersededMemoryIds } from './correction-state.js?rev=20261224-v48-correction';
 
 const clamp01 = (v) => (Number.isFinite(Number(v)) ? Math.min(1, Math.max(0, Number(v))) : 0);
 const clamp11 = (v) => (Number.isFinite(Number(v)) ? Math.min(1, Math.max(-1, Number(v))) : 0);
@@ -119,7 +120,12 @@ export function recallFor(purpose, candidates, cfg = DEFAULT_PURPOSE_CONFIG, opt
   const likingNet = clamp11(opts.likingNet);
   const kappaLike = Number.isFinite(Number(opts.kappaLike)) ? Math.max(0, Number(opts.kappaLike)) : 0;
   const valOf = (rec) => clamp11((Number(rec?.eValencePos ?? rec?.vp ?? 0) || 0) - (Number(rec?.eValenceNeg ?? rec?.vn ?? 0) || 0));
-  return (Array.isArray(candidates) ? candidates : [])
+  const input = Array.isArray(candidates) ? candidates : [];
+  const supersededIds = supersededMemoryIds(input);
+  const current = input.filter((record) => !supersededIds.has(String(record?.id ?? '').trim())
+    && !(Number(record?.correctedAt) > 0)
+    && !(Array.isArray(record?.corrections) && record.corrections.length > 0));
+  return current
     .map((rec) => {
       const base = Number(rec?.[scoreKey]) || 0;   // 基础分（宿主已算好）
       const bias = purposeBias(p, rec, effectiveCfg);
