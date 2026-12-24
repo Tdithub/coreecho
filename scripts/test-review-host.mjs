@@ -26,6 +26,67 @@ function host(t) {
 }
 
 const page = { title: '合成页', body: '合成正文' };
+const exec = { agent: { id: 'session-a' }, callId: 'call-1' };
+
+test('宿主：同一调用重放原回执，不重算场地提示；换正文拒绝且原册不变', async t => {
+  const { write, file } = host(t);
+  const args = { ...page, memberIds: ['a', 'b'] };
+  const first = await write.execute(args, exec);
+  assert.deepEqual(first, { id: first.id, title: page.title, chars: page.body.length, pages: 1, updated: false });
+  fs.writeFileSync(path.join(path.dirname(file), 'memory-card.json'), JSON.stringify({ records: [
+    { id: 'a', conversationKey: 'group:1' }, { id: 'b', conversationKey: 'private:2' },
+  ] }));
+  const next = await write.execute(args, { ...exec, callId: 'call-2' });
+  assert.match(next.hint, /不同场地/);
+  assert.notEqual(next.id, first.id);
+  assert.equal(next.pages, 2);
+  const before = fs.readFileSync(file);
+  fs.writeFileSync(path.join(path.dirname(file), 'memory-card.json'), '{"records":[]}');
+  assert.deepEqual(await write.execute(args, { ...exec, callId: 'call-2' }), { ...next, replayed: true });
+  assert.deepEqual(await write.execute({ ...args }, exec), { ...first, replayed: true });
+  await assert.rejects(write.execute({ ...args, body: '换了正文' }, exec), {
+    code: 'REVIEW_REQUEST_CONFLICT', message: /\S/, hint: /\S/,
+  });
+  assert.deepEqual(fs.readFileSync(file), before);
+});
+
+test('宿主：同内容同调用号在不同会话或不同册各自独立', async t => {
+  const { write } = host(t);
+  const first = await write.execute(page, exec);
+  const second = await write.execute(page, { ...exec, agent: { id: 'session-b' } });
+  assert.notEqual(second.id, first.id);
+  assert.equal(second.pages, 2);
+  assert.equal(second.replayed, undefined);
+  const other = host(t);
+  const separate = await other.write.execute(page, exec);
+  assert.equal(separate.pages, 1);
+  assert.equal(separate.replayed, undefined);
+  assert.equal(JSON.parse(fs.readFileSync(other.file, 'utf8')).pages.length, 1);
+  assert.deepEqual(await write.execute(page, exec), { ...first, replayed: true });
+});
+
+test('宿主：参数不能伪造请求身份；旧宿主、残缺或非字符串身份均不合并', async t => {
+  const { write } = host(t);
+  const request = { sessionId: exec.agent.id, callId: exec.callId };
+  const forged = { ...page, ...request, agent: exec.agent, request, reviewRequest: request };
+  for (const key of ['sessionId', 'callId', 'agent', 'request', 'reviewRequest']) {
+    assert.ok(!Object.hasOwn(write.parameters.properties, key));
+  }
+  const first = await write.execute(page, exec);
+  let count = 1;
+  for (const context of [
+    undefined, { agent: exec.agent }, { callId: exec.callId },
+    { ...exec, callId: ' ' }, { ...exec, agent: { id: '' } },
+    { ...exec, callId: 1 }, { ...exec, agent: { id: 1 } },
+  ]) {
+    for (let i = 0; i < 2; i++) {
+      const saved = await write.execute(forged, context);
+      assert.equal(saved.pages, ++count);
+      assert.equal(saved.replayed, undefined);
+    }
+  }
+  assert.deepEqual(await write.execute({ ...forged, callId: 'fake', request: {} }, exec), { ...first, replayed: true });
+});
 
 test('宿主：坏册读取失败时，两支工具保留错误码与处理提示', async t => {
   const { write, open, file } = host(t);

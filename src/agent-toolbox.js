@@ -231,6 +231,10 @@ export async function runTool(name, args, deps = {}) {
         // 记忆锚点只写她有主意的那几个字段：标题 / 正文 / 时段 / 挑中的成员。
         // 场景、人物、关系一律不推断——推断错了她没处说理（锚点是她自己的本子）。
         // 写这段印象时的对话原文由宿主在写成功后附在页下作参考。
+        const receiptHint = () => {
+          try { return String(deps.reviewVenueHint?.(a.memberIds) ?? ''); }
+          catch { return ''; }
+        };
         const out = deps.reviewStore.write({
           id: a.id,
           title: a.title,
@@ -241,20 +245,17 @@ export async function runTool(name, args, deps = {}) {
           persons: a.persons,
           relation: a.relation,
           tags: a.tags,
-        }, { now: deps.now });
+        }, { now: deps.now, ...(deps.reviewRequest ? { request: deps.reviewRequest, receiptHint } : {}) });
         if (!out.ok && out.code) return { ...errResult(out.error || out.reason), code: out.code, hint: out.hint };
         if (!out.ok) return errResult(`记忆锚点没写成：${out.reason ?? '未知原因'}`);
-        // [localpatch:review-venue-hint] 跨场地的页在注入时会被整页丢掉（filterSchemasByVisible 口径没放宽）。
-        // 判据住 core（reviewVenueMismatch / reviewVenueHint），宿主注入一个取记录的钩子；取不到就不提示。
-        let venueHint = '';
-        try {
-          venueHint = typeof deps.reviewVenueHint === 'function' ? String(deps.reviewVenueHint(a.memberIds) ?? '') : '';
-        } catch { venueHint = ''; }
-        return okResult({
+        const receipt = {
           id: out.id, title: out.title, chars: out.chars,
           pages: out.pages, updated: out.updated === true,
-          ...(venueHint ? { hint: venueHint } : {}),
-        });
+        };
+        // 有身份的请求把首次场地提示和页面一起保存；重放时不能按现在的记忆卡重算。
+        const venueHint = deps.reviewRequest ? out.hint : receiptHint();
+        if (out.replayed === true) receipt.replayed = true;
+        return okResult(venueHint ? { ...receipt, hint: venueHint } : receipt);
       }
       case 'review_open': {
         if (!deps.reviewStore) return errResult('缺少 reviewStore 注入');

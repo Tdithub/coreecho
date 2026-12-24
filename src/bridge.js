@@ -9806,6 +9806,7 @@ async function describeImageForModel(buffer, mimeType) {
             reviewCursorAt: Number(val.reviewCursorAt) || 0,
             // [localpatch:memory-choice] 记忆锚点分岔的冻结原文也要跨重启保留，不能重启就丢。
             memoryChoiceAt: Number(val.memoryChoiceAt) || 0,
+            reviewReplayAt: Number(val.reviewReplayAt) || 0,
             reviewAttachmentPending: Number(val.memoryChoiceAt) > 0 ? val.reviewAttachmentPending || null : null,
             reviewAttachmentHolds: Array.isArray(val.reviewAttachmentHolds) ? val.reviewAttachmentHolds : [],
             memoryChoiceRaw: (Array.isArray(val.memoryChoiceRaw) ? val.memoryChoiceRaw : [])
@@ -10064,6 +10065,14 @@ async function describeImageForModel(buffer, mimeType) {
     if (!st || !isMemoryChoicePendingV2(st) || st.reviewAttachmentPending) return false;
     const recordedArgs = reviewWriteCallArgs.get(sessionId)?.get(String(callId)) ?? {};
     const resultData = parseReviewWriteArgs(resultBlock?.text);
+    // 历史回执仅证明写页已提交，不证明本轮冻结的原文属于那次写入。
+    if (resultData.replayed === true) {
+      if (st.reviewReplayAt !== st.memoryChoiceAt) {
+        st.reviewReplayAt = st.memoryChoiceAt;
+        saveSocialV2State();
+      }
+      return false;
+    }
     const id = resultData.id ?? recordedArgs.id;
     // 不能把同名页或下一次写页的回执当作本次原文的归宿。
     st.reviewAttachmentPending = {
@@ -10099,6 +10108,7 @@ async function describeImageForModel(buffer, mimeType) {
   }
   function clearReviewChoiceV2(key, st) {
     st.memoryChoiceAt = 0;
+    st.reviewReplayAt = 0;
     st.memoryChoiceRaw = [];
     // 分岔一落定，这条一次性提示就退休：不管写没写，都不该在下一次唤醒里再摆一遍。
     st.reviewCueAt = 0;
@@ -10110,6 +10120,17 @@ async function describeImageForModel(buffer, mimeType) {
   function resolveMemoryChoiceV2(key, st, { written = false, reason = '' } = {}) {
     if (!isMemoryChoicePendingV2(st) || st.reviewAttachmentPending) return false;
     const raw = Array.isArray(st.memoryChoiceRaw) ? st.memoryChoiceRaw.slice(-2000) : [];
+    // 仍允许同一轮另写新页。直到收尾也只有历史回执时，既不猜测归属，也不当成未写入。
+    if (!written && st.reviewReplayAt === st.memoryChoiceAt) {
+      (st.reviewAttachmentHolds ??= []).push({ target: null, code: 'REVIEW_REPLAY_UNBOUND',
+        at: st.memoryChoiceAt, transcript: st.reviewCueTranscript, raw });
+      clearReviewChoiceV2(key, st);
+      const persisted = saveSocialV2State();
+      const hint = `只收到历史写页回执，原文待核对，未自动挂页或转入普通记忆${persisted ? '' : '；状态未持久化，请勿重启'}`;
+      log(`[memory-hold] ${key} ${hint}`);
+      noteDegradation('review-replay-unbound', hint);
+      return false;
+    }
     clearReviewChoiceV2(key, st);
     let wrote = 0;
     if (!written) {
@@ -10222,6 +10243,7 @@ async function describeImageForModel(buffer, mimeType) {
       reviewCursorAt: Number(st.reviewCursorAt) || 0,
       memoryLastActivityAt: Number(st.memoryLastActivityAt) || 0,
       memoryChoiceAt: Number(st.memoryChoiceAt) || 0,
+      reviewReplayAt: Number(st.reviewReplayAt) || 0,
       memoryChoiceRaw: arr(st.memoryChoiceRaw, 2000),
       reviewCueAt: Number(st.reviewCueAt) || 0,
       reviewCueShownAt: Number(st.reviewCueShownAt) || 0,
@@ -10437,6 +10459,7 @@ async function describeImageForModel(buffer, mimeType) {
           reviewCursorAt: Number(st.reviewCursorAt) || 0,
           // [localpatch:memory-choice] 分岔冻结的原文与落定时间；重启后仍可续上她写/不写的选择。
           memoryChoiceAt: Number(st.memoryChoiceAt) || 0,
+          reviewReplayAt: Number(st.reviewReplayAt) || undefined,
           reviewAttachmentPending: st.reviewAttachmentPending || undefined,
           reviewAttachmentHolds: st.reviewAttachmentHolds?.length ? st.reviewAttachmentHolds : undefined,
           memoryChoiceRaw: Array.isArray(st.memoryChoiceRaw) ? st.memoryChoiceRaw.slice(-2000) : [],

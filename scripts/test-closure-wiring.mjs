@@ -248,6 +248,53 @@ await test('写了记忆锚点：整段原文挂在印象页下面作参考，�
   assert.equal(inboxRaw(h), '', '写了印象：原文仍不能作为普通记忆进 inbox');
 });
 
+await test('已保存的历史回执不能把本轮原文挂到过去的页或替本轮作出选择', async h => {
+  const key = 'private:123';
+  const st = seedChat(h);
+  const store = createReviewStore({ fs, path, memoryDir: path.join(h.temp, 'dsh', 'coreecho', 'memory'), core: reviewAnchor });
+  const input = { title: '上次', body: '旧整理' };
+  const request = { sessionId: 'session', callId: 'past' };
+  assert.ok(store.write(input, { request }).ok);
+  Object.assign(st, { memoryChoiceAt: Date.now(), reviewCueTranscript: '新对话', memoryChoiceRaw: [{ text: '新对话' }] });
+  const before = fs.readFileSync(store.file());
+  const result = store.write(input, { request });
+  assert.equal(result.replayed, true);
+  assert.equal(h.completeReviewWriteV2(key, request.sessionId, request.callId, { text: JSON.stringify(result) }), false);
+  assert.equal(st.reviewCueTranscript, '新对话');
+  assert.ok(h.isMemoryChoicePendingV2(st));
+  assert.equal(st.memoryChoiceRaw.length, 1);
+  assert.deepEqual(fs.readFileSync(store.file()), before);
+  const persisted = JSON.parse(fs.readFileSync(path.join(h.temp, 'state', 'social-v2.json'), 'utf8')).conversations[key];
+  assert.equal(persisted.reviewReplayAt, st.memoryChoiceAt);
+  st.reviewCueAt = st.reviewCueShownAt = st.memoryChoiceAt;
+  assert.equal(h.maybeResolveMemoryChoiceAtTurnEndV2(key), false);
+  assert.equal(h.isMemoryChoicePendingV2(st), false);
+  assert.equal(st.reviewAttachmentHolds[0].code, 'REVIEW_REPLAY_UNBOUND');
+  assert.equal(st.reviewAttachmentHolds[0].transcript, '新对话');
+  assert.equal(st.reviewAttachmentHolds[0].raw[0].text, '新对话');
+  assert.equal(h.resolveMemoryChoiceV2(key, st, { written: false, reason: 'review-round-turn-end' }), false);
+  assert.equal(st.reviewAttachmentHolds.length, 1);
+  assert.equal(st.reviewReplayAt, 0);
+  assert.equal(inboxRaw(h), '');
+  assert.equal(h.calls.sent.length, 0);
+});
+
+await test('回执重放后同轮确实另写新页，只给新页附原文', async h => {
+  const key = 'private:123';
+  const st = seedChat(h);
+  const store = createReviewStore({ fs, path, memoryDir: path.join(h.temp, 'dsh', 'coreecho', 'memory'), core: reviewAnchor });
+  const input = { title: '同标题', body: '同正文' };
+  const receipt = callId => ({ text: JSON.stringify(store.write(input, { request: { sessionId: 's', callId } })) });
+  receipt('old');
+  Object.assign(st, { memoryChoiceAt: Date.now(), reviewCueTranscript: '本轮原文', memoryChoiceRaw: [{ text: '本轮原文' }] });
+  assert.equal(h.completeReviewWriteV2(key, 's', 'old', receipt('old')), false);
+  assert.equal(h.completeReviewWriteV2(key, 's', 'new', receipt('new')), true);
+  assert.deepEqual(store.load().map(p => p.sourceText), ['', '本轮原文']);
+  assert.equal(st.reviewReplayAt, 0);
+  assert.equal(st.reviewAttachmentHolds?.length ?? 0, 0);
+  assert.equal(inboxRaw(h), '');
+});
+
 await test('分岔期间新消息不丢：先留在缓冲，落定后另起下一段', async (h) => {
   seedChat(h);
   h.closeConversationV2('private:123', { summary: '聊到扯平' });

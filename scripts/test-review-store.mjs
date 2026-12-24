@@ -21,6 +21,71 @@ function tmpStore() {
   return { dir, store };
 }
 
+test('重建后按原请求恢复首写与改口回执，不回滚后来的改写、计数和原文', () => {
+  const { dir, store } = tmpStore();
+  const request = { sessionId: 'synthetic-session', callId: 'synthetic-call' };
+  const input = { title: '故事', body: SECRET, memberIds: ['x'], tags: ['a'] };
+  const first = store.write(input, { request, now: T0 });
+  assert.ok(first.ok);
+  const correction = { ...input, id: first.id, body: '改了看法' };
+  const next = { ...request, callId: 'other-call' };
+  const edited = store.write(correction, { request: next, now: T0 + 1 });
+  assert.equal(edited.updated, true);
+  assert.ok(store.write({ ...correction, body: '最终稿' }, { now: T0 + 2 }).ok);
+  assert.ok(store.open({ id: first.id }).ok);
+  assert.ok(store.attachSource({ id: first.id, sourceText: '原话' }).ok);
+  assert.ok(store.write(input).ok);
+  const before = fs.readFileSync(store.file());
+  const fresh = createReviewStore({ fs, path, memoryDir: dir, core: reviewAnchor });
+  assert.deepEqual(fresh.write(input, { request, now: T0 + 3 }), { ...first, replayed: true });
+  assert.deepEqual(fresh.write(correction, { request: next }), { ...edited, replayed: true });
+  for (const change of [{ id: first.id }, { body: '不同' }, { memberIds: [] }, { tags: [] }, { sourceText: '原话' }, { at: T0 }]) {
+    assert.equal(fresh.write({ ...input, ...change }, { request }).code, 'REVIEW_REQUEST_CONFLICT');
+  }
+  assert.deepEqual(fs.readFileSync(store.file()), before);
+  const saved = JSON.parse(before);
+  assert.equal(saved.pages[0].body, '最终稿');
+  assert.equal(saved.pages[0].openCount, 1);
+  assert.equal(saved.pages[0].sourceText, '原话');
+  assert.equal(saved.pages.length, 2);
+  assert.doesNotMatch(JSON.stringify(saved.writeReceipts), /synthetic-session|synthetic-call|暗号答案|改了看法/);
+});
+
+test('写失败不占请求号，窗口移出后仍能恢复回执且不重新展示旧页', () => {
+  const { dir, store } = tmpStore();
+  const request = { sessionId: 's', callId: 'retry' };
+  const input = { title: '很早的页', body: '独立记录' };
+  const faulty = createReviewStore({ fs: { ...fs, renameSync() { throw Error('替换失败'); } }, path, memoryDir: dir, core: reviewAnchor });
+  assert.equal(faulty.write(input, { request }).code, 'REVIEW_SAVE_FAILED');
+  assert.equal(fs.existsSync(store.file()), false);
+  const first = store.write(input, { request });
+  assert.ok(first.ok && !first.replayed);
+  const pages = store.load();
+  for (let i = 0; i < 201; i++) pages.push({ id: `other-${i}`, title: `其他${i}`, body: '内容' });
+  assert.ok(store.save(dir, pages).ok);
+  const before = fs.readFileSync(store.file());
+  assert.deepEqual(store.write(input, { request }), { ...first, replayed: true });
+  assert.deepEqual(fs.readFileSync(store.file()), before);
+  assert.equal(store.open({ id: first.id }).ok, false);
+});
+
+test('损坏的回执索引和无效的内部身份不能当作首次请求', () => {
+  const { store } = tmpStore();
+  const input = { title: '合成页', body: '正文' };
+  const request = { sessionId: 's', callId: 'once' };
+  assert.ok(store.write(input, { request }).ok);
+  const saved = JSON.parse(fs.readFileSync(store.file()));
+  for (const invalid of [{}, { ...request, callId: ' ' }, { ...request, sessionId: 1 }]) {
+    assert.equal(store.write(input, { request: invalid }).code, 'REVIEW_REQUEST_INVALID');
+  }
+  for (const writeReceipts of [null, [], { version: 99 }, { version: 1, entries: { junk: {} } }]) {
+    const before = JSON.stringify({ ...saved, writeReceipts });
+    fs.writeFileSync(store.file(), before);
+    assert.equal(store.write(input, { request }).code, 'REVIEW_RECEIPT_INVALID');
+    assert.equal(fs.readFileSync(store.file(), 'utf8'), before);
+  }
+});
+
 test('写一篇 → 落到 review-pages.json；同 id 再写是改口，打开记录不丢', () => {
   const { dir, store } = tmpStore();
   const a = store.write({ id: 'rv-1', title: '和土豆修电脑那晚', body: `那天很晚。${SECRET}` }, { now: T0 + 1000 });

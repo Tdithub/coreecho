@@ -200,16 +200,51 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log,
     return `${x}\n\n${y}`;
   };
 
+  // 只存调用标识和入参的摘要；不把会话编号、调用编号或第二份正文写进册子。
+  const digest = value => process.getBuiltinModule('node:crypto').createHash('sha256')
+    .update(JSON.stringify(value)).digest('hex');
+  const isDigest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+  const invalidReceipt = () => failure('REVIEW_RECEIPT_INVALID', '整理册回执记录异常', '请先备份并核对整理册，不要重复提交');
+
+  function prepareReceipt(book, request, fields) {
+    if (![request?.sessionId, request?.callId].every(s => typeof s === 'string' && s.trim())) {
+      return failure('REVIEW_REQUEST_INVALID', '整理页请求标识不完整', '请核对原会话和调用编号');
+    }
+    const key = digest(['review_write', request.sessionId, request.callId]);
+    // 采用固定字段次序，排除本次执行时间、自动生成的页号和会变化的旧页状态。
+    const input = digest(fields);
+    if (!Object.hasOwn(book, 'writeReceipts')) book.writeReceipts = { version: 1, entries: {} };
+    const index = book.writeReceipts;
+    const entries = index?.entries;
+    if (index?.version !== 1 || !entries || typeof entries !== 'object' || Array.isArray(entries)) return invalidReceipt();
+    for (const [k, r] of Object.entries(entries)) {
+      if (!isDigest(k) || !isDigest(r?.input) || typeof r.id !== 'string' || !r.id.trim() || r.id.length > 64
+        || !Number.isSafeInteger(r.pages) || r.pages < 1 || typeof r.updated !== 'boolean'
+        || typeof r.title !== 'string' || !r.title.trim() || !Number.isSafeInteger(r.chars) || r.chars < 1
+        || (r.hint !== undefined && typeof r.hint !== 'string')) return invalidReceipt();
+    }
+    const old = entries[key];
+    if (!old) return { ok: true, key, input };
+    if (old.input !== input) return failure('REVIEW_REQUEST_CONFLICT', '同一调用的写入参数已变化', '重试请使用原参数；新记录或改口请发起新调用');
+    const { id, title, chars, pages, updated, hint } = old;
+    return { ok: true, id, title, chars, pages, updated, ...(hint ? { hint } : {}), reason: '', replayed: true };
+  }
+
   /**
    * 写/改写一篇记忆锚点（她可以改口：同 id 覆盖，不同 id 新增）。
    * sourceText：写印象时那段对话的原文参考，留在页下；改写时不传则保留旧原文，传了则追在后面。
    * @returns {{ok:boolean, id?:string, title?:string, chars?:number, pages?:number, reason?:string}}
    */
-  function writeUnlocked({ dir, id, title, body, period, at, memberIds, scene, persons, relation, tags, sourceText } = {}, { now } = {}) {
+  function writeUnlocked({ dir, id, title, body, period, at, memberIds, scene, persons, relation, tags, sourceText } = {}, { now, request, receiptHint } = {}) {
     const ts = Number(now) > 0 ? Number(now) : Date.now();
     const autoId = id == null || (typeof id === 'string' && !id.trim());
     const source = readBook(dir);
     if (!source.ok) return source;
+    let receipt;
+    if (request !== undefined) {
+      receipt = prepareReceipt(source.book, request, { id, title, body, period, at, memberIds, scene, persons, relation, tags, sourceText });
+      if (!receipt.ok || receipt.replayed) return receipt;
+    }
     const { pages } = source;
     const match = locate(source, autoId ? newId(ts) : id);
     if (!match.ok) return match;
@@ -238,12 +273,19 @@ export function createReviewStore({ fs, path, core = {}, memoryDir = '', log,
     } else {
       pages.push(norm.page);
     }
+    const result = {
+      id: norm.page.id, title: norm.page.title, chars: norm.page.chars,
+      pages: source.book.pages.length + (idx < 0 ? 1 : 0), updated: idx >= 0,
+    };
+    if (receipt) {
+      const hint = receiptHint?.();
+      if (typeof hint === 'string' && hint) result.hint = hint;
+      // 与本次页变更同一个 JSON、同一次改名。失败时既无新页也无独立的成功凭证。
+      source.book.writeReceipts.entries[receipt.key] = { input: receipt.input, ...result };
+    }
     const saved = commit(dir, pages, source);
     if (!saved.ok) return saved;
-    return {
-      ok: true, id: norm.page.id, title: norm.page.title, chars: norm.page.chars,
-      pages: saved.pages, updated: idx >= 0, reason: '',
-    };
+    return { ok: true, ...result, reason: '' };
   }
 
   function write(args = {}, opts = {}) {

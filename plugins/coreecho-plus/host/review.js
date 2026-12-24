@@ -142,8 +142,15 @@ export function registerReview(ctx, { enabled, log, dir: dirOverride, startRound
     description: WRITE_DESCRIPTION,
     parameters: WRITE_PARAMETERS,
     output: { schema: {}, render },
-    async execute(args) {
-      const out = await runTool('review_write', args, deps());
+    async execute(args, exec) {
+      // 请求身份只来自宿主。缺一项时仍按独立写入处理，不能按内容猜测重试。
+      const sessionId = exec?.agent?.id;
+      const callId = exec?.callId;
+      const injected = deps();
+      if (typeof sessionId === 'string' && sessionId.trim() && typeof callId === 'string' && callId.trim()) {
+        injected.reviewRequest = { sessionId, callId };
+      }
+      const out = await runTool('review_write', args, injected);
       if (!out.ok) throw reviewError(out, 'REVIEW_WRITE_FAILED');
       return out.result;
     },

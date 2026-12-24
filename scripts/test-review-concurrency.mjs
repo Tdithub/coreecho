@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +13,24 @@ import * as core from '../core/review-anchor.js';
 const page = id => ({ id, title: id, body: `正文${id}` });
 const store = (memoryDir, io = fs) => createReviewStore({ fs: io, path, memoryDir, core });
 const wait = new Int32Array(new SharedArrayBuffer(4));
+const input = { title: '同次调用', body: '合成正文' };
+const options = { request: { sessionId: 's', callId: 'c' } };
+
+function waitForHolder(dir, release) {
+  // 在同一连接上先以零等待确认真正的 SQLITE_BUSY，才让持有者继续并执行产品的限时等待。
+  class ObservedDB extends DatabaseSync {
+    exec(sql) {
+      if (sql === 'BEGIN IMMEDIATE') {
+        super.exec('PRAGMA busy_timeout=0');
+        assert.throws(() => super.exec(sql), { errcode: 5 });
+        super.exec('PRAGMA busy_timeout=120');
+        release();
+      }
+      return super.exec(sql);
+    }
+  }
+  return createReviewStore({ fs, path, core, memoryDir: dir, getDatabaseSync: () => ObservedDB });
+}
 
 // 子进程在原子替换前或后停住，直到父进程确认冲突并放行，或被测试强制结束。
 if (process.argv[2] === 'hold-book') {
@@ -28,16 +46,29 @@ if (process.argv[2] === 'hold-book') {
     }
     if (!after) fs.renameSync(from, to);
   } });
-  assert.equal(writer.write(page(process.argv[5])).ok, true);
+  if (process.argv[5] === '--request') {
+    const result = writer.write(input, options);
+    assert.equal(result.ok, true);
+    fs.writeFileSync(path.join(dir, 'first-result'), JSON.stringify(result));
+  } else {
+    assert.equal(writer.write(page(process.argv[5])).ok, true);
+  }
+} else if (process.argv[2] === 'retry-book') {
+  const dir = process.argv[3];
+  const writer = process.argv[4] === 'wait'
+    ? waitForHolder(dir, () => fs.writeFileSync(path.join(dir, 'release'), ''))
+    : store(dir);
+  fs.writeFileSync(path.join(dir, 'retry-result'), JSON.stringify(writer.write(input, options)));
 } else {
-  function fixture(t) {
+  function fixture(t, { empty = false } = {}) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-race-'));
     t.after(() => {
       assert.equal(fs.realpathSync(dir), path.join(fs.realpathSync(os.tmpdir()), path.basename(dir)));
       fs.rmSync(dir, { recursive: true, force: true });
     });
     const book = store(dir);
-    assert.ok(book.write(page('seed')).ok);
+    if (empty) fs.writeFileSync(book.file(), JSON.stringify({ pages: [] }));
+    else assert.ok(book.write(page('seed')).ok);
     return { dir, book, file: book.file(), lock: `${book.file()}.lock`, guard: `${book.file()}.guard.sqlite` };
   }
 
@@ -64,20 +95,54 @@ if (process.argv[2] === 'hold-book') {
     }
   }
 
-  function waitForHolder(dir, release) {
-    // 在同一连接上先以零等待确认真正的 SQLITE_BUSY，才让持有者继续并执行产品的限时等待。
-    class ObservedDB extends DatabaseSync {
-      exec(sql) {
-        if (sql === 'BEGIN IMMEDIATE') {
-          super.exec('PRAGMA busy_timeout=0');
-          assert.throws(() => super.exec(sql), { errcode: 5 });
-          super.exec('PRAGMA busy_timeout=120');
-          release();
-        }
-        return super.exec(sql);
+  function retryInChild(dir, mode) {
+    const child = spawnSync(process.execPath, [fileURLToPath(import.meta.url), 'retry-book', dir, mode], {
+      encoding: 'utf8', timeout: 10000,
+    });
+    assert.equal(child.status, 0, child.error?.message || child.stderr);
+    const result = JSON.parse(fs.readFileSync(path.join(dir, 'retry-result'), 'utf8'));
+    assert.equal(result.ok, true, result.reason);
+    assert.ok(result.id);
+    return result;
+  }
+
+  test('两个子进程并发提交同一次调用：只生成一页，等待者取回完整首写结果', async t => {
+    const { dir, file } = fixture(t, { empty: true });
+    let retry;
+    await contend(dir, () => { retry = retryInChild(dir, 'wait'); }, 'wait', '--request');
+    const first = JSON.parse(fs.readFileSync(path.join(dir, 'first-result'), 'utf8'));
+    assert.ok(!Object.hasOwn(first, 'replayed'));
+    assert.deepEqual(retry, { ...first, replayed: true });
+    const { pages } = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.deepEqual(pages.map(p => p.id), [first.id]);
+  });
+
+  for (const mode of ['before', 'after']) {
+    test(`替换${mode === 'before' ? '前' : '后'}丢失回执：新进程重试同一次调用，不重复生成页`, async t => {
+      const { dir, file } = fixture(t, { empty: true });
+      const snapshot = () => ({ bytes: fs.readFileSync(file), ino: fs.statSync(file).ino });
+      const original = snapshot();
+      await contend(dir, () => {}, mode, '--request');
+      assert.ok(!fs.existsSync(path.join(dir, 'first-result')));
+      const interrupted = snapshot();
+      if (mode === 'before') assert.deepEqual(interrupted, original);
+      else assert.equal(JSON.parse(interrupted.bytes).pages.length, 1);
+
+      const result = retryInChild(dir, mode);
+      const committed = snapshot();
+      if (mode === 'before') assert.ok(!Object.hasOwn(result, 'replayed'));
+      else {
+        assert.equal(result.replayed, true);
+        assert.deepEqual(committed, interrupted);
       }
-    }
-    return createReviewStore({ fs, path, core, memoryDir: dir, getDatabaseSync: () => ObservedDB });
+      const { pages } = JSON.parse(committed.bytes);
+      assert.deepEqual(pages.map(p => p.id), [result.id]);
+      assert.equal(pages[0].body, input.body);
+      const conflict = store(dir).write({ ...input, body: '不同正文' }, options);
+      assert.equal(conflict.code, 'REVIEW_REQUEST_CONFLICT');
+      assert.ok(!conflict.ok && conflict.hint);
+      assert.deepEqual(snapshot(), committed);
+    });
   }
 
   for (const action of ['write', 'open', 'attachSource']) {
